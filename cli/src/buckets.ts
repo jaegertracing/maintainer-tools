@@ -16,6 +16,7 @@ import {
   noTestsForCodeChange,
   pullRequestsOfSameIssue,
   type OpenPullRequests,
+  type PolicyAges,
   resolvedWithoutReply,
   staleOnAuthor,
   supportingFacts,
@@ -101,6 +102,8 @@ export interface ClassifyContext {
   // The pull requests that are classified together with this one. Without
   // them no pull request is over a quota.
   openPullRequests?: OpenPullRequests;
+  // The ages of the config. Without them every age has its default.
+  ages?: PolicyAges;
 }
 
 export interface ClassifiedPR {
@@ -146,7 +149,11 @@ export interface Facets {
 export type RowFlag = string;
 
 export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
-  const verdict = ruleSet.evaluate(pr, { now: ctx.now, openPullRequests: ctx.openPullRequests });
+  const verdict = ruleSet.evaluate(pr, {
+    now: ctx.now,
+    openPullRequests: ctx.openPullRequests,
+    ages: ctx.ages,
+  });
   const sharingIssue = pullRequestsOfSameIssue(pr, ctx.openPullRequests?.pullRequests ?? [])
     .map(({ number, url }) => ({ number, url }))
     .sort((left, right) => left.number - right.number);
@@ -164,7 +171,7 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
   const viewerReviews = pr.reviews.filter(
     (review) => review.author !== null && sameLogin(review.author, ctx.viewer),
   );
-  // A PR can trip more than one hide predicate at once (e.g. stale AND
+  // A PR can trip more than one hide predicate at once (e.g. conflicted AND
   // quota-exceeded); report all of them so the report doesn't silently
   // mask one behind whichever predicate happens to run first.
   const hideReasonsOfFacts = supportingFacts(verdict, OutputName.TriageHidden).map(
@@ -221,7 +228,7 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
     return mk('hidden', hideReasonsOfFacts);
   }
   // The mirror of `changes-requested-revised` below: the viewer asked for
-  // changes and the author has not answered yet. `authors_turn` hides such
+  // changes and the author has not answered yet. `maintainer_spoke_last` hides such
   // a PR when the run knows the viewer as a maintainer; this branch hides
   // it for a viewer whom the run does not, such as a run that could not
   // list the collaborators.
@@ -316,9 +323,8 @@ function isFirstTimeContributor(pr: PullRequest): boolean {
 // This matches the RFC's "no maintainer response" wording for the
 // first-response buckets: once someone from the team has engaged, the PR is
 // no longer in the "first response" state and should drop out of those
-// buckets. Subsequent staleness — e.g. a first-timer's reply that nobody
-// followed up on — is the job of the `stale_on_author` / nudge surfaces,
-// not this bucket.
+// buckets. A first-timer's reply that nobody followed up on stays in the
+// report in a later bucket, with the flag NO-RECENT-UPDATE once it is old.
 function hasMaintainerActivity(pr: PullRequest, maintainers: Set<string>): boolean {
   for (const r of pr.reviews) {
     if (r.author && hasLogin(maintainers, r.author)) return true;
@@ -422,7 +428,7 @@ function computeFlags(
   if (isBotAuthor(pr) || isDependencyBot(pr)) flags.push('BOT-AUTHORED');
   if (pr.labels.some((l) => l === 'release-blocker' || l === 'blocker')) flags.push('BLOCKER');
   if (verdict.holds(mergeConflict)) flags.push('MERGE-CONFLICT');
-  if (verdict.holds(staleOnAuthor)) flags.push('STALE-ON-AUTHOR');
+  if (verdict.holds(staleOnAuthor)) flags.push('NO-RECENT-UPDATE');
   if (pr.labels.includes('awaiting-maintainer-input')) flags.push('QUESTION');
   if (verdict.holds(authorsTurn)) flags.push('AUTHORS-TURN');
 
