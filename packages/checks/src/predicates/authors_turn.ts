@@ -85,5 +85,8 @@ export function maintainerSpokeLastPredicate(
     summary: holds
       ? 'A maintainer commented or reviewed, other than with an approval, after the last comment, review or commit of the author, and has not approved since'
       : 'No comment or review of a maintainer, other than an approval, is newer than the last activity of the author and the last approval of that maintainer',
+    details: holds
+      ? 'A maintainer commented on this pull request or reviewed it, and its author has not answered since.'
+      : undefined,
   };
 }

@@ -1,7 +1,40 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isPolicyComment } from './policy-comments.js';
+import { isPolicyComment, policyCommentsOf } from './policy-comments.js';
+import type { PullRequest } from './types.js';
+
+const STALE_NOTICE = 'This pull request has been automatically marked as stale.';
+
+// Whether the reconciler reads the one comment of a pull request as a
+// policy comment.
+function isReadAsPolicyComment(author: string, authorIsBot: boolean, body: string): boolean {
+  const pr = {
+    comments: [{ id: 'c1', author, authorIsBot, createdAt: '2026-06-01T00:00:00Z', body }],
+  } as unknown as PullRequest;
+  return policyCommentsOf(pr).length === 1;
+}
+
+const commentsWithoutMarker: Array<[string, string, boolean, string, boolean]> = [
+  [
+    'the on-hold notice of the quota workflow',
+    'github-actions',
+    true,
+    'This PR is currently **on hold**.',
+    true,
+  ],
+  ['the unlock notice of the quota workflow', 'github-actions', true, 'PR quota unlocked!', true],
+  ['the notice of actions/stale', 'github-actions', true, STALE_NOTICE, true],
+  ['another comment of the bot of GitHub Actions', 'github-actions', true, 'CI summary', false],
+  ['a person who quotes the stale notice', 'contributor', false, `> ${STALE_NOTICE}`, false],
+  ['another bot that quotes the stale notice', 'codecov', true, `> ${STALE_NOTICE}`, false],
+];
+
+for (const [comment, author, authorIsBot, body, expected] of commentsWithoutMarker) {
+  test(`${comment} is ${expected ? '' : 'not '}read as a policy comment`, () => {
+    assert.equal(isReadAsPolicyComment(author, authorIsBot, body), expected);
+  });
+}
 
 const policyCommentCases: Array<[string, string, boolean]> = [
   [
