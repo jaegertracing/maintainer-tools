@@ -66,7 +66,8 @@ const SCHEMA = `
 //  11 — added linkedIssues[].title and linkedIssues[].author
 //  12 — added labelEvents, comments[].id, comments[].isMinimized,
 //       comments[].authorIsBot, and the body of a comment of the Actions bot
-const SCHEMA_VERSION = 12;
+//  13 — added reviews[].commitSha
+const SCHEMA_VERSION = 13;
 function openCache(path) {
     const db = new node_sqlite__WEBPACK_IMPORTED_MODULE_0__.DatabaseSync(path);
     db.exec('PRAGMA journal_mode = WAL');

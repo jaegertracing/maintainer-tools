@@ -621,6 +621,7 @@ const CSS = `
   details.bucket-review-requested-on-you { border-left-color: #d29922; }
   details.bucket-changes-requested-revised { border-left-color: #a40e26; }
   details.bucket-youre-the-bottleneck { border-left-color: #cf222e; }
+  details.bucket-copilot-recommends-approval { border-left-color: #0969da; }
   details.bucket-priority-authors { border-left-color: #1f883d; }
   details.bucket-first-timer-awaiting { border-left-color: #8250df; }
   details.bucket-codeowners-hits, details.bucket-fyi, details.bucket-dependency-bots, details.bucket-hidden { border-left-color: #d0d7de; }

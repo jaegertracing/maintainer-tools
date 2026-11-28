@@ -27,7 +27,7 @@ Two kinds of consumer sit on top of it:
    events; writes back via the GitHub API (labels, comments).
 2. **Local CLI** — `cli/`, exposed as `maintainer-tools triage`. Runs on a
    maintainer's laptop; reads the same library, scans configured repos via
-   the SQLite cache, classifies each open PR into one of nine attention
+   the SQLite cache, classifies each open PR into one of ten attention
    buckets, and writes a self-contained HTML triage report. Never touches
    the GitHub write API.
 
@@ -501,7 +501,7 @@ gathering, such as `--limit` and `--pr`.
 ## Triage CLI: bucket classifier
 
 `cli/src/buckets.ts` is a pure function that lands every open PR in
-exactly one of nine priority-ordered buckets:
+exactly one of ten priority-ordered buckets:
 
 1. **priority-authors** — author is another user in the configured `maintainers`,
    `interns`, or `priorityAuthors` list. Actionable PRs remain in this bucket
@@ -515,17 +515,19 @@ exactly one of nine priority-ordered buckets:
    has pushed or commented since.
 4. **youre-the-bottleneck** — viewer has reviewed previously, author has
    pushed or commented since.
-5. **first-timer-awaiting** — `authorAssociation` is `FIRST_TIME_*`, no
+5. **copilot-recommends-approval** — the latest Copilot review is of the
+   head commit and its verdict is "Approval recommended".
+6. **first-timer-awaiting** — `authorAssociation` is `FIRST_TIME_*`, no
    maintainer activity yet.
-6. **codeowners-hits** — PR files match the viewer's configured CODEOWNERS
+7. **codeowners-hits** — PR files match the viewer's configured CODEOWNERS
    globs for the repo.
-7. **fyi** — catch-all for open PRs with no stronger signal.
-8. **dependency-bots** — author is `dependabot[bot]` / `renovate[bot]` /
+8. **fyi** — catch-all for open PRs with no stronger signal.
+9. **dependency-bots** — author is `dependabot[bot]` / `renovate[bot]` /
    `renovate-bot[bot]`.
-9. **hidden** — drafts, bot-authored, or anything with
-   a base fact that makes the `triage_hidden` output hold and has a summary.
-   Rendered as its own collapsed section with a `reason` column, not merely
-   counted.
+10. **hidden** — drafts, bot-authored, or anything with
+    a base fact that makes the `triage_hidden` output hold and has a summary.
+    Rendered as its own collapsed section with a `reason` column, not merely
+    counted.
 
 Hide rules run before bucket assignment. The lone exception is
 `review-requested-on-you`: an explicit review request overrides hide rules

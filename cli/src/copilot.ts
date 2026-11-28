@@ -27,6 +27,8 @@ export interface CopilotReview {
   open: number | null;
   url: string | null;
   submittedAt: string;
+  // The commit that the review is of, when GitHub reports one.
+  commitSha?: string;
 }
 
 const LIGHTS: Array<[string, CopilotLight]> = [
@@ -43,7 +45,22 @@ export function copilotReview(pr: PullRequest): CopilotReview | null {
     if (!latest || Date.parse(r.submittedAt) > Date.parse(latest.submittedAt)) latest = r;
   }
   if (!latest || !latest.body) return null;
-  return parseOverview(latest.body, latest.url ?? null, latest.submittedAt);
+  return {
+    ...parseOverview(latest.body, latest.url ?? null, latest.submittedAt),
+    commitSha: latest.commitSha,
+  };
+}
+
+// Whether the latest Copilot review recommends approval and is of the head
+// commit. Copilot reviews again only on request, so its last verdict can be
+// of code that the author has changed since.
+export function recommendsApprovalOfHead(review: CopilotReview | null, pr: PullRequest): boolean {
+  return (
+    review !== null &&
+    review.headline === 'Approval recommended' &&
+    review.commitSha !== undefined &&
+    review.commitSha === pr.commits.at(-1)?.sha
+  );
 }
 
 export function parseOverview(
