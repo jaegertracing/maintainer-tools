@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { renderReconcileHtml } from './render/reconcile-html.js';
+import { renderReconcileMarkdown } from './render/reconcile.js';
+
 const TRIAGE_TESTDATA = fileURLToPath(new URL('../testdata/triage/', import.meta.url));
 const REPORT = fileURLToPath(new URL('../testdata/reconcile/report.json', import.meta.url));
 
@@ -71,6 +74,20 @@ test('the Markdown report lists the changes of each changed pull request', () =>
   assert.match(run.stdout, /- Changes: add label `/);
 });
 
+const OBSERVED_AT = '2026-06-30T12:00:00Z';
+const reportsOfWriteRun: Array<[string, string]> = [
+  ['Markdown', renderReconcileMarkdown([], OBSERVED_AT, true)],
+  ['HTML', renderReconcileHtml([], OBSERVED_AT, true)],
+];
+
+for (const [format, report] of reportsOfWriteRun) {
+  test(`the ${format} report of a write run does not say that nothing was changed`, () => {
+    assert.ok(report.includes('Write run of the reconciler'));
+    assert.ok(report.includes('The run makes these changes after it writes this report,'));
+    assert.ok(!report.includes('Nothing was changed on GitHub'));
+  });
+}
+
 test('the Markdown report shows the comment that a change posts', () => {
   const run = reconcile('--format', 'md');
   assert.match(run.stdout, /Comment that would be posted:\n\n> <!-- jaeger-pr-lifecycle -->/);
@@ -121,6 +138,49 @@ test('reconcile --repo reports one repository of a snapshot of several', (t) => 
   const run = reconcile('--config', path, '--repo', 'example/other', '--format', 'json');
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout), []);
+});
+
+test('reconcile refuses to write the changes of a saved snapshot', () => {
+  const run = reconcile('--write');
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /--snapshot excludes --write/);
+});
+
+function reconcileInWriteModeAs(viewerLogin: string): SpawnSyncReturns<string> {
+  return spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--import',
+      fileURLToPath(new URL('../testdata/reconcile/github-as-viewer.mjs', import.meta.url)),
+      fileURLToPath(new URL('./index.ts', import.meta.url)),
+      'reconcile',
+      '--config',
+      `${TRIAGE_TESTDATA}config.json`,
+      '--no-cache',
+      '--output',
+      '-',
+      '--write',
+    ],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, GH_TOKEN: 'token-of-the-test', VIEWER_LOGIN: viewerLogin },
+    },
+  );
+}
+
+test('reconcile --write refuses a token that is not of a workflow', () => {
+  const run = reconcileInWriteModeAs('some-maintainer');
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /--write needs the token of a GitHub Actions workflow/);
+  assert.doesNotMatch(run.stderr, /scanning/);
+});
+
+test('reconcile --write gathers with the token of a workflow', () => {
+  const run = reconcileInWriteModeAs('github-actions[bot]');
+  assert.match(run.stderr, /scanning/);
+  assert.doesNotMatch(run.stderr, /--write needs the token/);
 });
 
 test('reconcile refuses a format that it does not write', () => {
