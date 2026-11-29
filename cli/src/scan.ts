@@ -27,10 +27,13 @@ import { type CachedPullRequest, type PrCache } from '@jaegertracing/maintainer-
 
 import { log } from './log.js';
 
-// How long a cached pull request is served while its rollup is neither
-// SUCCESS nor absent. A bound and not a fetch on every run, because the
-// reconciler runs on every event, and each fetch is a request.
-const MAX_AGE_WITH_ROLLUP_NOT_GREEN_MS = 30 * 60 * 1000;
+// A cached pull request is reused when the list query shows no change, and
+// the only thing the list query says about CI is the rollup of all checks.
+// While the rollup is failing or pending, one check can pass or fail
+// without changing it: a required check is rerun and passes while an
+// optional job still fails. The cache would then report the old result
+// forever, so such an entry is reused for 30 minutes only.
+const UNSETTLED_CI_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export interface ScanResult {
   prs: PullRequest[];
@@ -117,7 +120,7 @@ function isFresh({ pr, fetchedAt }: CachedPullRequest, s: PrSummary): boolean {
     isDeepStrictEqual(pr.linkedIssues, s.linkedIssues) &&
     (pr.statusCheckRollup === 'SUCCESS' ||
       pr.statusCheckRollup === null ||
-      Date.now() - fetchedAt.getTime() <= MAX_AGE_WITH_ROLLUP_NOT_GREEN_MS)
+      Date.now() - fetchedAt.getTime() <= UNSETTLED_CI_CACHE_TTL_MS)
   );
 }
 
