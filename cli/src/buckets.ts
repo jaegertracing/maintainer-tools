@@ -18,7 +18,6 @@ import {
   type OpenPullRequests,
   type PolicyAges,
   resolvedWithoutReply,
-  staleOnAuthor,
   supportingFacts,
   type PullRequest,
   ruleSet,
@@ -337,7 +336,7 @@ function isFirstTimeContributor(pr: PullRequest): boolean {
 // first-response buckets: once someone from the team has engaged, the PR is
 // no longer in the "first response" state and should drop out of those
 // buckets. A first-timer's reply that nobody followed up on stays in the
-// report in a later bucket, with the flag NO-RECENT-UPDATE once it is old.
+// report in a later bucket.
 function hasMaintainerActivity(pr: PullRequest, maintainers: Set<string>): boolean {
   for (const r of pr.reviews) {
     if (r.author && hasLogin(maintainers, r.author)) return true;
@@ -441,7 +440,6 @@ function computeFlags(
   if (isBotAuthor(pr) || isDependencyBot(pr)) flags.push('BOT-AUTHORED');
   if (pr.labels.some((l) => l === 'release-blocker' || l === 'blocker')) flags.push('BLOCKER');
   if (verdict.holds(mergeConflict)) flags.push('MERGE-CONFLICT');
-  if (verdict.holds(staleOnAuthor)) flags.push('NO-RECENT-UPDATE');
   if (pr.labels.includes('awaiting-maintainer-input')) flags.push('QUESTION');
   if (verdict.holds(authorsTurn)) flags.push('AUTHORS-TURN');
 

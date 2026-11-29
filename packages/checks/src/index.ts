@@ -38,7 +38,6 @@ export {
   noTestsForCodeChange,
   resolvedWithoutReply,
   ruleSet,
-  staleOnAuthor,
   unresolvedFromReviewer,
 } from './policy.js';
 export { supportingFacts } from './rules/evaluate.js';

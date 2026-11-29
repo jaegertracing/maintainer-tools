@@ -1052,19 +1052,6 @@ for (const [text, linkedIssues, expected] of issueFlagCases) {
   });
 }
 
-test('the stale check uses the injected clock, not the wall clock', () => {
-  const past = new Date('2020-01-10T00:00:00Z');
-  const pr = pullRequest({
-    createdAt: '2020-01-01T00:00:00Z',
-    updatedAt: '2020-01-09T00:00:00Z',
-    comments: [],
-  });
-  const fresh = classify(pr, { ...context, now: past });
-  assert.ok(!fresh.flags.includes('NO-RECENT-UPDATE'));
-  const later = classify(pr, { ...context, now: new Date('2020-03-01T00:00:00Z') });
-  assert.ok(later.flags.includes('NO-RECENT-UPDATE'));
-});
-
 test('a pull request that has waited long for a maintainer stays in the report', () => {
   const pr = pullRequest({
     createdAt: '2020-01-01T00:00:00Z',
@@ -1072,7 +1059,6 @@ test('a pull request that has waited long for a maintainer stays in the report',
     comments: [],
   });
   const result = classify(pr, { ...context, now: new Date('2020-03-01T00:00:00Z') });
-  assert.ok(result.flags.includes('NO-RECENT-UPDATE'));
   assert.notEqual(result.bucket, 'hidden');
   assert.deepEqual(result.facets.hideReasons, []);
 });

@@ -28,13 +28,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 1 days ago",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -116,13 +109,6 @@
               "id": "merge_conflict",
               "inDigest": false,
               "summary": "No merge conflicts detected",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 2 days ago",
               "triggered": false
             },
             {
@@ -211,13 +197,6 @@
               "id": "merge_conflict",
               "inDigest": false,
               "summary": "No merge conflicts detected",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 1 days ago",
               "triggered": false
             },
             {
@@ -321,13 +300,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 3 days ago",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -418,13 +390,6 @@
               "inDigest": true,
               "summary": "Branch has merge conflicts with the base branch",
               "triggered": true
-            },
-            {
-              "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 4 days ago",
-              "triggered": false
             },
             {
               "hidesFromTriage": false,
@@ -530,13 +495,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 7 days ago",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -622,13 +580,6 @@
               "id": "merge_conflict",
               "inDigest": false,
               "summary": "No merge conflicts detected",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 6 days ago",
               "triggered": false
             },
             {
@@ -731,13 +682,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 5 days ago",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -836,13 +780,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 5 days ago",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -928,13 +865,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "No update for 40 days (threshold: 30)",
-              "triggered": true
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -992,7 +922,6 @@
             "viewerReviewed": false
           },
           "flags": [
-            "NO-RECENT-UPDATE",
             "AUTHORS-TURN",
             "NO-APPROVED-ISSUE"
           ],
@@ -1025,13 +954,6 @@
               "id": "merge_conflict",
               "inDigest": false,
               "summary": "No merge conflicts detected",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 10 days ago",
               "triggered": false
             },
             {
@@ -1135,13 +1057,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 1 days ago",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -1229,13 +1144,6 @@
               "id": "merge_conflict",
               "inDigest": false,
               "summary": "No merge conflicts detected",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 0 days ago",
               "triggered": false
             },
             {
@@ -1328,13 +1236,6 @@
               "id": "merge_conflict",
               "inDigest": false,
               "summary": "No merge conflicts detected",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 0 days ago",
               "triggered": false
             },
             {
@@ -1435,13 +1336,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 7 days ago",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -1528,13 +1422,6 @@
             },
             {
               "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 6 days ago",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
               "id": "over_quota",
               "inDigest": false,
               "summary": "PR not quota-blocked",
@@ -1616,13 +1503,6 @@
               "id": "merge_conflict",
               "inDigest": false,
               "summary": "No merge conflicts detected",
-              "triggered": false
-            },
-            {
-              "hidesFromTriage": false,
-              "id": "stale_on_author",
-              "inDigest": false,
-              "summary": "Last update 6 days ago",
               "triggered": false
             },
             {
