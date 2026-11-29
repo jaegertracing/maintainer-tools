@@ -285,15 +285,17 @@ job summary. A run is a shadow run unless the `write` input is `true`.
 
 ### Use it from your workflow
 
-A repository needs two workflow files, which are copied from
-[`lifecycle-reconciler/example-workflow.yml`](lifecycle-reconciler/example-workflow.yml)
-and
-[`lifecycle-reconciler/example-review-event-workflow.yml`](lifecycle-reconciler/example-review-event-workflow.yml).
-The first one runs the action on PR, issue and comment events and once a
-day, under one concurrency group for the whole repository. GitHub runs a
-review event of a PR from a fork with the workflow file of the fork. The
-second workflow therefore does nothing on a review event, and its
-completion starts the first one.
+A repository needs one workflow file, which is copied from
+[`lifecycle-reconciler/example-workflow.yml`](lifecycle-reconciler/example-workflow.yml).
+It has two jobs. On a PR, issue or comment event the first job only
+dispatches the workflow on the default branch. The second job runs the
+action on that dispatch and once a day, under one concurrency group for the
+whole repository. GitHub cancels a pending run of a group when a newer one
+arrives, and the dispatch keeps that cancelled run off the PR of the event.
+
+The workflow has no trigger for a review, because GitHub gives a review
+event of a PR from a fork a read-only token, which cannot dispatch. Every
+run reconciles all open PRs, so the next run for any reason sees the review.
 
 ### Inputs
 
@@ -308,9 +310,11 @@ completion starts the first one.
 A run fetches in full only the PRs that changed since the previous run. It
 keeps the rest in the SQLite cache of the CLI, which each run uploads as
 the workflow artifact `lifecycle-reconciler-cache` and the next run
-downloads. A run takes the cache only from a run that executed the workflow
-file of the default branch, which excludes the runs of a PR that changes
-the file. A cache is used for one day, and the next run then starts from an
+downloads. A run takes the cache only from a run of the default branch that
+a dispatch or the schedule started, which excludes the runs of a PR or of a
+branch that changes the workflow file. A workflow that runs the action on
+another event, unlike the example, therefore never finds a cache. A cache
+is used for one day, and the next run then starts from an
 empty one. A cache that is missing or expired costs requests and changes no
 result.
 

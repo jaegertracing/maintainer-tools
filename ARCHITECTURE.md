@@ -355,7 +355,7 @@ lifecycle-reconciler/
 ├── action.yml          composite: set up Node.js, restore the cache, run the bundle, save the cache
 ├── src/index.ts        the `reconcile` command of the CLI as the entry point of the bundle
 ├── dist/               COMMITTED — @vercel/ncc bundle of src, cli/src and packages/checks
-└── example-*.yml       the two workflow files of a repository that uses the action
+└── example-workflow.yml  the workflow file of a repository that uses the action
 ```
 
 The action is the `reconcile` command of `cli/` with the repository of the

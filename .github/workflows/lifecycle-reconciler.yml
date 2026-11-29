@@ -1,6 +1,6 @@
-# The lifecycle reconciler of this repository, in shadow mode: every run
-# reports in its job summary what a run in write mode would change, and
-# changes nothing.
+# The lifecycle reconciler of this repository, in shadow mode: every run of
+# the `reconcile` job reports in its job summary what a run in write mode
+# would change, and changes nothing.
 
 name: 'Lifecycle Reconciler'
 
@@ -22,37 +22,60 @@ on:
     types: [opened, edited, reopened, closed, labeled, unlabeled]
   issue_comment:
     types: [created, edited, deleted]
-  # A review of a pull request from a fork runs the workflow file of the
-  # fork, so reviews arrive through the completion of a second workflow.
-  workflow_run:
-    workflows: ['Lifecycle Reconciler Review Event']
-    types: [completed]
+  # No trigger exists for a review. GitHub runs a review event of a pull
+  # request from a fork with a read-only token, which cannot dispatch, and
+  # every run reconciles all open pull requests, so the next run for any
+  # reason sees the review.
   schedule:
     # The daily run covers what no event reports, such as a deadline that
     # expires.
     - cron: '23 5 * * *'
+  # The `dispatch-reconcile` job starts the reconciler through this event.
   # A manual run of a branch runs the workflow file of that branch.
   workflow_dispatch:
 
-# The permissions of a shadow run. A run with `write: true` needs
-# `issues: write` and `pull-requests: write`.
-permissions:
-  actions: read # to restore the cache of the previous run
-  checks: read # the gathering reads the check status of each pull request
-  contents: read
-  issues: read
-  pull-requests: read
-  statuses: read
-
-# One run at a time for the whole repository. Every run covers all open pull
-# requests, so a pending run that a newer one replaces loses nothing.
-concurrency:
-  group: lifecycle-reconciler
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
-  reconcile:
+  # The `reconcile` job runs under a concurrency group for the whole
+  # repository, and GitHub cancels a pending job of a group when a newer one
+  # arrives. This job keeps that cancellation off the pull request or the
+  # issue of the event: it only dispatches the workflow, so the cancelled run
+  # belongs to the default branch, and the check of the pull request reports
+  # only whether the dispatch succeeded.
+  dispatch-reconcile:
+    if: github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the reconciler
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        # The file name is the name of this file.
+        run: gh workflow run lifecycle-reconciler.yml --ref "$DEFAULT_BRANCH"
+
+  reconcile:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    # One run at a time for the whole repository. Every run covers all open
+    # pull requests, so a pending run that a newer one replaces loses
+    # nothing. A skipped job does not enter the group, so a run that only
+    # dispatches cancels no pending run.
+    concurrency:
+      group: lifecycle-reconciler
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # The permissions of a shadow run. A run with `write: true` needs
+    # `issues: write` and `pull-requests: write`.
+    permissions:
+      actions: read # to restore the cache of the previous run
+      checks: read # the gathering reads the check status of each pull request
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: read
     steps:
       # This repository runs the action of its default branch, where another
       # repository pins a commit. The checkout names the default branch, so
