@@ -103,8 +103,8 @@ test('a pull request without an issue gets its labels and a new comment', () => 
 test('the first comment of a pull request without an issue states the ages of the config', () => {
   const comment = plan(pullRequest(withoutIssue), [], {
     ...DEFAULT_POLICY_AGES,
-    idleDays: 30,
-    idleNoticeDays: 20,
+    idleNoticeDays: 30,
+    idleCloseDays: 20,
   }).comment!;
   assert.match(comment, /`stale` after 30 days .* closed 20 days after that/);
 });
@@ -501,7 +501,7 @@ test('an idle pull request is closed 7 days after it was labelled stale', () => 
 
   const longerNotice = plan(carryingStaleFor(15), [], {
     ...DEFAULT_POLICY_AGES,
-    idleNoticeDays: 20,
+    idleCloseDays: 20,
   });
   assert.equal(longerNotice.shouldClose, false);
   assert.match(longerNotice.comment!, /closed 20 days after it was labelled `stale`/);
@@ -510,7 +510,7 @@ test('an idle pull request is closed 7 days after it was labelled stale', () => 
   // needs an issue.
   const withoutIssueAndLongerNotice = plan(pullRequest(expiredWithoutIssue), [], {
     ...DEFAULT_POLICY_AGES,
-    idleNoticeDays: 20,
+    idleCloseDays: 20,
   });
   assert.equal(plan(pullRequest(expiredWithoutIssue)).shouldClose, true);
   assert.equal(withoutIssueAndLongerNotice.shouldClose, false);

@@ -21,23 +21,29 @@ test('priorityAuthors defaults to an empty list', (t) => {
 });
 
 test('an age that the config leaves out has its default', (t) => {
-  const config = loadConfig(configFile(t, { repos: ['example/repo'], ages: { idleDays: 90 } }));
+  const config = loadConfig(
+    configFile(t, { repos: ['example/repo'], ages: { idleNoticeDays: 90 } }),
+  );
 
   assert.deepEqual(config.ages, {
-    idleDays: 90,
-    idleNoticeDays: 7,
+    idleNoticeDays: 90,
+    idleCloseDays: 7,
   });
 });
 
 for (const [shape, ages, message] of [
-  ['an age of no days', { idleNoticeDays: 0 }, /"ages.idleNoticeDays" must be a whole number/],
-  ['a part of a day', { idleDays: 1.5 }, /"ages.idleDays" must be a whole number/],
+  ['an age of no days', { idleCloseDays: 0 }, /"ages.idleCloseDays" must be a whole number/],
+  ['a part of a day', { idleNoticeDays: 1.5 }, /"ages.idleNoticeDays" must be a whole number/],
   [
     'an age that no policy reads',
     { staleOnAuthorDays: 30 },
-    /"ages.staleOnAuthorDays" is not one of idleDays, idleNoticeDays\./,
+    /"ages.staleOnAuthorDays" is not one of idleNoticeDays, idleCloseDays\./,
   ],
-  ['a name that every object inherits', { toString: 5 }, /"ages.toString" is not one of idleDays/],
+  [
+    'a name that every object inherits',
+    { toString: 5 },
+    /"ages.toString" is not one of idleNoticeDays/,
+  ],
   ['ages that are not an object', 5, /"ages" must be an object/],
 ] as const) {
   test(`the config rejects ${shape}`, (t) => {

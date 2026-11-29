@@ -188,7 +188,7 @@ const staleLabelOutput = policy.label('stale').when(idle);
 // request still holds, and the label is old enough.
 const staleLabelOld = policy.labelAge('stale_label_old', {
   of: [staleLabelOutput],
-  days: (context) => agesOf(context).idleNoticeDays,
+  days: (context) => agesOf(context).idleCloseDays,
 });
 const idleExpired = policy.derivedFact('idle_expired').when(idle, staleLabelOld);
 
