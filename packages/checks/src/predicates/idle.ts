@@ -1,7 +1,7 @@
 // The predicates of the stale policy: a pull request whose author owes a
-// reply, and on which no person has acted for `idleDays` of the config, is
-// idle, unless a maintainer exempts it. The rules that combine them are in
-// policy.ts.
+// reply or has to link an approved issue, and on which no person has acted
+// for `idleDays` of the config, is idle, unless a maintainer exempts it.
+// The rules that combine them are in policy.ts.
 
 import { isPolicyComment } from '../policy-comments.js';
 import type { BaseFactValue } from '../rules/model.js';

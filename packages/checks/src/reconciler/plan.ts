@@ -30,22 +30,14 @@ export interface Plan {
   reasons: Record<string, string[]>;
 }
 
-// The sentences that tell the author when the pull request will be closed,
-// one for each notice period that runs.
+// The sentence that tells the author when the pull request will be closed.
+// Only a pull request that carries `stale` has a deadline.
 function deadlines(labels: readonly OwnedLabel[], ages: PolicyAges): string[] {
-  const isFlagged = labels.includes('missing-issue') || labels.includes('unapproved-issue');
-  return [
-    ...(isFlagged
-      ? [
-          `This pull request is closed ${ages.noticeDays} days after it was flagged, unless it links an approved issue before that.`,
-        ]
-      : []),
-    ...(labels.includes('stale')
-      ? [
-          `This pull request is closed ${ages.noticeDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`,
-        ]
-      : []),
-  ];
+  return labels.includes('stale')
+    ? [
+        `This pull request is closed ${ages.idleNoticeDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`,
+      ]
+    : [];
 }
 
 // A comment that closes the pull request says so first and warns of

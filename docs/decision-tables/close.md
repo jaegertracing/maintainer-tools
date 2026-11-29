@@ -2,32 +2,19 @@
 
 Generated from the rules by `pnpm run decision-tables`. Each column but the last three is a base fact. A dash marks a base fact that does not change whether `close` holds in the row. The last two columns name the reasons and the vetoes for `close` that hold in the row when every base fact with a dash is false. A row without a reason is a combination about which the rules say nothing.
 
-| no_approved_issue | no_issue_needed | author_can_write | author_is_dependency_bot | collaborators_not_gathered | flag_label_old | quiet | maintainer_spoke_last | unresolved_from_reviewer | do_not_expire | stale_label_old | `close` | reasons that held | vetoes that held |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| - | - | - | - | - | - | - | - | - | yes | - | no |  | do_not_expire |
-| - | - | - | - | - | - | yes | yes | - | no | yes | **yes** | idle_expired |  |
-| - | - | - | - | - | - | yes | no | yes | no | yes | **yes** | idle_expired |  |
-| yes | yes | - | - | - | - | yes | no | no | no | yes | no |  |  |
-| yes | no | yes | - | - | - | yes | no | no | no | yes | no |  |  |
-| yes | no | no | yes | - | - | yes | no | no | no | yes | no |  |  |
-| yes | no | no | no | yes | - | yes | no | no | no | yes | no |  |  |
-| yes | no | no | no | no | yes | yes | no | no | no | yes | **yes** | flag_expired |  |
-| yes | no | no | no | no | no | yes | no | no | no | yes | no |  |  |
-| no | - | - | - | - | - | yes | no | no | no | yes | no |  |  |
-| yes | yes | - | - | - | - | yes | - | - | no | no | no |  |  |
-| yes | no | yes | - | - | - | yes | - | - | no | no | no |  |  |
-| yes | no | no | yes | - | - | yes | - | - | no | no | no |  |  |
-| yes | no | no | no | yes | - | yes | - | - | no | no | no |  |  |
-| yes | no | no | no | no | yes | yes | - | - | no | no | **yes** | flag_expired |  |
-| yes | no | no | no | no | no | yes | - | - | no | no | no |  |  |
-| no | - | - | - | - | - | yes | - | - | no | no | no |  |  |
-| yes | yes | - | - | - | - | no | - | - | no | - | no |  |  |
-| yes | no | yes | - | - | - | no | - | - | no | - | no |  |  |
-| yes | no | no | yes | - | - | no | - | - | no | - | no |  |  |
-| yes | no | no | no | yes | - | no | - | - | no | - | no |  |  |
-| yes | no | no | no | no | yes | no | - | - | no | - | **yes** | flag_expired |  |
-| yes | no | no | no | no | no | no | - | - | no | - | no |  |  |
-| no | - | - | - | - | - | no | - | - | no | - | no |  |  |
+| quiet | maintainer_spoke_last | unresolved_from_reviewer | no_approved_issue | no_issue_needed | author_can_write | author_is_dependency_bot | collaborators_not_gathered | do_not_expire | stale_label_old | `close` | reasons that held | vetoes that held |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| yes | - | - | - | - | - | - | - | yes | - | no |  | do_not_expire |
+| yes | yes | - | - | - | - | - | - | no | yes | **yes** | idle_expired |  |
+| yes | no | yes | - | - | - | - | - | no | yes | **yes** | idle_expired |  |
+| yes | no | no | yes | yes | - | - | - | no | yes | no |  |  |
+| yes | no | no | yes | no | yes | - | - | no | yes | no |  |  |
+| yes | no | no | yes | no | no | yes | - | no | yes | no |  |  |
+| yes | no | no | yes | no | no | no | yes | no | yes | no |  |  |
+| yes | no | no | yes | no | no | no | no | no | yes | **yes** | idle_expired |  |
+| yes | no | no | no | - | - | - | - | no | yes | no |  |  |
+| yes | - | - | - | - | - | - | - | no | no | no |  |  |
+| no | - | - | - | - | - | - | - | - | - | no |  |  |
 
 A derived fact that the last two columns name is decided by the rules below. The fact holds when one of its reasons, written `… ⇒ fact`, holds and none of its vetoes, written `… ⇒ not fact`, does.
 
@@ -39,6 +26,6 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
 - `quiet ∧ author_owes_reply ⇒ idle`
+- `quiet ∧ needs_issue ⇒ idle`
 - `do_not_expire ⇒ not idle`
-- `needs_issue ∧ flag_label_old ⇒ flag_expired`
 - `idle ∧ stale_label_old ⇒ idle_expired`

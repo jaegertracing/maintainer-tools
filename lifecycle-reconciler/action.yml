@@ -20,18 +20,18 @@ inputs:
   # them.
   idle-days:
     description: >
-      The days without an act of a person after which a pull request whose
-      author owes a reply gets the `stale` label. A whole number, at least 1.
+      The days without activity by a person after which a pull request gets
+      the `stale` label, if its author owes a reply or it has no approved
+      issue. A whole number from 1 to 99999.
     required: false
     default: '14'
-  notice-days:
+  idle-notice-days:
     description: >
-      The days between the label that announces a closing and the closing:
-      the `stale` label of an idle pull request, and the `missing-issue` or
-      `unapproved-issue` label of a pull request without an approved issue.
-      A whole number, at least 1.
+      The days after which a pull request that got the `stale` label is
+      closed, unless a person acts on it before that. A whole number from 1
+      to 99999.
     required: false
-    default: '14'
+    default: '7'
 
 runs:
   using: 'composite'
@@ -93,13 +93,13 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         WRITE: ${{ inputs.write }}
         IDLE_DAYS: ${{ inputs.idle-days }}
-        NOTICE_DAYS: ${{ inputs.notice-days }}
+        IDLE_NOTICE_DAYS: ${{ inputs.idle-notice-days }}
         CACHE_DIRECTORY: ${{ runner.temp }}/lifecycle-reconciler-cache
         CONFIG_PATH: ${{ runner.temp }}/lifecycle-reconciler-config.json
       run: |
         # The command validates the ages of its config. This check names the
         # input of the action, where the command would name the config key.
-        for input in "idle-days=$IDLE_DAYS" "notice-days=$NOTICE_DAYS"; do
+        for input in "idle-days=$IDLE_DAYS" "idle-notice-days=$IDLE_NOTICE_DAYS"; do
           # The message leaves the value out, because a line break in it
           # would start a workflow command of its own.
           if ! [[ "${input#*=}" =~ ^[1-9][0-9]{0,4}$ ]]; then
@@ -108,8 +108,8 @@ runs:
           fi
         done
         jq -n --arg repo "$GITHUB_REPOSITORY" --arg cache "$CACHE_DIRECTORY/prs.sqlite" \
-          --argjson idleDays "$IDLE_DAYS" --argjson noticeDays "$NOTICE_DAYS" \
-          '{repos: [$repo], cachePath: $cache, ages: {idleDays: $idleDays, noticeDays: $noticeDays}}' > "$CONFIG_PATH"
+          --argjson idleDays "$IDLE_DAYS" --argjson idleNoticeDays "$IDLE_NOTICE_DAYS" \
+          '{repos: [$repo], cachePath: $cache, ages: {$idleDays, $idleNoticeDays}}' > "$CONFIG_PATH"
         arguments=(--config "$CONFIG_PATH" --format md --output "$GITHUB_STEP_SUMMARY")
         if [ "$WRITE" = "true" ]; then
           arguments+=(--write)

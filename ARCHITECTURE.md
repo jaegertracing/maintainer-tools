@@ -66,9 +66,9 @@ repeats the definition.
   of the labels of the reconciler, without a break, for a number of days.
   It is how a rule reads the age of a label that the reconciler applied.
 - **Notice form**: the only form of rule that may read a label age: a
-  reason that has another fact beside the age. `flag_expired` holds when
-  `needs_issue` holds and the flag label is old enough, so the deadline
-  ends when the fact that put the label there stops holding.
+  reason that has another fact beside the age. `idle_expired` holds when
+  `idle` holds and the `stale` label is old enough, so the deadline ends
+  when the fact that put the label there stops holding.
 - **Exclusive outputs**: two outputs that the policy declares never to hold
   for one pull request, such as `label:missing-issue` and
   `label:unapproved-issue`.

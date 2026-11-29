@@ -92,4 +92,4 @@ jobs:
           # Both values are the defaults of the action. They are written out
           # because other repositories copy this file.
           idle-days: 14
-          notice-days: 14
+          idle-notice-days: 7

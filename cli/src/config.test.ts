@@ -25,13 +25,13 @@ test('an age that the config leaves out has its default', (t) => {
 
   assert.deepEqual(config.ages, {
     idleDays: 90,
-    noticeDays: 14,
+    idleNoticeDays: 7,
     staleOnAuthorDays: 30,
   });
 });
 
 for (const [shape, ages, message] of [
-  ['an age of no days', { noticeDays: 0 }, /"ages.noticeDays" must be a whole number/],
+  ['an age of no days', { idleNoticeDays: 0 }, /"ages.idleNoticeDays" must be a whole number/],
   ['a part of a day', { idleDays: 1.5 }, /"ages.idleDays" must be a whole number/],
   ['an age that no policy reads', { staleDays: 30 }, /"ages.staleDays" is not one of idleDays/],
   ['a name that every object inherits', { toString: 5 }, /"ages.toString" is not one of idleDays/],
