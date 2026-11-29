@@ -47,9 +47,10 @@ runs:
         # The cache is not taken from a run of another branch. A branch can
         # run its own copy of the workflow file on `workflow_dispatch`, and a
         # pull request on `pull_request`, so the list is limited to the
-        # default branch and to the two events on which the example workflow
-        # runs the action. `gh run list` filters on no branch when the name
-        # is empty, so a run without the name restores nothing.
+        # default branch and to the two events on which the workflow of this
+        # repository, which other repositories copy, runs the action.
+        # `gh run list` filters on no branch when the name is empty, so a
+        # run without the name restores nothing.
         if [ -z "$DEFAULT_BRANCH" ]; then
           echo "::warning::The event names no default branch, so no cache is restored."
         elif ! previous_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow_file" \

@@ -285,9 +285,22 @@ job summary. A run is a shadow run unless the `write` input is `true`.
 
 ### Use it from your workflow
 
-A repository needs one workflow file, which is copied from
-[`lifecycle-reconciler/example-workflow.yml`](lifecycle-reconciler/example-workflow.yml).
-It has two jobs. On a PR, issue or comment event the first job only
+A repository needs one workflow file, which is copied from the workflow of
+this repository,
+[`.github/workflows/lifecycle-reconciler.yml`](.github/workflows/lifecycle-reconciler.yml),
+with one change. This repository checks out and runs the action of its own
+default branch. Another repository replaces those two steps with the action
+pinned to a commit:
+
+```yaml
+steps:
+  - uses: jaegertracing/maintainer-tools/lifecycle-reconciler@COMMIT_SHA
+```
+
+The file keeps its name, `lifecycle-reconciler.yml`, because the dispatch
+step names it.
+
+The workflow has two jobs. On a PR, issue or comment event the first job only
 dispatches the workflow on the default branch. The second job runs the
 action on that dispatch and once a day, under one concurrency group for the
 whole repository. GitHub cancels a pending run of a group when a newer one
@@ -313,7 +326,7 @@ the workflow artifact `lifecycle-reconciler-cache` and the next run
 downloads. A run takes the cache only from a run of the default branch that
 a dispatch or the schedule started, which excludes the runs of a PR or of a
 branch that changes the workflow file. A workflow that runs the action on
-another event, unlike the example, therefore never finds a cache. A cache
+another event, unlike that workflow, therefore never finds a cache. A cache
 is used for one day, and the next run then starts from an
 empty one. A cache that is missing or expired costs requests and changes no
 result.

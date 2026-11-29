@@ -354,9 +354,11 @@ lives in `packages/checks`. The action is just plumbing.
 lifecycle-reconciler/
 ├── action.yml          composite: set up Node.js, restore the cache, run the bundle, save the cache
 ├── src/index.ts        the `reconcile` command of the CLI as the entry point of the bundle
-├── dist/               COMMITTED — @vercel/ncc bundle of src, cli/src and packages/checks
-└── example-workflow.yml  the workflow file of a repository that uses the action
+└── dist/               COMMITTED — @vercel/ncc bundle of src, cli/src and packages/checks
 ```
+
+The workflow that a repository copies to use the action is the one of this
+repository, `.github/workflows/lifecycle-reconciler.yml`.
 
 The action is the `reconcile` command of `cli/` with the repository of the
 workflow as its only repo. `action.yml` writes the config of that command
