@@ -36,10 +36,9 @@ The copies add to the cost: jaeger-ui carries five workflow files for the same p
 
 ### Facets of a pull request
 
-GitHub owns one state machine for a PR: draft, open, closed, merged. On top of it the project asks six questions, and each is a "facet" with mutually exclusive values:
+GitHub owns one state machine for a PR: draft, open, closed, merged. On top of it the project asks five questions, and each is a "facet" with mutually exclusive values:
 
 - **Issue link**: exempt, approved, `unapproved-issue` or `missing-issue`.
-- **Issue-link deadline**: not running, running or expired.
 - **Quota**: within quota or over quota.
 - **Duplicate**: sole or primary, or duplicate.
 - **Turn**: the maintainers' or the author's.
@@ -55,8 +54,8 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 - **An approval** leaves the turn with the maintainers, because the next step is the merge. It also withdraws what the same maintainer asked before it. The request of another maintainer still stands.
 - **Blocked.** A policy holds that only the author can satisfy: the PR needs an issue, is over the quota, or is a duplicate.
 - **The author's turn.** The author owes a reply, or the PR is blocked, because no review helps until the author has dealt with what blocks it.
-- **Idle.** No person has acted on the PR for `idleDays`, its author owes a reply, and it does not carry `do-not-expire`. The newest comment of a review thread that waits for the author counts as activity here, of a bot too.
-- **Ages.** `idleDays` is the silence after which a PR can be idle, and `noticeDays` is the time between a label that announces a closing and the closing. Both are settings and default to 14 days.
+- **Idle.** No person has acted on the PR for `idleDays`, the next step is its author's because the author owes a reply or the PR needs an issue, and the PR does not carry `do-not-expire`. The newest comment of a review thread that waits for the author counts as activity here, of a bot too.
+- **Ages.** `idleDays` is the silence after which a PR can be idle, and it defaults to 14 days. `idleNoticeDays` is the time between the `stale` label and the closing, and it defaults to 7 days. Both are settings.
 - **Thresholds.** An age is a whole number of days and at least 1, and the thresholds are inclusive.
 
 ### The policies
@@ -64,8 +63,7 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 | Policy | Holds when | Effect |
 |---|---|---|
 | Linked issue | The PR "needs an issue": none of the issues that it closes is open and carries `help wanted`. A PR with `no-issue-needed`, of a maintainer or of a dependency bot needs none | `unapproved-issue` when the PR links an open issue in a `jaegertracing` repository, `missing-issue` when it does not. These are the two "flag labels" |
-| Linked-issue deadline | The PR needs an issue and has carried a flag label without a break for `noticeDays` | The PR is closed |
-| Stale | The PR is idle | `stale`. The PR is closed when it is still idle and has carried `stale` for `noticeDays` |
+| Stale | The PR is idle | `stale`. The PR is closed when it is still idle and has carried `stale` for `idleNoticeDays` |
 | Duplicates | An older open PR of the same repository closes an issue that the PR closes, and that issue does not carry `allow-multiple-prs` | `duplicate` |
 | Author quota | The position of the PR among the author's open PRs of the repository, in creation order, exceeds the quota for the author's merged PR count | `pr-quota-reached` |
 | Waiting for author | It is the author's turn | `waiting-for-author` |
@@ -74,14 +72,14 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 
 - **Who writes which label.** The reconciler owns the six labels of the table, `stale` and `duplicate` on a PR only, and it overwrites a hand edit of any of them on its next run. People own `help wanted`, `no-issue-needed`, `do-not-expire` and `allow-multiple-prs`. A person who wants a different outcome uses an input: a comment, a review, or one of those labels.
 - **Closing.** The reconciler never reopens a PR. A person reopens it, and if the rules still want it closed, the next run closes it.
-- **`do-not-expire`** has two effects. A PR that carries it is not idle, so `stale` always means that the PR will be closed. And no reason closes it, the issue-link deadline included.
+- **`do-not-expire`** has two effects. A PR that carries it is not idle, so `stale` always means that the PR will be closed. And no reason closes it.
 - **Duplicates.** Every open PR counts, a flagged or stale one too.
 - **Without the list of collaborators** a run knows no maintainer. The triage CLI of `maintainer-tools`, which reports the open PRs to the maintainers, then requires no issue for any PR of that repository. The reconciler ends the run.
 - **No fact of the policy blocks a merge.** A maintainer may review and merge a PR that carries any of these labels. The reconciler therefore publishes no check run.
 
 **A clock runs only while the project waits for the contributor.** `actions/stale` cannot tell whose turn it is, so it waits 60 days. The reconciler knows the turn: a PR that waits for a maintainer never gets `stale`. The silence of an author counts after 14 days, because an author who returns does so within days of the request. This is a judgment and was not measured.
 
-Being blocked does not make a PR idle. A duplicate or a PR over the quota waits for another PR, and a PR without an approved issue has the deadline of its flag label. That deadline is also 14 days, because most such PRs link an issue that no maintainer has triaged.
+**One clock closes a PR.** A PR without an approved issue gets its flag label when it is opened, `stale` after `idleDays` without activity, and is closed `idleNoticeDays` later. No separate deadline runs from the flag label, and activity of a person restarts the clock for such a PR as for any other. A duplicate or a PR over the quota waits for another PR, so neither is idle for that reason alone.
 
 ### The comment
 
@@ -134,7 +132,7 @@ A veto on a derived fact removes everything that follows from the fact, and a ve
 
 ### Notice periods
 
-A deadline that runs from a warning depends on when the reconciler applied its own label, so it is no function of the inputs. The design permits one form of rule that reads such a time, the "notice": a reason that names a fact beside the age of that fact's label, such as "the PR needs an issue, and its flag label is `noticeDays` old". The age counts from the label event in the timeline of the PR.
+A deadline that runs from a warning depends on when the reconciler applied its own label, so it is no function of the inputs. The design permits one form of rule that reads such a time, the "notice": a reason that names a fact beside the age of that fact's label, such as "the PR is idle, and its `stale` label is `idleNoticeDays` old". The age counts from the label event in the timeline of the PR.
 
 The form is safe for three reasons:
 
@@ -271,7 +269,7 @@ The row that B loses is migration cost: a rewrite of logic that already has test
 
 The hypothesis behind option C is that the lifecycle is a state machine. Three tests decide it.
 
-- **Is a PR in exactly one state?** No. A PR is in one value of each of six facets, and one flat machine would need a state for every combination.
+- **Is a PR in exactly one state?** No. A PR is in one value of each of five facets, and one flat machine would need a state for every combination.
 - **Does the next value depend on history that GitHub does not hold?** No, as "Facets of a pull request" shows.
 - **Do transitions carry actions that a comparison of "should be" with "is" cannot express?** The one candidate is the notification of a newly flagged PR, and "The comment" states it as a comparison of two times.
 
@@ -318,7 +316,7 @@ The migration is one switch-over per repository and not a takeover policy by pol
 6. **Shadow mode in Actions, in jaeger and jaeger-ui.** It shows the event load, the API cost with the cache and without it, and the deadlines as they pass. Every difference is a defect in the rules, which is fixed, a defect of the existing actions, or an intended change of behaviour.
 7. **Cut over each repository in one PR.** When every remaining difference is an intended change, and the runs stay within the API budget on the busiest observed hour, one PR removes the old workflows and actions, restricts `actions/stale` to issues, and switches the reconciler to write mode. jaeger-ui goes first, because it has fewer open PRs. Replacing `actions/stale` for PRs supersedes the decision of the `maintainer-tools` RFC to keep `stale.yml` as it is [\[8\]](https://github.com/jaegertracing/maintainer-tools/blob/main/docs/rfc/0001-maintainer-pr-triage-tooling.md).
 8. **The reminder policy.** It replaces the `pr-weekly-digest` action and the `nudge` command of the CLI, and it goes through shadow mode before it writes.
-9. **Issues, and the other repositories.** No label records whether an issue waits for its reporter, and the reconciler derives that as it derives the turn of a PR. An issue on which a maintainer commented last, and on which nobody has acted for 14 days since, gets `waiting-for-author` and `stale`, and is closed 14 days later. An issue that no maintainer has answered is never closed by a timer, and neither is one with `help wanted` or `do-not-expire`. This step removes `actions/stale`. The `issue-manager.yml` of `rustybot` is the reference for the issue workflow [\[15\]](https://github.com/yurishkuro/rustybot/blob/main/issue-manager.yml), and `rustybot` is archived. `jaeger-idl` and `documentation` adopt the policies by adding the workflow files.
+9. **Issues, and the other repositories.** No label records whether an issue waits for its reporter, and the reconciler derives that as it derives the turn of a PR. An issue on which a maintainer commented last, and on which nobody has acted for 14 days since, gets `waiting-for-author` and `stale`, and is closed `idleNoticeDays` later. An issue that no maintainer has answered is never closed by a timer, and neither is one with `help wanted` or `do-not-expire`. This step removes `actions/stale`. The `issue-manager.yml` of `rustybot` is the reference for the issue workflow [\[15\]](https://github.com/yurishkuro/rustybot/blob/main/issue-manager.yml), and `rustybot` is archived. `jaeger-idl` and `documentation` adopt the policies by adding the workflow files.
 
 ### The backtest
 
@@ -332,7 +330,8 @@ These differences are accepted at the cutover.
 |---|---|
 | A flag label and a first notice on a PR that was never flagged | The existing action flags on events only |
 | `stale` on a PR whose author owes a reply and that only label changes and bots kept fresh | Label changes and bots move `updated_at`, the clock of `actions/stale` |
-| `stale` removed from a PR that is not idle, such as a flagged PR or one whose author owes no reply | `stale` means idle only |
+| `stale` removed from a PR that is not idle, such as one that waits for a maintainer | `stale` means idle only |
+| A PR without an approved issue is closed through `stale`, and activity of a person postpones the closing | The `pr-linked-issue` action counts a fixed deadline from its own comment |
 | One comment in place of up to three | The newest comment of the old actions is rewritten, and the older ones are minimized |
 | `waiting-for-author` returns where a maintainer removed it by hand, and `duplicate` goes where a person applied it | The reconciler is the only writer of its labels |
 | A second notice where a label was removed and applied again | The period of the label restarted |
@@ -353,7 +352,7 @@ Reverting the cutover PR is the rollback: the old workflows return and the recon
 
 ## Limitations
 
-- **Shadow mode cannot show everything.** The old actions still write to the PRs that it observes. No label is applied, so the notice period of a PR that the old actions never flagged does not start. Write mode has run only in tests.
+- **Shadow mode cannot show everything.** The old actions still write to the PRs that it observes. No label is applied, so the notice period of a PR that the old actions never labelled `stale` does not start. Write mode has run only in tests.
 - **The cutover is one large change per repository.** The first run in write mode notifies the author of every PR that was never flagged and closes the PRs whose deadline has passed.
 - **One program is one blast radius.** A wrong rule can mislabel or close PRs under every policy in one run. The guards are the shadow period and the rule that incomplete facts end the run.
 - **A notice period runs from the label, not from the comment.** A run that applies a label and fails before it creates the comment costs the author the time until the next run.
