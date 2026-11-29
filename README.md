@@ -295,6 +295,9 @@ pinned to a commit:
 ```yaml
 steps:
   - uses: jaegertracing/maintainer-tools/lifecycle-reconciler@COMMIT_SHA
+    with:
+      idle-days: 14
+      notice-days: 14
 ```
 
 The file keeps its name, `lifecycle-reconciler.yml`, because the dispatch
