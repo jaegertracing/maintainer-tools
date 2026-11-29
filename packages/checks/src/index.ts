@@ -5,6 +5,7 @@ export { CHECK_IDS, DEFAULT_POLICY_AGES, parsePolicyAges } from './types.js';
 export type {
   CheckId,
   FileChange,
+  HeadCheckRun,
   IssueRef,
   LinkedIssue,
   OpenPullRequests,

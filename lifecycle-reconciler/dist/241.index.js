@@ -67,12 +67,15 @@ const SCHEMA = `
 //  12 — added labelEvents, comments[].id, comments[].isMinimized,
 //       comments[].authorIsBot, and the body of a comment of the Actions bot
 //  13 — added reviews[].commitSha
-const SCHEMA_VERSION = 13;
+//  14 — added headCheckRuns[].isRequired, .kind, .startedAt and .databaseId;
+//       headCheckRuns holds every check context, so entries cached before
+//       it hold at most the first 100
+const SCHEMA_VERSION = 14;
 function openCache(path) {
     const db = new node_sqlite__WEBPACK_IMPORTED_MODULE_0__.DatabaseSync(path);
     db.exec('PRAGMA journal_mode = WAL');
     db.exec(SCHEMA);
-    const getStmt = db.prepare('SELECT payload FROM pr_cache WHERE owner = ? AND repo = ? AND number = ?');
+    const getStmt = db.prepare('SELECT payload, fetched_at FROM pr_cache WHERE owner = ? AND repo = ? AND number = ?');
     const putStmt = db.prepare(`INSERT INTO pr_cache (owner, repo, number, updated_at, payload, fetched_at)
      VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(owner, repo, number) DO UPDATE SET
@@ -100,7 +103,7 @@ function openCache(path) {
             // Schema mismatch (or legacy un-wrapped payload with no `v`) → miss.
             if (parsed.v !== SCHEMA_VERSION || !parsed.pr)
                 return null;
-            return parsed.pr;
+            return { pr: parsed.pr, fetchedAt: new Date(row.fetched_at) };
         },
         put(pr) {
             const payload = { v: SCHEMA_VERSION, pr };
@@ -135,8 +138,8 @@ function openCache(path) {
 // burning a GraphQL request.
 async function getCachedOrFetch(cache, owner, repo, number, freshUpdatedAt, fetcher) {
     const cached = cache.get(owner, repo, number);
-    if (cached && freshUpdatedAt && cached.updatedAt === freshUpdatedAt) {
-        return cached;
+    if (cached && freshUpdatedAt && cached.pr.updatedAt === freshUpdatedAt) {
+        return cached.pr;
     }
     const fresh = await fetcher();
     cache.put(fresh);

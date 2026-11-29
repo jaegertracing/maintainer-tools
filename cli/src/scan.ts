@@ -23,9 +23,14 @@ import {
   type PrSummary,
   type PullRequest,
 } from '@jaegertracing/maintainer-tools-checks';
-import { type PrCache } from '@jaegertracing/maintainer-tools-checks/cache';
+import { type CachedPullRequest, type PrCache } from '@jaegertracing/maintainer-tools-checks/cache';
 
 import { log } from './log.js';
+
+// How long a cached pull request is served while its rollup is neither
+// SUCCESS nor absent. A bound and not a fetch on every run, because the
+// reconciler runs on every event, and each fetch is a request.
+const MAX_AGE_WITH_ROLLUP_NOT_GREEN_MS = 30 * 60 * 1000;
 
 export interface ScanResult {
   prs: PullRequest[];
@@ -69,7 +74,7 @@ export async function scanRepos(
     for (const s of summaries) {
       const cached = cache?.get(owner, name, s.number);
       if (cached && isFresh(cached, s)) {
-        all.push(cached);
+        all.push(cached.pr);
         hits++;
         continue;
       }
@@ -97,13 +102,22 @@ export async function scanRepos(
 // without bumping updatedAt — rare but possible. If headRollup drifted, CI
 // completed and the cached `statusCheckRollup` is stale. If linkedIssues
 // drifted, a linked issue was closed, reopened or relabelled.
-function isFresh(cached: PullRequest, s: PrSummary): boolean {
-  const cachedHead = cached.commits[cached.commits.length - 1];
+//
+// The comparison of the rollup state covers the checks of a pull request
+// whose rollup is SUCCESS or absent, because a check that fails or starts
+// then changes the state. Under any other state a check can conclude, fail
+// or run again while the state stays the same, so such a pull request is
+// fresh for a bounded time only.
+function isFresh({ pr, fetchedAt }: CachedPullRequest, s: PrSummary): boolean {
+  const cachedHead = pr.commits[pr.commits.length - 1];
   return (
-    cached.updatedAt === s.updatedAt &&
+    pr.updatedAt === s.updatedAt &&
     (cachedHead?.sha ?? null) === s.headSha &&
-    cached.statusCheckRollup === s.headRollup &&
-    isDeepStrictEqual(cached.linkedIssues, s.linkedIssues)
+    pr.statusCheckRollup === s.headRollup &&
+    isDeepStrictEqual(pr.linkedIssues, s.linkedIssues) &&
+    (pr.statusCheckRollup === 'SUCCESS' ||
+      pr.statusCheckRollup === null ||
+      Date.now() - fetchedAt.getTime() <= MAX_AGE_WITH_ROLLUP_NOT_GREEN_MS)
   );
 }
 

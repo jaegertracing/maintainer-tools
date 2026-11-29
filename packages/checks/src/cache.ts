@@ -34,8 +34,14 @@ const SCHEMA = `
   );
 `;
 
+export interface CachedPullRequest {
+  pr: PullRequest;
+  // When the pull request was fetched from GitHub.
+  fetchedAt: Date;
+}
+
 export interface PrCache {
-  get(owner: string, repo: string, number: number): PullRequest | null;
+  get(owner: string, repo: string, number: number): CachedPullRequest | null;
   put(pr: PullRequest): void;
   // Merged-PR-count cache for quota enrichment (cli/src/quota.ts). Unlike
   // pr_cache, there's no cheap "has this changed" signal (it's a property
@@ -49,6 +55,7 @@ export interface PrCache {
 
 interface CacheRow {
   payload: string;
+  fetched_at: string;
 }
 
 // Bump whenever the PullRequest shape gains, removes, or changes the
@@ -75,7 +82,10 @@ interface CacheRow {
 //  12 — added labelEvents, comments[].id, comments[].isMinimized,
 //       comments[].authorIsBot, and the body of a comment of the Actions bot
 //  13 — added reviews[].commitSha
-const SCHEMA_VERSION = 13;
+//  14 — added headCheckRuns[].isRequired, .kind, .startedAt and .databaseId;
+//       headCheckRuns holds every check context, so entries cached before
+//       it hold at most the first 100
+const SCHEMA_VERSION = 14;
 
 interface CachePayload {
   v: number;
@@ -88,7 +98,7 @@ export function openCache(path: string): PrCache {
   db.exec(SCHEMA);
 
   const getStmt = db.prepare(
-    'SELECT payload FROM pr_cache WHERE owner = ? AND repo = ? AND number = ?',
+    'SELECT payload, fetched_at FROM pr_cache WHERE owner = ? AND repo = ? AND number = ?',
   );
   const putStmt = db.prepare(
     `INSERT INTO pr_cache (owner, repo, number, updated_at, payload, fetched_at)
@@ -121,7 +131,7 @@ export function openCache(path: string): PrCache {
       }
       // Schema mismatch (or legacy un-wrapped payload with no `v`) → miss.
       if (parsed.v !== SCHEMA_VERSION || !parsed.pr) return null;
-      return parsed.pr;
+      return { pr: parsed.pr, fetchedAt: new Date(row.fetched_at) };
     },
     put(pr) {
       const payload: CachePayload = { v: SCHEMA_VERSION, pr };
@@ -170,8 +180,8 @@ export async function getCachedOrFetch(
   fetcher: () => Promise<PullRequest>,
 ): Promise<PullRequest> {
   const cached = cache.get(owner, repo, number);
-  if (cached && freshUpdatedAt && cached.updatedAt === freshUpdatedAt) {
-    return cached;
+  if (cached && freshUpdatedAt && cached.pr.updatedAt === freshUpdatedAt) {
+    return cached.pr;
   }
   const fresh = await fetcher();
   cache.put(fresh);

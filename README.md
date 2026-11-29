@@ -207,7 +207,10 @@ The CLI keeps an on-disk SQLite cache keyed on `(owner, repo, number,
 updatedAt, headSha, headRollup, linkedIssues)`. A PR is re-fetched if any of
 those changed — that includes CI status flipping on the head commit and a
 linked issue being closed or relabelled, even when GitHub doesn't bump
-`updatedAt`. Use `--no-cache` to force a full refresh.
+`updatedAt`. A check can conclude or run again while the rollup state stays
+the same, unless that state is `SUCCESS`. A PR that was cached with any
+other rollup state is therefore re-fetched once the entry is 30 minutes
+old. Use `--no-cache` to force a full refresh.
 
 ---
 
@@ -412,7 +415,7 @@ A copy-pasteable template is at
 Hi @octocat, this PR has been waiting on you for over a week. Please address:
 
 - DCO missing on 1 commit(s): 906c67e
-- CI status rollup is FAILURE
+- Required CI check(s) failing: Unit Tests
 - PR does not reference an issue with `Fixes #N` / `Closes #N` / `Resolves #N`
 - 2 unresolved review thread(s); author has pushed since last reviewer comment
 
@@ -459,7 +462,7 @@ of a PR's current GraphQL state.
 | ID                         | What it detects                                                                                                                                                                                                                          | Used by                                                    |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `dco_missing`              | A non-merge commit lacks `Signed-off-by:`.                                                                                                                                                                                               | Triage (hides), pr-weekly-digest (item)                    |
-| `ci_failing`               | Status check rollup is `FAILURE` or `ERROR`.                                                                                                                                                                                             | Triage (hides), pr-weekly-digest (item)                    |
+| `ci_failing`               | A required check of the head commit fails. When neither the PR nor a gathered PR of its repository has a required check, or the check contexts lack `isRequired`, the status check rollup is `FAILURE` or `ERROR`.                       | Triage (hides), pr-weekly-digest (item)                    |
 | `merge_conflict`           | `mergeable === CONFLICTING`.                                                                                                                                                                                                             | Triage (hides), pr-weekly-digest (item)                    |
 | `stale_on_author`          | PR carries the `stale` label or has not been updated for `staleOnAuthorDays` of the config.                                                                                                                                              | Triage (row flag `NO-RECENT-UPDATE`)                       |
 | `over_quota`               | The PR is beyond the tiered quota of open PRs of its author, by its rank among them.                                                                                                                                                     | Triage (hides)                                             |

@@ -323,19 +323,21 @@
       "changedFiles": 2,
       "files": ["src/queue.go", "src/queue_test.go"],
       "statusCheckRollup": "FAILURE",
-      "headCheckRunsTruncated": false,
       "headCheckRuns": [
         {
           "name": "check-label",
-          "conclusion": "failure"
+          "conclusion": "failure",
+          "isRequired": true
         },
         {
           "name": "unit",
-          "conclusion": "success"
+          "conclusion": "success",
+          "isRequired": true
         },
         {
           "name": "lint",
-          "conclusion": null
+          "conclusion": null,
+          "isRequired": false
         }
       ],
       "commits": [
@@ -394,15 +396,16 @@
       "changedFiles": 2,
       "files": ["src/writer.go", "src/writer_test.go"],
       "statusCheckRollup": "FAILURE",
-      "headCheckRunsTruncated": false,
       "headCheckRuns": [
         {
           "name": "check-label",
-          "conclusion": "failure"
+          "conclusion": "failure",
+          "isRequired": true
         },
         {
           "name": "unit",
-          "conclusion": "failure"
+          "conclusion": "failure",
+          "isRequired": true
         }
       ],
       "commits": [
@@ -845,6 +848,131 @@
           "owner": "example",
           "repo": "repo",
           "number": 107,
+          "state": "OPEN",
+          "labels": ["help wanted"]
+        }
+      ],
+      "reviewThreads": []
+    },
+    {
+      "repo": {
+        "owner": "example",
+        "name": "repo"
+      },
+      "number": 16,
+      "title": "Log the dropped spans",
+      "url": "https://github.com/example/repo/pull/16",
+      "author": {
+        "login": "leo",
+        "typename": "User"
+      },
+      "authorAssociation": "CONTRIBUTOR",
+      "isDraft": false,
+      "mergeable": "MERGEABLE",
+      "createdAt": "2026-05-24T10:00:00Z",
+      "updatedAt": "2026-05-26T10:00:00Z",
+      "labels": [],
+      "additions": 20,
+      "deletions": 0,
+      "changedFiles": 2,
+      "files": ["src/dropped.go", "src/dropped_test.go"],
+      "statusCheckRollup": "FAILURE",
+      "headCheckRuns": [
+        {
+          "name": "unit",
+          "conclusion": "success",
+          "isRequired": true
+        },
+        {
+          "name": "Coverage Gate",
+          "conclusion": "failure",
+          "isRequired": false
+        }
+      ],
+      "commits": [
+        {
+          "sha": "a000016",
+          "messageHeadline": "Log the dropped spans",
+          "messageBody": "Signed-off-by: Leo <leo@example.com>",
+          "authorEmail": "leo@example.com",
+          "committedDate": "2026-05-26T10:00:00Z",
+          "parents": 1
+        }
+      ],
+      "reviewRequests": [],
+      "reviews": [],
+      "comments": [],
+      "body": "The exporter dropped spans without a trace of it. This change logs each drop.\n\nFixes #108",
+      "linkedIssues": [
+        {
+          "owner": "example",
+          "repo": "repo",
+          "number": 108,
+          "state": "OPEN",
+          "labels": ["help wanted"]
+        }
+      ],
+      "reviewThreads": []
+    },
+    {
+      "repo": {
+        "owner": "example",
+        "name": "repo"
+      },
+      "number": 17,
+      "title": "Fix a typo in the sampler docs",
+      "url": "https://github.com/example/repo/pull/17",
+      "author": {
+        "login": "mona",
+        "typename": "User"
+      },
+      "authorAssociation": "CONTRIBUTOR",
+      "isDraft": false,
+      "mergeable": "MERGEABLE",
+      "createdAt": "2026-05-24T10:00:00Z",
+      "updatedAt": "2026-05-26T10:00:00Z",
+      "labels": [],
+      "additions": 1,
+      "deletions": 1,
+      "changedFiles": 1,
+      "files": ["docs/sampler.md"],
+      "statusCheckRollup": "FAILURE",
+      "headCheckRuns": [
+        {
+          "name": "Coverage Gate",
+          "conclusion": "failure",
+          "isRequired": false
+        },
+        {
+          "name": "Metrics Comparison",
+          "conclusion": "failure",
+          "isRequired": false
+        },
+        {
+          "name": "DCO",
+          "conclusion": "success",
+          "isRequired": false
+        }
+      ],
+      "commits": [
+        {
+          "sha": "a000017",
+          "messageHeadline": "Fix a typo in the sampler docs",
+          "messageBody": "Signed-off-by: Mona <mona@example.com>",
+          "authorEmail": "mona@example.com",
+          "committedDate": "2026-05-26T10:00:00Z",
+          "parents": 1
+        }
+      ],
+      "reviewRequests": [],
+      "reviews": [],
+      "comments": [],
+      "body": "The sampler docs misspelled the name of a setting. This change corrects it.\n\nFixes #109",
+      "linkedIssues": [
+        {
+          "owner": "example",
+          "repo": "repo",
+          "number": 109,
           "state": "OPEN",
           "labels": ["help wanted"]
         }

@@ -349,5 +349,29 @@
       "reasons": {}
     },
     "changes": []
+  },
+  {
+    "repo": "example/repo",
+    "number": 16,
+    "labelsNow": [],
+    "plan": {
+      "labels": [],
+      "comment": null,
+      "shouldClose": false,
+      "reasons": {}
+    },
+    "changes": []
+  },
+  {
+    "repo": "example/repo",
+    "number": 17,
+    "labelsNow": [],
+    "plan": {
+      "labels": [],
+      "comment": null,
+      "shouldClose": false,
+      "reasons": {}
+    },
+    "changes": []
   }
 ]

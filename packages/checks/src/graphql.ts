@@ -16,6 +16,7 @@ import { ACTIONS_BOT_LOGIN, isPolicyComment } from './policy-comments.js';
 import type {
   AuthorAssociation,
   AuthorTypename,
+  HeadCheckRun,
   LinkedIssue,
   RepositoryPermission,
   PullRequest,
@@ -149,19 +150,48 @@ interface PullRequestNode {
   headCommit: {
     nodes: Array<{
       commit: {
-        statusCheckRollup: {
-          contexts: {
-            totalCount: number;
-            nodes: Array<
-              | { __typename: 'CheckRun'; name: string; conclusion: string | null }
-              | { __typename: 'StatusContext'; context: string; state: string }
-            >;
-          };
-        } | null;
+        id: string;
+        statusCheckRollup: { contexts: CheckContextsConnection } | null;
       };
     }>;
   };
 }
+
+type RawCheckContext =
+  | {
+      __typename: 'CheckRun';
+      name: string;
+      conclusion: string | null;
+      startedAt: string | null;
+      databaseId: number | null;
+      isRequired: boolean;
+    }
+  | {
+      __typename: 'StatusContext';
+      context: string;
+      state: string;
+      createdAt: string;
+      isRequired: boolean;
+    };
+
+interface CheckContextsConnection {
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+  nodes: RawCheckContext[];
+}
+
+// A check is required or not for one pull request, because the rules of the
+// base branch decide it, so the query that selects these fields declares
+// `$number`.
+const CHECK_CONTEXTS_FIELD = `
+  contexts(first: 100, after: $checkContextsCursor) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      __typename
+      ... on CheckRun { name conclusion startedAt databaseId isRequired(pullRequestNumber: $number) }
+      ... on StatusContext { context state createdAt isRequired(pullRequestNumber: $number) }
+    }
+  }
+`;
 
 // The `pr-linked-issue` action of jaeger reads the first 20 closing issue
 // references, and the lifecycle policies keep that limit.
@@ -204,7 +234,7 @@ function linkedIssuesOf(connection: LinkedIssuesConnection): LinkedIssue[] {
 }
 
 const PR_QUERY = `
-  query PR($owner: String!, $repo: String!, $number: Int!) {
+  query PR($owner: String!, $repo: String!, $number: Int!, $checkContextsCursor: String) {
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
         number
@@ -288,19 +318,25 @@ const PR_QUERY = `
         headCommit: commits(last: 1) {
           nodes {
             commit {
-              statusCheckRollup {
-                contexts(first: 100) {
-                  totalCount
-                  nodes {
-                    __typename
-                    ... on CheckRun { name conclusion }
-                    ... on StatusContext { context state }
-                  }
-                }
-              }
+              id
+              statusCheckRollup { ${CHECK_CONTEXTS_FIELD} }
             }
           }
         }
+      }
+    }
+  }
+`;
+
+// Check contexts beyond the first page. Only fired for a PR whose head commit
+// has more than 100 of them, so the ordinary PR costs no extra request. The
+// query addresses the commit by its id, so that every page comes from the
+// same commit when the author pushes between two requests.
+const CHECK_CONTEXTS_QUERY = `
+  query CheckContexts($commitId: ID!, $number: Int!, $checkContextsCursor: String!) {
+    node(id: $commitId) {
+      ... on Commit {
+        statusCheckRollup { ${CHECK_CONTEXTS_FIELD} }
       }
     }
   }
@@ -503,6 +539,66 @@ async function fetchRemainingReviewThreads(
   return out;
 }
 
+function mapCheckContext(ctx: RawCheckContext): HeadCheckRun {
+  if (ctx.__typename === 'CheckRun') {
+    return {
+      kind: ctx.__typename,
+      name: ctx.name,
+      conclusion: ctx.conclusion?.toLowerCase() ?? null,
+      isRequired: ctx.isRequired,
+      startedAt: ctx.startedAt,
+      databaseId: ctx.databaseId,
+    };
+  }
+  // StatusContext: map GitHub's PENDING/EXPECTED to null (not yet run),
+  // SUCCESS to 'success', and ERROR/FAILURE to 'failure'.
+  const state = ctx.state.toUpperCase();
+  const conclusion =
+    state === 'SUCCESS'
+      ? 'success'
+      : state === 'PENDING' || state === 'EXPECTED'
+        ? null
+        : 'failure';
+  return {
+    kind: ctx.__typename,
+    name: ctx.context,
+    conclusion,
+    isRequired: ctx.isRequired,
+    startedAt: ctx.createdAt,
+  };
+}
+
+// Walk the remaining pages of check contexts. `contexts` caps at 100 per page
+// and jaeger PRs reach 145, so without this a failing required check on a
+// later page is not seen.
+async function fetchRemainingCheckContexts(
+  gql: typeof graphql,
+  owner: string,
+  repo: string,
+  number: number,
+  commitId: string,
+  startCursor: string,
+): Promise<Array<HeadCheckRun>> {
+  const out: Array<HeadCheckRun> = [];
+  let checkContextsCursor: string | null = startCursor;
+  while (checkContextsCursor) {
+    const data: {
+      node: { statusCheckRollup: { contexts: CheckContextsConnection } | null } | null;
+    } = await gql(CHECK_CONTEXTS_QUERY, { commitId, number, checkContextsCursor });
+    // An absent commit must not be read as a commit without further checks:
+    // a failing required check on a later page would then be missed.
+    if (!data.node) {
+      throw new Error(
+        `GitHub returned no head commit for the check contexts of ${owner}/${repo}#${number}`,
+      );
+    }
+    const contexts = data.node.statusCheckRollup?.contexts;
+    out.push(...(contexts?.nodes.map(mapCheckContext) ?? []));
+    checkContextsCursor = contexts?.pageInfo.hasNextPage ? contexts.pageInfo.endCursor : null;
+  }
+  return out;
+}
+
 export function createGraphqlClient(token: string): GraphqlClient {
   const gql = graphql.defaults({
     headers: { authorization: `token ${token}` },
@@ -613,7 +709,24 @@ export function createGraphqlClient(token: string): GraphqlClient {
       });
       const pr = data.repository.pullRequest;
       const head = pr.commits.nodes[pr.commits.nodes.length - 1];
-      const headCheckRollup = pr.headCommit.nodes[0]?.commit.statusCheckRollup;
+      const headCommit = pr.headCommit.nodes[0]?.commit;
+      const headCheckContexts = headCommit?.statusCheckRollup?.contexts;
+      const headCheckRuns = headCheckContexts?.nodes.map(mapCheckContext);
+      const nextCheckContextsCursor = headCheckContexts?.pageInfo.hasNextPage
+        ? headCheckContexts.pageInfo.endCursor
+        : null;
+      if (headCommit && headCheckRuns && nextCheckContextsCursor) {
+        headCheckRuns.push(
+          ...(await fetchRemainingCheckContexts(
+            gql,
+            owner,
+            repo,
+            number,
+            headCommit.id,
+            nextCheckContextsCursor,
+          )),
+        );
+      }
       const threads = pr.reviewThreads.nodes.map(mapReviewThread);
       const nextThreadCursor = pr.reviewThreads.pageInfo.endCursor;
       if (pr.reviewThreads.pageInfo.hasNextPage && nextThreadCursor) {
@@ -644,25 +757,7 @@ export function createGraphqlClient(token: string): GraphqlClient {
           changeType: f.changeType.toLowerCase(),
         })),
         statusCheckRollup: head?.commit.statusCheckRollup?.state ?? null,
-        headCheckRunsTruncated:
-          headCheckRollup !== undefined && headCheckRollup !== null
-            ? headCheckRollup.contexts.totalCount > headCheckRollup.contexts.nodes.length
-            : undefined,
-        headCheckRuns: headCheckRollup?.contexts.nodes.map((ctx) => {
-          if (ctx.__typename === 'CheckRun') {
-            return { name: ctx.name, conclusion: ctx.conclusion?.toLowerCase() ?? null };
-          }
-          // StatusContext: map GitHub's PENDING/EXPECTED to null (not yet run),
-          // SUCCESS to 'success', and ERROR/FAILURE to 'failure'.
-          const state = ctx.state.toUpperCase();
-          const conclusion =
-            state === 'SUCCESS'
-              ? 'success'
-              : state === 'PENDING' || state === 'EXPECTED'
-                ? null
-                : 'failure';
-          return { name: ctx.context, conclusion };
-        }),
+        headCheckRuns,
         commits: pr.commits.nodes.map((n) => ({
           sha: n.commit.oid,
           messageHeadline: n.commit.messageHeadline,
