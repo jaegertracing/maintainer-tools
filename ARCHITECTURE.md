@@ -222,7 +222,7 @@ Three properties keep the checks trustworthy:
    and rate-limit budget.
 
 The full set of checks: `dco_missing`, `ci_failing`, `merge_conflict`,
-`stale_on_author`, `over_quota`, `description_empty`, `no_linked_issue`,
+`over_quota`, `description_empty`, `no_linked_issue`,
 `no_tests_for_code_change`, `unresolved_from_reviewer`,
 `resolved_without_reply`. The triage report also reads the derived fact
 `needs_issue`, which the predicates in `predicates/needs_issue.ts` and the

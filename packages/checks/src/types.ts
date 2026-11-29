@@ -9,7 +9,6 @@ export const CHECK_IDS = [
   'dco_missing',
   'ci_failing',
   'merge_conflict',
-  'stale_on_author',
   'over_quota',
   'description_empty',
   'no_linked_issue',
@@ -43,15 +42,11 @@ export interface PolicyAges {
   // An idle pull request is closed this long after it got the `stale`
   // label, unless a person acts on it before that.
   idleNoticeDays: number;
-  // The triage report marks a pull request whose last update is older than
-  // this as stale on its author.
-  staleOnAuthorDays: number;
 }
 
 export const DEFAULT_POLICY_AGES: PolicyAges = {
   idleDays: 14,
   idleNoticeDays: 7,
-  staleOnAuthorDays: 30,
 };
 
 export function agesOf(context: Pick<PredicateContext, 'ages'>): PolicyAges {

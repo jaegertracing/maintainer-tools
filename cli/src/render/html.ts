@@ -523,8 +523,6 @@ const FLAG_DESCRIPTIONS: Record<string, string> = {
   BLOCKER: 'Carries a `release-blocker` or `blocker` label.',
   'MERGE-CONFLICT':
     'Branch has merge conflicts with the base branch — needs a rebase before it can be reviewed.',
-  'NO-RECENT-UPDATE':
-    'Carries the `stale` label, or has had no update for longer than `staleOnAuthorDays` of the config.',
   QUESTION:
     'Carries the `awaiting-maintainer-input` label — the author is waiting on a maintainer to answer something.',
   'AUTHORS-TURN':
@@ -736,7 +734,6 @@ const CSS = `
   .flag-ISSUE-CLOSED { background: #f5e8ff; color: #8250df; }
   .flag-BLOCKER { background: #cf222e; color: white; }
   .flag-MERGE-CONFLICT { background: #ffebe9; color: #82071e; }
-  .flag-NO-RECENT-UPDATE { background: #fff8c5; color: #66533d; }
   .flag-QUESTION { background: #ddf4ff; color: #0550ae; }
   .flag-POSSIBLE-QUESTION { background: #fff1e5; color: #66533d; }
   .flag-DRAFT, .flag-BOT-AUTHORED, .flag-HIDE { background: #eaeef2; color: #57606a; }

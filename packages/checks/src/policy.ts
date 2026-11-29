@@ -35,7 +35,6 @@ import { noTestsForCodeChangePredicate } from './predicates/no_tests_for_code_ch
 import { isDuplicatePredicate } from './predicates/is_duplicate.js';
 import { overQuotaPredicate } from './predicates/over_quota.js';
 import { resolvedWithoutReplyPredicate } from './predicates/resolved_without_reply.js';
-import { staleOnAuthorPredicate } from './predicates/stale_on_author.js';
 import { unresolvedFromReviewerPredicate } from './predicates/unresolved_from_reviewer.js';
 
 const policy = new Policy();
@@ -52,12 +51,6 @@ export const labelOnlyFailure = policy.baseFact('label_only_failure', labelOnlyF
   changedBy: 'maintainer',
 });
 export const mergeConflict = policy.baseFact('merge_conflict', mergeConflictPredicate, {
-  changedBy: 'author',
-});
-// No rule reads this fact. A pull request that has waited long for a
-// maintainer has to stay in the triage report, so silence alone hides
-// nothing, and the report shows the fact as the row flag NO-RECENT-UPDATE.
-export const staleOnAuthor = policy.baseFact('stale_on_author', staleOnAuthorPredicate, {
   changedBy: 'author',
 });
 const overQuota = policy.baseFact('over_quota', overQuotaPredicate, {
