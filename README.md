@@ -213,7 +213,12 @@ old. Only `triage` re-fetches for that reason: `reconcile` shares the cache
 and reads no single check, so it serves such an entry while the rollup
 state is the same. A snapshot that `reconcile --save-snapshot` writes
 therefore carries checks of any age, and `triage --snapshot` of that file
-decides from them. Use `--no-cache` to force a full refresh.
+decides from them. The mergeable state of a PR changes when the base branch
+advances, which does not change `updatedAt` either. A cached PR is
+therefore served with the mergeable state that the list of open PRs
+returns, without a re-fetch. While GitHub computes that state it reports
+`UNKNOWN`, and the scan then keeps the last state that GitHub reported for
+the same head commit. Use `--no-cache` to force a full refresh.
 
 ---
 

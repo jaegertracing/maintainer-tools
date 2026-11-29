@@ -26,11 +26,15 @@ import type {
 // Fields returned by listOpenPRs. Together (updatedAt, headSha, headRollup,
 // linkedIssues) they form the cache freshness key — see scan.ts. `updatedAt`
 // alone is not enough because GitHub does not advance it when CI checks
-// complete, when the base branch advances under the PR, or when a linked
-// issue is closed or relabelled.
+// complete or when a linked issue is closed or relabelled.
 export interface PrSummary {
   number: number;
   updatedAt: string;
+  // The mergeable state is not part of the key, because it changes for
+  // every open PR when the base branch advances. The scan takes it from
+  // here for a cached PR, and for a fetched PR whose full query reports
+  // UNKNOWN. Only `listOpenPRs` returns it.
+  mergeable?: PullRequest['mergeable'];
   headSha: string | null;
   headRollup: PullRequest['statusCheckRollup'];
   linkedIssues: LinkedIssue[];
@@ -374,6 +378,7 @@ const LIST_QUERY = `
         nodes {
           number
           updatedAt
+          mergeable
           ${LINKED_ISSUES_FIELD}
           commits(last: 1) {
             nodes {
@@ -452,6 +457,7 @@ async function paginateListQuery(
   type ListNode = {
     number: number;
     updatedAt: string;
+    mergeable?: PullRequest['mergeable'];
     closingIssuesReferences: LinkedIssuesConnection;
     commits: {
       nodes: Array<{
@@ -479,6 +485,7 @@ async function paginateListQuery(
       out.push({
         number: n.number,
         updatedAt: n.updatedAt,
+        mergeable: n.mergeable,
         headSha: head?.oid ?? null,
         headRollup: head?.statusCheckRollup?.state ?? null,
         linkedIssues: linkedIssuesOf(n.closingIssuesReferences),
