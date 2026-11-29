@@ -350,22 +350,16 @@ lives in `packages/checks`. The action is just plumbing.
 
 ### The `lifecycle-reconciler` action
 
-```
-lifecycle-reconciler/
-├── action.yml          composite: set up Node.js, restore the cache, run the bundle, save the cache
-├── src/index.ts        the `reconcile` command of the CLI as the entry point of the bundle
-└── dist/               COMMITTED — @vercel/ncc bundle of src, cli/src and packages/checks
-```
-
-The workflow that a repository copies to use the action is the one of this
-repository, `.github/workflows/lifecycle-reconciler.yml`.
-
 The action is the `reconcile` command of `cli/` with the repository of the
-workflow as its only repo. `action.yml` writes the config of that command
-from the inputs, so the action and the CLI share the gathering, the cache,
-the plan and the write path. The action is composite and not a JavaScript
+workflow as its only repo. It writes the config of that command from its
+inputs, so the action and the CLI share the gathering, the cache, the plan
+and the write path. Its committed bundle therefore holds the code of the
+CLI and of `packages/checks`. The action is composite and not a JavaScript
 action because the steps that restore and save the cache call the `gh` CLI
 and `actions/upload-artifact`.
+
+The workflow that a repository copies to use the action is the one that
+this repository runs.
 
 ### Why per-tool subfolders, not one mega-action
 
