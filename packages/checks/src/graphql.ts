@@ -100,6 +100,7 @@ interface PullRequestNode {
       submittedAt: string | null;
       url: string;
       body: string;
+      commit: { oid: string } | null;
     }>;
   };
   reviewThreads: {
@@ -237,6 +238,7 @@ const PR_QUERY = `
             submittedAt
             url
             body
+            commit { oid }
           }
         }
         reviewThreads(first: 100) {
@@ -689,6 +691,7 @@ export function createGraphqlClient(token: string): GraphqlClient {
             authorIsBot: r.author?.__typename === 'Bot',
             url: r.url,
             body: r.body,
+            commitSha: r.commit?.oid,
           })),
         comments: pr.comments.nodes.map((c) => {
           const authorIsBot = c.author?.__typename === 'Bot';

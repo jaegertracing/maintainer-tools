@@ -40,6 +40,7 @@ const BUCKET_COLORS: Record<Bucket, string> = {
   // also blocks the merge until the review is cleared.
   'changes-requested-revised': 'FFA40E26',
   'youre-the-bottleneck': 'FFCF222E',
+  'copilot-recommends-approval': 'FF0969DA',
   'first-timer-awaiting': 'FF8250DF',
   'codeowners-hits': 'FFD0D7DE',
   fyi: 'FFD0D7DE',
@@ -53,6 +54,7 @@ const DARK_BUCKETS = new Set<Bucket>([
   'review-requested-on-you',
   'changes-requested-revised',
   'youre-the-bottleneck',
+  'copilot-recommends-approval',
   'first-timer-awaiting',
 ]);
 

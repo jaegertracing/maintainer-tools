@@ -74,7 +74,7 @@ test('buildTableRows keeps the overridden signals next to the bucket', () => {
   assert.ok(row);
   assert.equal(row.repo, 'example/repo');
   assert.equal(row.bucket, 'Blocked on author');
-  assert.equal(row.bucketOrder, 8);
+  assert.equal(row.bucketOrder, 9);
   assert.equal(row.repoOrder, 0);
   assert.equal(row.priorityOrder, 0);
   assert.equal(row.isViewer, false);

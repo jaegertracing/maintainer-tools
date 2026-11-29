@@ -935,6 +935,90 @@ test('author replies are case-insensitive for bottleneck detection', () => {
   assert.equal(classify(pr, context).bucket, 'youre-the-bottleneck');
 });
 
+// The head commit of the fixture.
+const HEAD_SHA = 'abc1234';
+
+function copilotReviewWithHeading(
+  heading: string,
+  commitSha: string = HEAD_SHA,
+  submittedAt: string = hoursAgo(0.5),
+): PullRequest['reviews'][number] {
+  return {
+    author: 'copilot-pull-request-reviewer',
+    state: 'COMMENTED',
+    submittedAt,
+    commitSha,
+    body: `<!-- ccr-overview-v2 -->\n\n### ${heading}\n`,
+  };
+}
+
+const copilotBucketCases: Array<[string, Partial<PullRequest>, boolean]> = [
+  [
+    'the verdict of Copilot is green and is not a recommendation to approve',
+    { reviews: [copilotReviewWithHeading('🟢 Review complete')] },
+    false,
+  ],
+  [
+    'GitHub reports no commit for the recommendation',
+    { reviews: [{ ...copilotReviewWithHeading('🟢 Approval recommended'), commitSha: undefined }] },
+    false,
+  ],
+  [
+    'Copilot recommends approval of the latest commit',
+    { reviews: [copilotReviewWithHeading('🟢 Approval recommended')] },
+    true,
+  ],
+  [
+    'the recommendation is of an earlier commit',
+    { reviews: [copilotReviewWithHeading('🟢 Approval recommended', 'def5678')] },
+    false,
+  ],
+  [
+    'Copilot recommends changes',
+    { reviews: [copilotReviewWithHeading('🟡 Changes recommended')] },
+    false,
+  ],
+  [
+    'a later review of Copilot recommends changes',
+    {
+      reviews: [
+        copilotReviewWithHeading('🟢 Approval recommended'),
+        copilotReviewWithHeading('🟡 Changes recommended', HEAD_SHA, hoursAgo(0.2)),
+      ],
+    },
+    false,
+  ],
+  [
+    'Copilot recommends approval and the branch has a conflict',
+    {
+      reviews: [copilotReviewWithHeading('🟢 Approval recommended')],
+      mergeable: 'CONFLICTING',
+    },
+    false,
+  ],
+];
+
+for (const [text, overrides, expected] of copilotBucketCases) {
+  test(`a PR is ${expected ? '' : 'not '}in the Copilot bucket when ${text}`, () => {
+    const { bucket } = classify(pullRequest(overrides), context);
+    assert.equal(bucket === 'copilot-recommends-approval', expected);
+  });
+}
+
+test('the Copilot bucket ranks below a revision after the viewer reviewed and above a first-time contributor', () => {
+  const recommendation = copilotReviewWithHeading('🟢 Approval recommended');
+  const revisedAfterViewerReviewed = pullRequest({
+    reviews: [
+      { author: 'MAINTAINER-A', state: 'COMMENTED', submittedAt: hoursAgo(3) },
+      recommendation,
+    ],
+  });
+  assert.equal(classify(revisedAfterViewerReviewed, context).bucket, 'youre-the-bottleneck');
+
+  const ofFirstTimer = pullRequest({ authorAssociation: 'FIRST_TIMER', reviews: [recommendation] });
+  assert.equal(classify(ofFirstTimer, context).bucket, 'copilot-recommends-approval');
+});
+
 test('priority-author issue flags use case-insensitive membership', () => {
   const pr = pullRequest({
     author: { login: 'priority-author', typename: 'User' },

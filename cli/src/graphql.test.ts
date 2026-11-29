@@ -166,6 +166,7 @@ test('a pull request carries its linked issues, the text of a comment only when 
                 submittedAt: '2026-09-11T09:00:00Z',
                 url: 'https://github.com/example/repo/pull/7#pullrequestreview-1',
                 body: '',
+                commit: { oid: 'c3' },
               },
               {
                 author: { login: 'maintainer', __typename: 'User' },
@@ -173,6 +174,7 @@ test('a pull request carries its linked issues, the text of a comment only when 
                 submittedAt: '2026-09-11T10:00:00Z',
                 url: 'https://github.com/example/repo/pull/7#pullrequestreview-2',
                 body: '',
+                commit: null,
               },
               {
                 author: null,
@@ -308,11 +310,12 @@ test('a pull request carries its linked issues, the text of a comment only when 
     },
   ]);
   assert.deepEqual(
-    pr.reviews.map((review) => [review.author, review.authorIsBot]),
+    pr.reviews.map((review) => [review.author, review.authorIsBot, review.commitSha]),
     [
-      ['copilot-pull-request-reviewer', true],
-      ['maintainer', false],
-      [null, false],
+      ['copilot-pull-request-reviewer', true, 'c3'],
+      // A review whose commit was removed from the branch has none.
+      ['maintainer', false, undefined],
+      [null, false, undefined],
     ],
   );
   assert.deepEqual(pr.labelEvents, [

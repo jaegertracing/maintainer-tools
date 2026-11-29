@@ -174,6 +174,10 @@ export interface PullRequest {
     // Optional so consumers degrade gracefully when they are absent.
     url?: string;
     body?: string;
+    // The commit that the review was submitted on. Absent when GitHub no
+    // longer has the commit, and in a snapshot file from before the field
+    // existed.
+    commitSha?: string;
   }>;
   // Issue-style PR comments (last 50). Used by triage to decide whether a
   // maintainer has responded yet.

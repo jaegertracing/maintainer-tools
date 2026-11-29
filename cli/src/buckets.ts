@@ -28,13 +28,14 @@ import {
   type Verdict,
 } from '@jaegertracing/maintainer-tools-checks';
 
-import { type CopilotReview, copilotReview } from './copilot.js';
+import { type CopilotReview, copilotReview, recommendsApprovalOfHead } from './copilot.js';
 
 export type Bucket =
   | 'priority-authors'
   | 'review-requested-on-you'
   | 'changes-requested-revised'
   | 'youre-the-bottleneck'
+  | 'copilot-recommends-approval'
   | 'first-timer-awaiting'
   | 'codeowners-hits'
   | 'fyi'
@@ -46,6 +47,7 @@ export const BUCKET_ORDER: Bucket[] = [
   'review-requested-on-you',
   'changes-requested-revised',
   'youre-the-bottleneck',
+  'copilot-recommends-approval',
   'first-timer-awaiting',
   'codeowners-hits',
   'fyi',
@@ -58,6 +60,7 @@ export const BUCKET_LABELS: Record<Bucket, string> = {
   'review-requested-on-you': 'Review requested on you',
   'changes-requested-revised': 'You requested changes; author has revised',
   'youre-the-bottleneck': "You're the bottleneck",
+  'copilot-recommends-approval': 'Copilot recommends approval',
   'first-timer-awaiting': 'First-time contributors awaiting first response',
   'codeowners-hits': 'CODEOWNERS hits',
   fyi: 'Needs triage',
@@ -74,6 +77,8 @@ export const BUCKET_DESCRIPTIONS: Record<Bucket, string> = {
     'You submitted a Request changes review and the author has pushed or commented since, so the ball is back with you. Your review is also still blocking the merge until you clear it.',
   'youre-the-bottleneck':
     "You've reviewed this PR before, and the author has pushed a commit or commented since — it's waiting on you again.",
+  'copilot-recommends-approval':
+    'The Copilot review of the latest commit recommends approval, and no check hides the PR.',
   'first-timer-awaiting':
     "Author's first PR to the repo (GitHub-reported), and no maintainer has engaged with it yet.",
   'codeowners-hits': 'PR touches file paths you are configured as a CODEOWNER for.',
@@ -88,6 +93,7 @@ export const BUCKETS_EXPANDED_BY_DEFAULT = new Set<Bucket>([
   'review-requested-on-you',
   'changes-requested-revised',
   'youre-the-bottleneck',
+  'copilot-recommends-approval',
   'first-timer-awaiting',
 ]);
 
@@ -272,7 +278,14 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
     return mk('youre-the-bottleneck', reasons);
   }
 
-  // --- Priority 4: first-time contributors awaiting a first response.
+  // --- Priority 4: Copilot recommends approval, so the PR is among the
+  // cheapest to review.
+  if (recommendsApprovalOfHead(copilot, pr)) {
+    reasons.push('Copilot recommends approval of the latest commit');
+    return mk('copilot-recommends-approval', reasons);
+  }
+
+  // --- Priority 5: first-time contributors awaiting a first response.
   const noMaintainerActivity = !hasMaintainerActivity(pr, ctx.maintainers);
   if (noMaintainerActivity && authorLogin) {
     if (isFirstTimeContributor(pr)) {
@@ -281,13 +294,13 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
     }
   }
 
-  // --- Priority 5: PR touches files the viewer co-owns.
+  // --- Priority 6: PR touches files the viewer co-owns.
   if (anyFileMatches(pr.files, ctx.codeownerPaths)) {
     reasons.push('PR touches viewer CODEOWNERS paths');
     return mk('codeowners-hits', reasons);
   }
 
-  // --- Priority 6: catch-all for open PRs that don't trip a stronger signal.
+  // --- Priority 7: catch-all for open PRs that don't trip a stronger signal.
   return mk('fyi', ['no stronger signal']);
 }
 
