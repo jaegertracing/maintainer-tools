@@ -2,6 +2,7 @@
 // holds the labels that the reconciler owns, the text of the comment, and
 // whether the pull request is closed.
 
+import { authorOwesPush } from '../policy.js';
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
 import { supportingFacts } from '../rules/evaluate.js';
 import type { Verdict } from '../rules/evaluate.js';
@@ -25,6 +26,10 @@ export interface Plan {
   // comment.
   comment: string | null;
   shouldClose: boolean;
+  // Whether `author_owes_push` holds: the rollup is red or the branch has a
+  // conflict, as the rules count them. A pull request that owes a push is
+  // not told that nothing blocks it.
+  authorOwesPush: boolean;
   // Why each output of the plan holds, as the premises of the reasons that
   // held, for the report.
   reasons: Record<string, string[]>;
@@ -95,6 +100,7 @@ export function planOf(pr: PullRequest, verdict: Verdict, ages: PolicyAges): Pla
     labels,
     comment: holds(OutputName.Comment) ? commentBody(pr, verdict, labels, ages) : null,
     shouldClose: holds(OutputName.Close),
+    authorOwesPush: verdict.holds(authorOwesPush),
     reasons,
   };
 }

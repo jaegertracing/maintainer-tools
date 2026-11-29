@@ -213,6 +213,114 @@ test('the scan keeps the last mergeable state that GitHub reported for the head 
   }
 });
 
+// Each step is one scan, and each fetches the pull request again, because
+// its rollup or its head commit differs from the cached one. `rollup` is
+// the rollup of the full query. `listedRollup` and `fetchedHeadSha` are set
+// when checks start or a push lands between the list query and the full
+// query.
+const ROLLUP_STEPS: readonly {
+  name: string;
+  headSha: string;
+  fetchedHeadSha?: string;
+  listedRollup?: PullRequest['statusCheckRollup'];
+  rollup: PullRequest['statusCheckRollup'];
+  expectedLastSettledRollup: PullRequest['lastSettledRollup'];
+}[] = [
+  {
+    name: 'a rollup that has finished',
+    headSha: 'abc',
+    rollup: 'FAILURE',
+    expectedLastSettledRollup: undefined,
+  },
+  {
+    name: 'the checks run again',
+    headSha: 'abc',
+    rollup: 'PENDING',
+    expectedLastSettledRollup: 'FAILURE',
+  },
+  {
+    name: 'a required check has not reported',
+    headSha: 'abc',
+    rollup: 'EXPECTED',
+    expectedLastSettledRollup: 'FAILURE',
+  },
+  {
+    name: 'the checks finish',
+    headSha: 'abc',
+    rollup: 'SUCCESS',
+    expectedLastSettledRollup: undefined,
+  },
+  {
+    name: 'the checks run again after a success',
+    headSha: 'abc',
+    rollup: 'PENDING',
+    expectedLastSettledRollup: 'SUCCESS',
+  },
+  {
+    name: 'the rollup of the list query is newer than the cached one',
+    headSha: 'abc',
+    listedRollup: 'FAILURE',
+    rollup: 'PENDING',
+    expectedLastSettledRollup: 'FAILURE',
+  },
+  {
+    name: 'the rollup of the list query is of a head commit that the full query does not report',
+    headSha: 'abc',
+    fetchedHeadSha: 'def',
+    listedRollup: 'SUCCESS',
+    rollup: 'PENDING',
+    expectedLastSettledRollup: undefined,
+  },
+];
+
+test('the scan keeps the last rollup of the head commit while its checks have not finished', async () => {
+  const cache = openCache(':memory:');
+  for (const {
+    name,
+    headSha,
+    fetchedHeadSha = headSha,
+    rollup,
+    listedRollup = rollup,
+    expectedLastSettledRollup,
+  } of ROLLUP_STEPS) {
+    const github = {
+      listOpenPRs: async () => [
+        {
+          number: 1,
+          updatedAt: '2026-05-01T00:00:00Z',
+          headSha,
+          headRollup: listedRollup,
+          linkedIssues: [],
+        },
+      ],
+      fetchPullRequest: async () =>
+        ({
+          repo: { owner: 'example', name: 'repo' },
+          number: 1,
+          updatedAt: '2026-05-01T00:00:00Z',
+          commits: [{ sha: fetchedHeadSha }],
+          statusCheckRollup: rollup,
+          linkedIssues: [],
+          mergeable: 'MERGEABLE',
+        }) as unknown as PullRequest,
+    } as unknown as GraphqlClient;
+
+    const { prs, cacheHits } = await scanRepos(['example/repo'], github, cache, {
+      needsCurrentChecks: false,
+    });
+
+    assert.deepEqual(
+      {
+        cacheHits,
+        statusCheckRollup: prs[0]!.statusCheckRollup,
+        lastSettledRollup: prs[0]!.lastSettledRollup,
+      },
+      { cacheHits: 0, statusCheckRollup: rollup, lastSettledRollup: expectedLastSettledRollup },
+      name,
+    );
+  }
+});
+
 // Each case caches one pull request and scans again after the given time.
 // GitHub reports the same summary both times, as it does when a check
 // concludes under an unchanged rollup state.

@@ -14,7 +14,12 @@ import { assertRuleSetIsValid } from './rules/startup-check.js';
 import { agesOf, CHECK_IDS } from './types.js';
 import type { CheckId } from './types.js';
 import { maintainerSpokeLastPredicate } from './predicates/authors_turn.js';
-import { ciFailingPredicate, labelOnlyFailurePredicate } from './predicates/ci_failing.js';
+import {
+  ciFailingPredicate,
+  hasChangelogLabelPredicate,
+  labelOnlyFailurePredicate,
+  rollupFailingPredicate,
+} from './predicates/ci_failing.js';
 import { dcoMissingPredicate } from './predicates/dco_missing.js';
 import { descriptionEmptyPredicate } from './predicates/description_empty.js';
 import { doNotExpirePredicate, quietPredicate } from './predicates/idle.js';
@@ -45,6 +50,14 @@ export const dcoMissing = policy.baseFact('dco_missing', dcoMissingPredicate, {
   changedBy: 'author',
 });
 const ciFailing = policy.baseFact('ci_failing', ciFailingPredicate, { changedBy: 'author' });
+// Only the reconciler reads `rollup_failing`. The triage report and the
+// weekly digest read `ci_failing`, which needs the single checks.
+const rollupFailing = policy.baseFact('rollup_failing', rollupFailingPredicate, {
+  changedBy: 'author',
+});
+const hasChangelogLabel = policy.baseFact('has_changelog_label', hasChangelogLabelPredicate, {
+  changedBy: 'maintainer',
+});
 // The triage report flags a PR for which `label_only_failure` holds as
 // NEEDS-LABEL.
 export const labelOnlyFailure = policy.baseFact('label_only_failure', labelOnlyFailurePredicate, {
@@ -172,15 +185,26 @@ const authorOwesReply = policy
   .when(maintainerSpokeLast)
   .when(unresolvedFromReviewer);
 
+// A failing rollup does not count on a pull request without a `changelog:`
+// label, because the label gate fails without the label and only a
+// maintainer can add it. A dependency bot rebases and retries by itself.
+export const authorOwesPush = policy
+  .derivedFact('author_owes_push')
+  .when(rollupFailing, hasChangelogLabel)
+  .when(mergeConflict)
+  .unless(authorIsDependencyBot);
+
 // Silence makes a pull request idle only while the next step is one that
-// its author can take: to answer, or to link an approved issue. A pull
-// request that waits for a maintainer is therefore never closed for the
-// silence of the maintainers. Being a duplicate or over the quota does not
-// make a pull request idle, because such a pull request waits for another.
+// its author can take: to answer, to link an approved issue, or to push. A
+// pull request that waits for a maintainer is therefore never closed for
+// the silence of the maintainers. Being a duplicate or over the quota does
+// not make a pull request idle, because such a pull request waits for
+// another.
 export const idle = policy
   .derivedFact('idle')
   .when(quiet, authorOwesReply)
   .when(quiet, needsIssue)
+  .when(quiet, authorOwesPush)
   .unless(doNotExpire);
 const staleLabelOutput = policy.label('stale').when(idle);
 

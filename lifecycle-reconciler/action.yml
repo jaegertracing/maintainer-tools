@@ -21,8 +21,9 @@ inputs:
   idle-notice-days:
     description: >
       The days without activity by a person after which a pull request gets
-      the `stale` label, if its author owes a reply or it has no approved
-      issue. A whole number, at least 1.
+      the `stale` label, if its author owes a reply or a push, or it has no
+      approved issue. The author owes a push for a red CI and for a conflict
+      with the base branch. A whole number, at least 1.
     required: false
     default: '14'
   idle-close-days:

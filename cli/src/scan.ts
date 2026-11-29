@@ -37,7 +37,7 @@ import { log } from './log.js';
 // optional job still fails. The cache would then report the old checks
 // forever, so a scan with the `needsCurrentChecks` option reuses such an
 // entry for 30 minutes only.
-const UNSETTLED_CI_CACHE_TTL_MS = 30 * 60 * 1000;
+const NOT_GREEN_CI_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export interface ScanResult {
   prs: PullRequest[];
@@ -107,12 +107,7 @@ export async function scanRepos(
       const { summary, cachedPr } = toFetch[i]!;
       log(`  ${slug}#${summary.number}: fetching (${i + 1}/${toFetch.length})`);
       const fetchedPr = await client.fetchPullRequest(owner, name, summary.number);
-      const mergeable = lastSettledMergeable(headShaOf(fetchedPr), [
-        mergeableAnswerOf(fetchedPr),
-        summary,
-        ...(cachedPr ? [mergeableAnswerOf(cachedPr)] : []),
-      ]);
-      const fresh = mergeable === fetchedPr.mergeable ? fetchedPr : { ...fetchedPr, mergeable };
+      const fresh = withSettledAnswers(fetchedPr, cachedPr, summary);
       cache?.put(fresh);
       all.push(fresh);
       misses++;
@@ -157,6 +152,68 @@ function lastSettledMergeable(
   return settledAnswer?.mergeable ?? 'UNKNOWN';
 }
 
+function isRollupOfUnfinishedChecks(
+  rollup: PullRequest['statusCheckRollup'],
+): rollup is 'PENDING' | 'EXPECTED' {
+  return rollup === 'PENDING' || rollup === 'EXPECTED';
+}
+
+// The rollup that one source holds for a head commit. The sources are the
+// list query and the pull request of an earlier fetch.
+interface RollupAnswer {
+  headSha: string | null;
+  rollup: PullRequest['statusCheckRollup'] | undefined;
+}
+
+function rollupAnswerOf(pr: PullRequest): RollupAnswer {
+  return {
+    headSha: headShaOf(pr),
+    rollup: isRollupOfUnfinishedChecks(pr.statusCheckRollup)
+      ? pr.lastSettledRollup
+      : pr.statusCheckRollup,
+  };
+}
+
+// The rollup of a head commit is PENDING or EXPECTED while its checks run
+// again, which says nothing about their result. The scan then takes the
+// first of `earlierAnswers`, ordered newest first, that is about the same
+// head commit and is the rollup of finished checks.
+function lastSettledRollup(
+  fetchedPr: PullRequest,
+  earlierAnswers: readonly RollupAnswer[],
+): PullRequest['lastSettledRollup'] {
+  if (!isRollupOfUnfinishedChecks(fetchedPr.statusCheckRollup)) return undefined;
+  const headSha = headShaOf(fetchedPr);
+  for (const { headSha: answeredHeadSha, rollup } of earlierAnswers) {
+    if (answeredHeadSha === headSha && rollup && !isRollupOfUnfinishedChecks(rollup)) return rollup;
+  }
+  return undefined;
+}
+
+// A pull request as the full query returned it, with the answers that
+// GitHub has not settled taken from earlier answers about the same head
+// commit. Those are the list query of the scan, when the fetch is part of
+// one, and the pull request of an earlier fetch.
+export function withSettledAnswers(
+  fetchedPr: PullRequest,
+  earlierPr: PullRequest | undefined,
+  summary?: PrSummary,
+): PullRequest {
+  const settledRollup = lastSettledRollup(fetchedPr, [
+    ...(summary ? [{ headSha: summary.headSha, rollup: summary.headRollup }] : []),
+    ...(earlierPr ? [rollupAnswerOf(earlierPr)] : []),
+  ]);
+  return {
+    ...fetchedPr,
+    mergeable: lastSettledMergeable(headShaOf(fetchedPr), [
+      mergeableAnswerOf(fetchedPr),
+      ...(summary ? [summary] : []),
+      ...(earlierPr ? [mergeableAnswerOf(earlierPr)] : []),
+    ]),
+    ...(settledRollup ? { lastSettledRollup: settledRollup } : {}),
+  };
+}
+
 // Four-part freshness check. If updatedAt drifted, the PR moved (push,
 // comment, review, label). If headSha drifted, the branch was force-pushed
 // without bumping updatedAt — rare but possible. If headRollup drifted, CI
@@ -182,7 +239,7 @@ function isFresh(
     (!needsCurrentChecks ||
       pr.statusCheckRollup === 'SUCCESS' ||
       pr.statusCheckRollup === null ||
-      Date.now() - fetchedAt.getTime() <= UNSETTLED_CI_CACHE_TTL_MS)
+      Date.now() - fetchedAt.getTime() <= NOT_GREEN_CI_CACHE_TTL_MS)
   );
 }
 

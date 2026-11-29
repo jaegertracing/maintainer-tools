@@ -291,7 +291,7 @@
               "triggered": false
             },
             {
-              "details": "Rebase or merge the latest base branch into your branch to resolve conflicts.",
+              "details": "This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.",
               "hidesFromTriage": true,
               "id": "merge_conflict",
               "inDigest": true,
@@ -384,7 +384,7 @@
               "triggered": false
             },
             {
-              "details": "Rebase or merge the latest base branch into your branch to resolve conflicts.",
+              "details": "This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.",
               "hidesFromTriage": true,
               "id": "merge_conflict",
               "inDigest": true,
@@ -1048,7 +1048,7 @@
               "triggered": false
             },
             {
-              "details": "Rebase or merge the latest base branch into your branch to resolve conflicts.",
+              "details": "This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.",
               "hidesFromTriage": true,
               "id": "merge_conflict",
               "inDigest": true,
@@ -1564,6 +1564,184 @@
           "pullRequestsOfSameIssue": [],
           "reasons": [
             "PR touches viewer CODEOWNERS paths"
+          ]
+        },
+        {
+          "bucket": "hidden",
+          "checks": [
+            {
+              "hidesFromTriage": false,
+              "id": "dco_missing",
+              "inDigest": false,
+              "summary": "DCO present on all non-merge commits",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": true,
+              "id": "ci_failing",
+              "inDigest": true,
+              "labelOnlyFailure": false,
+              "summary": "Required CI check(s) failing: unit",
+              "triggered": true
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "merge_conflict",
+              "inDigest": false,
+              "summary": "No merge conflicts detected",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "over_quota",
+              "inDigest": false,
+              "summary": "PR not quota-blocked",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "description_empty",
+              "inDigest": false,
+              "summary": "PR description present",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_linked_issue",
+              "inDigest": false,
+              "summary": "PR references a linked issue",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_tests_for_code_change",
+              "inDigest": false,
+              "summary": "Tests were added or modified alongside the source changes",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "unresolved_from_reviewer",
+              "inDigest": false,
+              "summary": "No unresolved review threads awaiting an author reply",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "resolved_without_reply",
+              "inDigest": false,
+              "summary": "No author-resolved-without-reply threads",
+              "triggered": false
+            }
+          ],
+          "copilot": null,
+          "facets": {
+            "codeownersHit": false,
+            "dependencyBot": false,
+            "firstTimer": false,
+            "hideReasons": [
+              "hide:ci_failing"
+            ],
+            "maintainerEngaged": false,
+            "priorityAuthor": false,
+            "reviewRequested": false,
+            "viewerReviewed": false
+          },
+          "flags": [],
+          "number": 18,
+          "pullRequestsOfSameIssue": [],
+          "reasons": [
+            "hide:ci_failing"
+          ]
+        },
+        {
+          "bucket": "hidden",
+          "checks": [
+            {
+              "hidesFromTriage": false,
+              "id": "dco_missing",
+              "inDigest": false,
+              "summary": "DCO present on all non-merge commits",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "ci_failing",
+              "inDigest": false,
+              "summary": "No required CI check is failing",
+              "triggered": false
+            },
+            {
+              "details": "This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.",
+              "hidesFromTriage": true,
+              "id": "merge_conflict",
+              "inDigest": true,
+              "summary": "Branch has merge conflicts with the base branch",
+              "triggered": true
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "over_quota",
+              "inDigest": false,
+              "summary": "PR not quota-blocked",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "description_empty",
+              "inDigest": false,
+              "summary": "PR description present",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_linked_issue",
+              "inDigest": false,
+              "summary": "PR references a linked issue",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_tests_for_code_change",
+              "inDigest": false,
+              "summary": "Tests were added or modified alongside the source changes",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "unresolved_from_reviewer",
+              "inDigest": false,
+              "summary": "No unresolved review threads awaiting an author reply",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "resolved_without_reply",
+              "inDigest": false,
+              "summary": "No author-resolved-without-reply threads",
+              "triggered": false
+            }
+          ],
+          "copilot": null,
+          "facets": {
+            "codeownersHit": false,
+            "dependencyBot": false,
+            "firstTimer": false,
+            "hideReasons": [
+              "hide:merge_conflict"
+            ],
+            "maintainerEngaged": false,
+            "priorityAuthor": false,
+            "reviewRequested": false,
+            "viewerReviewed": false
+          },
+          "flags": [
+            "MERGE-CONFLICT"
+          ],
+          "number": 19,
+          "pullRequestsOfSameIssue": [],
+          "reasons": [
+            "hide:merge_conflict"
           ]
         }
       ],

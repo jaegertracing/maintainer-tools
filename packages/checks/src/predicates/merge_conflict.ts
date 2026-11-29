@@ -9,7 +9,7 @@ export function mergeConflictPredicate(pr: PullRequest): BaseFactValue {
       ? 'Branch has merge conflicts with the base branch'
       : 'No merge conflicts detected',
     details: triggered
-      ? 'Rebase or merge the latest base branch into your branch to resolve conflicts.'
+      ? 'This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.'
       : undefined,
   };
 }

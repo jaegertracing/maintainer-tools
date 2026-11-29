@@ -36,8 +36,8 @@ export interface PredicateContext {
 // The ages, in days, at which the policies act. Each is a setting of the
 // config, see `ages` in the README.
 export interface PolicyAges {
-  // A pull request whose author owes a reply or has to link an approved
-  // issue is idle when no person has acted on it for this long.
+  // A pull request whose author owes a reply or a push, or has to link an
+  // approved issue, is idle when no person has acted on it for this long.
   idleNoticeDays: number;
   // An idle pull request is closed this long after it got the `stale`
   // label, unless a person acts on it before that.
@@ -137,6 +137,11 @@ export interface PullRequest {
   // Status check rollup state from the head commit; STATUS_ROLLUP can be
   // EXPECTED | ERROR | FAILURE | PENDING | SUCCESS, or null if no checks.
   statusCheckRollup: 'EXPECTED' | 'ERROR' | 'FAILURE' | 'PENDING' | 'SUCCESS' | null;
+  // The last rollup state of the head commit that was neither PENDING nor
+  // EXPECTED. It is set only while `statusCheckRollup` is one of the two,
+  // from the list query or else from the pull request of an earlier fetch,
+  // and only `rollup_failing` reads it.
+  lastSettledRollup?: 'ERROR' | 'FAILURE' | 'SUCCESS';
   // Per-commit DCO inspection. A commit fails DCO if no message line matches
   // `Signed-off-by: <name> <email>` for the commit author. Merge commits
   // (`parents > 1`) are exempt — they're not authored by the contributor

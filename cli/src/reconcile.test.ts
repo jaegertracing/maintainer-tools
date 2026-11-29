@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import type { PullRequest } from '@jaegertracing/maintainer-tools-checks';
+
+import { fetchBeforeClosing } from './reconcile.js';
 import { renderReconcileHtml } from './render/reconcile-html.js';
 import { renderReconcileMarkdown } from './render/reconcile.js';
 
@@ -181,6 +184,31 @@ test('reconcile --write gathers with the token of a workflow', () => {
   const run = reconcileInWriteModeAs('github-actions[bot]');
   assert.match(run.stderr, /scanning/);
   assert.doesNotMatch(run.stderr, /--write needs the token/);
+});
+
+test('the fetch before a closing keeps the settled answers of the scan', async () => {
+  const scannedPr = {
+    repo: { owner: 'example', name: 'repo' },
+    number: 1,
+    commits: [{ sha: 'abc' }],
+    mergeable: 'CONFLICTING',
+    statusCheckRollup: 'FAILURE',
+  } as PullRequest;
+  const fetchedPr = await fetchBeforeClosing(
+    {
+      fetchPullRequest: async () => ({
+        ...scannedPr,
+        mergeable: 'UNKNOWN',
+        statusCheckRollup: 'PENDING',
+      }),
+    },
+    scannedPr,
+  );
+
+  assert.deepEqual(
+    [fetchedPr.mergeable, fetchedPr.statusCheckRollup, fetchedPr.lastSettledRollup],
+    ['CONFLICTING', 'PENDING', 'FAILURE'],
+  );
 });
 
 test('reconcile refuses a format that it does not write', () => {
