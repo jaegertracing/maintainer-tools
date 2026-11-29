@@ -1,6 +1,6 @@
 // The predicates of the stale policy: a pull request whose author owes a
 // reply or has to link an approved issue, and on which no person has acted
-// for `idleDays` of the config, is idle, unless a maintainer exempts it.
+// for `idleNoticeDays` of the config, is idle, unless a maintainer exempts it.
 // The rules that combine them are in policy.ts.
 
 import { isPolicyComment } from '../policy-comments.js';
@@ -43,18 +43,18 @@ function silenceStartedAt(pr: PullRequest): number {
 }
 
 export function quietPredicate(pr: PullRequest, context: PredicateContext): BaseFactValue {
-  const { idleDays } = agesOf(context);
+  const { idleNoticeDays } = agesOf(context);
   const quietDays = Math.floor(
     (context.now.getTime() - silenceStartedAt(pr)) / MILLISECONDS_PER_DAY,
   );
-  const holds = quietDays >= idleDays;
+  const holds = quietDays >= idleNoticeDays;
   return {
     holds,
     summary: holds
-      ? `No person has acted on the PR for ${quietDays} days (threshold: ${idleDays})`
+      ? `No person has acted on the PR for ${quietDays} days (threshold: ${idleNoticeDays})`
       : `A person acted on the PR ${quietDays} days ago`,
     details: holds
-      ? `No person has commented on this pull request or pushed to it for ${idleDays} days.`
+      ? `No person has commented on this pull request or pushed to it for ${idleNoticeDays} days.`
       : undefined,
   };
 }

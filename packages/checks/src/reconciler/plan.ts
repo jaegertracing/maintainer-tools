@@ -40,12 +40,12 @@ function closingNotice(
   ages: PolicyAges,
 ): string | undefined {
   if (labels.includes('stale')) {
-    return `This pull request is closed ${ages.idleNoticeDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`;
+    return `This pull request is closed ${ages.idleCloseDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`;
   }
   const needsIssue = labels.includes('missing-issue') || labels.includes('unapproved-issue');
   // A pull request with `do-not-expire` is never closed.
   if (needsIssue && !doNotExpirePredicate(pr)) {
-    return `While it has no approved issue, this pull request is labelled \`stale\` after ${ages.idleDays} days without a comment or a push, and it is closed ${ages.idleNoticeDays} days after that.`;
+    return `While it has no approved issue, this pull request is labelled \`stale\` after ${ages.idleNoticeDays} days without a comment or a push, and it is closed ${ages.idleCloseDays} days after that.`;
   }
   return undefined;
 }
