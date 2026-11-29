@@ -297,11 +297,12 @@ completion starts the first one.
 
 ### Inputs
 
-| Input          | Default               | Meaning                                                                                                      |
-| -------------- | --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `github-token` | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli). |
-| `write`        | `false`               | If `true`, the run makes the changes that it reports.                                                        |
-| `ages`         | `{}`                  | The [`ages`](#configuration) of the CLI config as a JSON object, for example `{"idleDays": 90}`.             |
+| Input          | Default               | Meaning                                                                                                                             |
+| -------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `github-token` | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).                        |
+| `write`        | `false`               | If `true`, the run makes the changes that it reports.                                                                               |
+| `idle-days`    | `14`                  | The days without an act of a person after which a PR whose author owes a reply gets `stale`.                                        |
+| `notice-days`  | `14`                  | The days between the label that announces a closing (`stale`, or the flag label of a PR without an approved issue) and the closing. |
 
 ### The cache between runs
 

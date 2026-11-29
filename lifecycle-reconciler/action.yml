@@ -15,13 +15,23 @@ inputs:
       default), the run is a shadow run and changes nothing.
     required: false
     default: 'false'
-  ages:
+  # The two defaults below repeat `DEFAULT_POLICY_AGES` of
+  # `packages/checks/src/types.ts`, so that the listing of the action shows
+  # them.
+  idle-days:
     description: >
-      The ages at which the policies act, as the JSON object of the `ages`
-      key of the CLI config, for example `{"idleDays": 90}`. An age that is
-      left out has its default.
+      The days without an act of a person after which a pull request whose
+      author owes a reply gets the `stale` label. A whole number, at least 1.
     required: false
-    default: '{}'
+    default: '14'
+  notice-days:
+    description: >
+      The days between the label that announces a closing and the closing:
+      the `stale` label of an idle pull request, and the `missing-issue` or
+      `unapproved-issue` label of a pull request without an approved issue.
+      A whole number, at least 1.
+    required: false
+    default: '14'
 
 runs:
   using: 'composite'
@@ -78,12 +88,24 @@ runs:
         # The command reads GH_TOKEN before GITHUB_TOKEN.
         GH_TOKEN: ${{ inputs.github-token }}
         WRITE: ${{ inputs.write }}
-        AGES: ${{ inputs.ages }}
+        IDLE_DAYS: ${{ inputs.idle-days }}
+        NOTICE_DAYS: ${{ inputs.notice-days }}
         CACHE_DIRECTORY: ${{ runner.temp }}/lifecycle-reconciler-cache
         CONFIG_PATH: ${{ runner.temp }}/lifecycle-reconciler-config.json
       run: |
-        jq -n --arg repo "$GITHUB_REPOSITORY" --arg cache "$CACHE_DIRECTORY/prs.sqlite" --argjson ages "$AGES" \
-          '{repos: [$repo], cachePath: $cache, ages: $ages}' > "$CONFIG_PATH"
+        # The command validates the ages of its config. This check names the
+        # input of the action, where the command would name the config key.
+        for input in "idle-days=$IDLE_DAYS" "notice-days=$NOTICE_DAYS"; do
+          # The message leaves the value out, because a line break in it
+          # would start a workflow command of its own.
+          if ! [[ "${input#*=}" =~ ^[1-9][0-9]{0,4}$ ]]; then
+            echo "::error::The input '${input%%=*}' must be a whole number of days from 1 to 99999."
+            exit 1
+          fi
+        done
+        jq -n --arg repo "$GITHUB_REPOSITORY" --arg cache "$CACHE_DIRECTORY/prs.sqlite" \
+          --argjson idleDays "$IDLE_DAYS" --argjson noticeDays "$NOTICE_DAYS" \
+          '{repos: [$repo], cachePath: $cache, ages: {idleDays: $idleDays, noticeDays: $noticeDays}}' > "$CONFIG_PATH"
         arguments=(--config "$CONFIG_PATH" --format md --output "$GITHUB_STEP_SUMMARY")
         if [ "$WRITE" = "true" ]; then
           arguments+=(--write)
