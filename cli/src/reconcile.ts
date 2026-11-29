@@ -159,6 +159,10 @@ export async function runReconcile(argv: string[]): Promise<void> {
       // name, and the list of the config is one maintainer's view.
       quotaExemptLogins: new Set(),
       skipQuota: false,
+      // No rule of the reconciler reads the single checks, and a run on
+      // every event cannot afford to fetch again each pull request whose
+      // rollup is not green.
+      needsCurrentChecks: false,
     });
     cache?.close();
   }

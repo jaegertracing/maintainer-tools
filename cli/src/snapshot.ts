@@ -26,7 +26,10 @@ export interface TriageSnapshot {
   now: string;
   // Login of the maintainer that the report is for.
   viewer: string;
-  // The open pull requests as GitHub returned them.
+  // The open pull requests as GitHub returned them. In a snapshot that the
+  // `reconcile` command gathered, the single checks of a pull request
+  // (`headCheckRuns`) can be of any age, because that command gathers
+  // without `needsCurrentChecks`.
   pullRequests: PullRequest[];
   // Merged-PR count of each author that can exceed a quota, keyed by
   // `owner/repo|login`. Absent when the run skipped the quota (--no-quota).
@@ -55,6 +58,9 @@ export interface GatherOptions {
   // The run fetches no merged-PR count for these logins, see quota.ts.
   quotaExemptLogins: Set<string>;
   skipQuota: boolean;
+  // The run decides from the single checks of a pull request, so the scan
+  // keeps them current, see `ScanOptions`.
+  needsCurrentChecks: boolean;
 }
 
 export async function gatherSnapshot(
@@ -83,7 +89,10 @@ export async function gatherSnapshot(
       `scanning ${opts.repos.length} repo(s): ${opts.repos.join(', ')}` +
         (opts.limit !== undefined ? ` (limit ${opts.limit} per repo)` : ''),
     );
-    const result = await scanRepos(opts.repos, client, cache, { limit: opts.limit });
+    const result = await scanRepos(opts.repos, client, cache, {
+      limit: opts.limit,
+      needsCurrentChecks: opts.needsCurrentChecks,
+    });
     log(
       `scan complete: ${result.prs.length} open PR(s) — ${result.cacheHits} cached, ${result.cacheMisses} fetched`,
     );
