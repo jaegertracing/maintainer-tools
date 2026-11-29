@@ -53,8 +53,9 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 - **The author owes a reply** in two cases. A maintainer spoke last: a conversation comment or a review that is not an approval, of a maintainer who has not approved since, is newer than the author's latest comment, review and push. Or a review thread of any reviewer, GitHub Copilot included, is unresolved and its last comment is not the author's.
 - **An approval** leaves the turn with the maintainers, because the next step is the merge. It also withdraws what the same maintainer asked before it. The request of another maintainer still stands.
 - **Blocked.** A policy holds that only the author can satisfy: the PR needs an issue, is over the quota, or is a duplicate.
-- **The author's turn.** The author owes a reply, or the PR is blocked, because no review helps until the author has dealt with what blocks it.
-- **Idle.** No person has acted on the PR for `idleNoticeDays`, the next step is its author's because the author owes a reply or the PR needs an issue, and the PR does not carry `do-not-expire`. The newest comment of a review thread that waits for the author counts as activity here, of a bot too.
+- **The author owes a push** in two cases, neither of which applies to a dependency bot. The PR has a merge conflict. Or the rollup of the checks of its head commit is failing and the PR carries a `changelog:` label; without the label the label check fails, and only a maintainer can add it. The reconciler reads the rollup and not the single checks, so every failing check counts.
+- **The author's turn.** The author owes a reply, the PR is blocked, or the PR has a merge conflict, because no review helps until the author has dealt with it. A failing rollup does not pass the turn, because it changes with every run of the CI.
+- **Idle.** No person has acted on the PR for `idleNoticeDays`, the next step is its author's because the author owes a reply or a push or the PR needs an issue, and the PR does not carry `do-not-expire`. A draft, an approved PR and a maintainer's own PR are not exempt. The newest comment of a review thread that waits for the author counts as activity here, of a bot too.
 - **Ages.** `idleNoticeDays` is the silence after which a PR can be idle, and it defaults to 14 days. `idleCloseDays` is the time between the `stale` label and the closing, and it defaults to 7 days. Both are settings.
 - **Thresholds.** An age is a whole number of days and at least 1, and the thresholds are inclusive.
 
@@ -296,6 +297,7 @@ This RFC recommends TypeScript. A maintainer reads one language, and the rules a
 ### The smaller decisions
 
 - **A deadline starts at the label event.** The alternative takes it from the creation time of a bot comment that the action finds through a hidden marker. The label event needs no marker, and a person can read it in the timeline of the PR.
+- **A run skips a PR whose state GitHub has not settled.** GitHub reports the mergeable state as unknown while it computes it, which after a push to the base branch is the state of many open PRs at once. A run asks once more for those PRs and changes nothing on one that is still unknown, because reading "unknown" as "no conflict" would take `stale` and `waiting-for-author` away. A run also changes nothing on a quiet PR that carries `stale` while its checks run again, when the only change would be to remove `stale`.
 - **A label change is not activity.** It tells the author nothing, and one bulk relabel would restart the idle clock of every open PR.
 - **Every run covers all open PRs.** A run that covered only the PR of its event would lose that PR when GitHub replaces the pending run.
 - **The cache is an artifact of the previous run.** The alternatives are `actions/cache` and a file on a dedicated branch. The criterion that decides is who else can write what the reconciler restores, because a restored row can lead to a closed PR. An artifact belongs to the run that uploaded it, while every workflow of the default branch can save an `actions/cache` entry, and a branch needs `contents: write`. The cost of the artifact is a lookup of the previous run and one more permission [\[13\]](https://docs.github.com/en/actions/tutorials/store-and-share-data).
@@ -370,14 +372,6 @@ Reverting the cutover PR is the rollback: the old workflows return and the recon
 
 ## Open Questions
 
-- **A PR that the triage report hides and that is not idle.** The report hides a PR whose CI fails or whose branch has a conflict, because a maintainer cannot act on it. When its author owes no reply, the PR is neither shown to a maintainer nor closed. The idle clock could also run while a check that only the author can fix hides the PR.
-
-  The rule is deferred until after the migration, because a trial of it showed that failing CI and a conflict are not yet reliable enough to start a closing deadline:
-  - GitHub reports the mergeable state as unknown while it recomputes it, and 72 of 100 open PRs of jaeger were in that state at one moment. A run that reads "unknown" as "no conflict" removes `stale` and restarts the notice period. A check that is pending after a rerun has the same effect.
-  - The CI check reads every job of the head commit, and not the required checks only. Its list of jobs can be cut off, and the check then assumes a real failure, which is safe for hiding a PR and not for closing it.
-  - On a PR without an approved issue the CI stages are skipped, and two gates then fail. With the rule, the PRs that would newly get `stale` went from 22 to 82, and 73 of the 82 were blocked PRs.
-  - A PR of a dependency bot with failing CI would be closed, and Renovate does not propose again an update whose PR was closed.
-  - A draft and an approved PR with a failing required check are idle under the rule, like any other PR.
 - **A notice of a replaced action that a collaborator's account posted.** A maintainer can post a linked-issue notice by running the local script of that action under a personal token, and open PRs of jaeger-ui carry such notices. The reconciler counts one as having told the author, and it edits and minimizes only the comments of `github-actions[bot]`. The notice therefore stays visible with its old text. Minimizing it would leave one visible notice, and it would make the reconciler change a comment of a person, which it does nowhere else.
 
 ---
