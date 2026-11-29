@@ -50,18 +50,22 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         CACHE_DIRECTORY: ${{ runner.temp }}/lifecycle-reconciler-cache
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
         workflow_file="${GITHUB_WORKFLOW_REF%@*}"
         workflow_file="${workflow_file##*/}"
-        # GitHub runs each event of this list with the workflow file of the
-        # default branch. A pull request can run its own copy of the file
-        # only on `pull_request`, `pull_request_review` and
-        # `pull_request_review_comment`, and a branch only on
-        # `workflow_dispatch`. The cache is therefore taken only from a run
-        # of the workflow file of the default branch.
-        if ! previous_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow_file" \
-          --status success --limit 100 --json databaseId,event \
-          --jq '[.[] | select(.event | IN("pull_request_target", "issues", "issue_comment", "workflow_run", "schedule"))][0].databaseId // empty'); then
+        # The cache is not taken from a run of another branch. A branch can
+        # run its own copy of the workflow file on `workflow_dispatch`, and a
+        # pull request on `pull_request`, so the list is limited to the
+        # default branch and to the two events on which the workflow of this
+        # repository, which other repositories copy, runs the action.
+        # `gh run list` filters on no branch when the name is empty, so a
+        # run without the name restores nothing.
+        if [ -z "$DEFAULT_BRANCH" ]; then
+          echo "::warning::The event names no default branch, so no cache is restored."
+        elif ! previous_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow_file" \
+          --branch "$DEFAULT_BRANCH" --status success --limit 100 --json databaseId,event \
+          --jq '[.[] | select(.event | IN("workflow_dispatch", "schedule"))][0].databaseId // empty'); then
           echo "::warning::The previous runs could not be listed. The token may lack 'actions: read'."
         elif [ -z "$previous_run" ]; then
           echo "No previous run found."
