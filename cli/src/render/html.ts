@@ -526,7 +526,7 @@ const FLAG_DESCRIPTIONS: Record<string, string> = {
   QUESTION:
     'Carries the `awaiting-maintainer-input` label — the author is waiting on a maintainer to answer something.',
   'AUTHORS-TURN':
-    'The next step is the author’s: a maintainer spoke last, a review thread has no answer of the author, or a policy blocks the PR (no approved issue, a duplicate, over the quota), which the author has to deal with first.',
+    'The next step is the author’s: a maintainer spoke last, a review thread has no answer of the author, a policy blocks the PR (no approved issue, a duplicate, over the quota), or the PR has a conflict with the base branch.',
   'MAINTAINER-SPOKE-LAST':
     'A maintainer commented or reviewed last, and the author has not pushed or commented since.',
   'CHANGES-REQUESTED':

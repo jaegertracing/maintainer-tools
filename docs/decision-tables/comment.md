@@ -43,8 +43,10 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `collaborators_not_gathered ⇒ not needs_issue`
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
+- `merge_conflict ⇒ author_owes_conflict_resolution`
+- `author_is_dependency_bot ⇒ not author_owes_conflict_resolution`
 - `rollup_failing ∧ has_changelog_label ⇒ author_owes_push`
-- `merge_conflict ⇒ author_owes_push`
+- `author_owes_conflict_resolution ⇒ author_owes_push`
 - `author_is_dependency_bot ⇒ not author_owes_push`
 - `quiet ∧ author_owes_reply ⇒ idle`
 - `quiet ∧ needs_issue ⇒ idle`

@@ -509,17 +509,17 @@ nothing needs to be said.
 The shared library of PR-state checks. Each predicate is a pure function
 of a PR's current GraphQL state.
 
-| ID                         | What it detects                                                                                                                                                                                                                          | Used by                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `dco_missing`              | A non-merge commit lacks `Signed-off-by:`.                                                                                                                                                                                               | Triage (hides), pr-weekly-digest (item)                       |
-| `ci_failing`               | A required check of the head commit fails. When neither the PR nor a gathered PR of its repository has a required check, or the check contexts lack `isRequired`, the status check rollup is `FAILURE` or `ERROR`.                       | Triage (hides), pr-weekly-digest (item)                       |
-| `merge_conflict`           | `mergeable === CONFLICTING`.                                                                                                                                                                                                             | Triage (hides), pr-weekly-digest (item), reconciler (`stale`) |
-| `over_quota`               | The PR is beyond the tiered quota of open PRs of its author, by its rank among them.                                                                                                                                                     | Triage (hides)                                                |
-| `description_empty`        | PR body is empty or just template stubs.                                                                                                                                                                                                 | Triage (hides), pr-weekly-digest (item)                       |
-| `no_linked_issue`          | A PR that carries the `missing-issue` label, whatever its other labels. Otherwise, a PR with no `Fixes/Closes/Resolves #N` in the body, unless it is labelled `docs` / `documentation` / `ci` / `trivial` / `chore` / `no-issue-needed`. | Without the `missing-issue` label: pr-weekly-digest (item)    |
-| `no_tests_for_code_change` | Source files changed but no test files touched. Exempt for `docs` / `documentation` / `ci` / `trivial` / `chore` labelled PRs.                                                                                                           | pr-weekly-digest (item), triage (row flag)                    |
-| `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is.                                                                                                                                        | pr-weekly-digest (item), triage (row flag)                    |
-| `resolved_without_reply`   | Author resolved one or more review threads without posting a reply to the reviewer.                                                                                                                                                      | Triage (row flag with count)                                  |
+| ID                         | What it detects                                                                                                                                                                                                                          | Used by                                                                             |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `dco_missing`              | A non-merge commit lacks `Signed-off-by:`.                                                                                                                                                                                               | Triage (hides), pr-weekly-digest (item)                                             |
+| `ci_failing`               | A required check of the head commit fails. When neither the PR nor a gathered PR of its repository has a required check, or the check contexts lack `isRequired`, the status check rollup is `FAILURE` or `ERROR`.                       | Triage (hides), pr-weekly-digest (item)                                             |
+| `merge_conflict`           | `mergeable === CONFLICTING`.                                                                                                                                                                                                             | Triage (hides), pr-weekly-digest (item), reconciler (`stale`, `waiting-for-author`) |
+| `over_quota`               | The PR is beyond the tiered quota of open PRs of its author, by its rank among them.                                                                                                                                                     | Triage (hides)                                                                      |
+| `description_empty`        | PR body is empty or just template stubs.                                                                                                                                                                                                 | Triage (hides), pr-weekly-digest (item)                                             |
+| `no_linked_issue`          | A PR that carries the `missing-issue` label, whatever its other labels. Otherwise, a PR with no `Fixes/Closes/Resolves #N` in the body, unless it is labelled `docs` / `documentation` / `ci` / `trivial` / `chore` / `no-issue-needed`. | Without the `missing-issue` label: pr-weekly-digest (item)                          |
+| `no_tests_for_code_change` | Source files changed but no test files touched. Exempt for `docs` / `documentation` / `ci` / `trivial` / `chore` labelled PRs.                                                                                                           | pr-weekly-digest (item), triage (row flag)                                          |
+| `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is.                                                                                                                                        | pr-weekly-digest (item), triage (row flag)                                          |
+| `resolved_without_reply`   | Author resolved one or more review threads without posting a reply to the reviewer.                                                                                                                                                      | Triage (row flag with count)                                                        |
 
 "Hides" means the predicate sends matching PRs to the triage report's
 **Hidden** bucket (still visible if you expand it; the reason chip(s) show
@@ -593,15 +593,26 @@ It is also the turn of the author while a lifecycle policy blocks the PR: it
 links no approved issue, it is a duplicate, or it is over the quota. Only the
 author can clear such a block.
 
+It is the turn of the author as well while the PR has a conflict with the
+base branch, because the PR cannot be merged while it has the conflict,
+and resolving the conflict is the step of the author. A PR of a dependency
+bot is the exception, because the bot rebases by itself. The reconciler
+gives a PR with a conflict `waiting-for-author`. It does not give the
+label for a red CI alone, because a new run of the CI can pass without the
+author, and the label would come and go. The reconciler posts no comment
+for the label of a conflict, so the
+[weekly digest](#pr-weekly-digest-github-action) is what tells the author.
+
 The triage report flags a PR on which it is the turn of the author as
 `AUTHORS-TURN` and hides it. The reason for hiding names the cause:
 `hide:maintainer_spoke_last`, `hide:unresolved_from_reviewer` for a review
-thread without an answer of the author, or the reason of the policy that
-blocks the PR. The flag does not come from the `waiting-for-author` label.
+thread without an answer of the author, `hide:merge_conflict`, or the
+reason of the policy that blocks the PR. The flag does not come from the
+`waiting-for-author` label.
 When GitHub refuses the list of collaborators of a repository, the CLI knows
 no maintainer and requires no issue there. It is then the turn of an author
-only for an unanswered review thread, a duplicate PR or a PR over the quota,
-because those three need no list of collaborators.
+only for an unanswered review thread, a conflict, a duplicate PR or a PR
+over the quota, because those four need no list of collaborators.
 
 ---
 

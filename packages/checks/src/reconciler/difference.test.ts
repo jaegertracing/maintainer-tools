@@ -467,7 +467,13 @@ const withRedRollup: Partial<PullRequest> = {
   statusCheckRollup: 'FAILURE',
   labels: [CHANGELOG_LABEL],
 };
-const withConflict: Partial<PullRequest> = { ...quietFor(30), mergeable: 'CONFLICTING' };
+// A conflict makes it the author's turn on the first day, so the quiet pull
+// request already carries `waiting-for-author`.
+const withConflict: Partial<PullRequest> = {
+  ...quietFor(30),
+  mergeable: 'CONFLICTING',
+  labels: ['waiting-for-author'],
+};
 const dependencyBot: PullRequest['author'] = { login: 'renovate', typename: 'Bot' };
 const LABEL_AND_NOTICE_OF_STALE = ['add label stale', 'create comment'];
 
@@ -509,7 +515,7 @@ const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[
   },
   {
     name: 'a quiet pull request of a dependency bot with a conflict is not stale',
-    pr: pullRequest({ ...withConflict, author: dependencyBot }),
+    pr: pullRequest({ ...withConflict, labels: [], author: dependencyBot }),
     changes: [],
   },
   {
@@ -620,6 +626,37 @@ for (const [reason, pr, expectedDetails] of commentsOfAuthorOwesPush) {
         CLOSING_NOTICE_OF_STALE,
       ].join('\n'),
     );
+  });
+}
+
+// The head commit of each pull request is a day old, so none is idle, and
+// `waiting-for-author` is the only label that can change.
+const casesOfAuthorsTurnForConflict: { name: string; pr: PullRequest; changes: string[] }[] = [
+  {
+    name: 'a pull request with a conflict is labelled waiting-for-author and gets no comment',
+    pr: pullRequest({ mergeable: 'CONFLICTING' }),
+    changes: ['add label waiting-for-author'],
+  },
+  {
+    name: 'a pull request of a dependency bot with a conflict is not labelled waiting-for-author',
+    pr: pullRequest({ mergeable: 'CONFLICTING', author: dependencyBot }),
+    changes: [],
+  },
+  {
+    name: 'a pull request with a red rollup and no conflict is not labelled waiting-for-author',
+    pr: pullRequest({ statusCheckRollup: 'FAILURE', labels: [CHANGELOG_LABEL] }),
+    changes: [],
+  },
+  {
+    name: 'a pull request with a conflict keeps the waiting-for-author that it carries',
+    pr: pullRequest({ mergeable: 'CONFLICTING', ...carrying(3, 'waiting-for-author') }),
+    changes: [],
+  },
+];
+
+for (const { name, pr, changes: expected } of casesOfAuthorsTurnForConflict) {
+  test(name, () => {
+    assert.deepEqual(changes(pr), expected);
   });
 }
 
