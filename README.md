@@ -330,12 +330,12 @@ run reconciles all open PRs, so the next run for any reason sees the review.
 
 ### Inputs
 
-| Input              | Default               | Meaning                                                                                                                                                      |
-| ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).                                                 |
-| `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                                                        |
-| `idle-notice-days` | `14`                  | The days without activity by a person after which a PR gets `stale`, if its author owes a reply or it has no approved issue. A whole number from 1 to 99999. |
-| `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number from 1 to 99999.                                |
+| Input              | Default               | Meaning                                                                                                                                                  |
+| ------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).                                             |
+| `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                                                    |
+| `idle-notice-days` | `14`                  | The days without activity by a person after which a PR gets `stale`, if its author owes a reply or it has no approved issue. A whole number, at least 1. |
+| `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number, at least 1.                                |
 
 ### The cache between runs
 
