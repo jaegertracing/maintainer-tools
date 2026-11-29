@@ -1,6 +1,7 @@
-// The report of a run of the reconciler in shadow mode: the totals of each
-// repository, then every pull request that a run in write mode would
-// change.
+// The report of a run of the reconciler: the totals of each repository,
+// then every pull request that differs from its plan. A run in shadow mode
+// changes none of them, and a run in write mode changes them after it wrote
+// the report.
 
 import {
   lastActivityByPersonAt,
@@ -52,16 +53,25 @@ function byRepository(reconciliations: readonly Reconciliation[]): Map<string, R
   return groups;
 }
 
+// A write run writes the report before it makes the changes, so its report
+// is the plan of the run and cannot say what the run made.
+export function reportHeading(isWriteRun: boolean): { title: string; status: string } {
+  return isWriteRun
+    ? {
+        title: 'Write run of the reconciler',
+        status:
+          'The run makes these changes after it writes this report, except on a pull request that it leaves to the next run or that is no longer open. Its log says how many it made.',
+      }
+    : { title: 'Shadow run of the reconciler', status: 'Nothing was changed on GitHub.' };
+}
+
 export function renderReconcileMarkdown(
   reconciliations: readonly Reconciliation[],
   now: string,
+  isWriteRun: boolean,
 ): string {
-  const lines = [
-    `# Shadow run of the reconciler`,
-    '',
-    `Observed at ${now}. Nothing was changed on GitHub.`,
-    '',
-  ];
+  const { title, status } = reportHeading(isWriteRun);
+  const lines = [`# ${title}`, '', `Observed at ${now}. ${status}`, ''];
   for (const [repo, ofRepo] of byRepository(reconciliations)) {
     const changed = ofRepo.filter(({ changes }) => changes.length > 0);
     const count = (kind: Change['kind']): number =>

@@ -1,11 +1,12 @@
-// The HTML report of a run of the reconciler in shadow mode. It shows, for
-// every pull request that a run in write mode would change, a link to the
+// The HTML report of a run of the reconciler. It shows, for every pull
+// request that differs from its plan, a link to the
 // pull request, the changes, and the comment as the author would see it.
 
 import { OWNED_LABELS } from '@jaegertracing/maintainer-tools-checks';
 import type { Change, PullRequest, Reconciliation } from '@jaegertracing/maintainer-tools-checks';
 
 import { escape } from './escape.js';
+import { reportHeading } from './reconcile.js';
 
 const CHANGE_KINDS: readonly Change['kind'][] = [
   'add label',
@@ -127,7 +128,9 @@ ${changed.map(renderCard).join('\n')}
 export function renderReconcileHtml(
   reconciliations: readonly Reconciliation[],
   now: string,
+  isWriteRun: boolean,
 ): string {
+  const { title, status } = reportHeading(isWriteRun);
   const repos = new Map<string, Reconciliation[]>();
   for (const reconciliation of reconciliations) {
     const repo = repoOf(reconciliation.pr);
@@ -137,13 +140,13 @@ export function renderReconcileHtml(
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Reconciler shadow run — ${escape(now)}</title>
+<title>${title} — ${escape(now)}</title>
 <style>${CSS}</style>
 </head>
 <body>
 <header>
-  <h1>Reconciler shadow run</h1>
-  <p class="meta">Observed at ${escape(now)}. Nothing was changed on GitHub.</p>
+  <h1>${title}</h1>
+  <p class="meta">Observed at ${escape(now)}. ${status}</p>
   <div class="filters">Show: ${['all', ...CHANGE_KINDS]
     .map((kind) => `<button data-kind="${kind}">${kind}</button>`)
     .join(' ')}</div>
