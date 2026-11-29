@@ -1,6 +1,6 @@
 # Example workflow of a repository that uses the lifecycle-reconciler action.
 # It goes to `.github/workflows/lifecycle-reconciler.yml`, with the action
-# pinned to a commit. The `dispatch-reconcile` job names that file, so a
+# pinned to a commit. The `dispatch-reconcile-job` job names that file, so a
 # copy under another name has to change the name there too.
 
 name: 'Lifecycle Reconciler'
@@ -33,7 +33,7 @@ on:
     # The daily run covers what no event reports, such as a deadline that
     # expires.
     - cron: '23 5 * * *'
-  # The `dispatch-reconcile` job starts the reconciler through this event.
+  # The `dispatch-reconcile-job` job starts the reconciler through this event.
   # A manual run of a branch runs the workflow file of that branch.
   workflow_dispatch:
 
@@ -46,7 +46,7 @@ jobs:
   # issue of the event: it only dispatches the workflow, so the cancelled run
   # belongs to the default branch, and the check of the pull request reports
   # only whether the dispatch succeeded.
-  dispatch-reconcile:
+  dispatch-reconcile-job:
     if: github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
