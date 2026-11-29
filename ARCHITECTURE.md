@@ -263,7 +263,43 @@ its ID to `CHECK_IDS` in `types.ts`.
 field any current or planned predicate might need (commits, mergeable
 state, status rollup, labels, author). A new predicate that needs a new
 field updates this query and the `PullRequest` type — keeping the
-fan-out cost constant regardless of how many predicates exist.
+fan-out cost constant regardless of how many predicates exist. A
+connection that the predicates need in full is read to its last page: a PR
+with more than 100 review threads, or with more than 100 check contexts on
+its head commit, costs one more request for each further page of 100.
+
+Each check context carries whether the rules of the base branch require it
+for the PR. `ci_failing` holds when a required check fails, and
+`label_only_failure` holds when every failing required check is a label
+gate, so a failing optional job does not hide a PR.
+
+A check that ran more than once on the head commit counts by its latest
+run:
+
+- Check runs of one name are one check, and the run that started last
+  decides. Two runs that started at the same time are ordered by the number
+  that GitHub gives a check run.
+- Same-named jobs of two workflows count as one check. A renamed workflow
+  leaves the failed run of its old name on the commit, and keeping the two
+  apart would keep such a PR failing.
+- A check run and a commit status of one name are two checks, because
+  GitHub requires both.
+- A run without a start time is kept beside the other runs of its name, so
+  its failure counts. Two statuses of one name and one time are both kept.
+
+GitHub shows the rules of a branch to an administrator only, so a
+repository counts as having required checks when a context of one of the
+PRs in `openPullRequests` is marked required. In such a repository a PR on
+which no required check has reported is not failing, because its required
+checks have not run. Both facts read the status rollup, which covers every
+check, in two cases: neither the PR itself nor a PR of its repository in
+`openPullRequests` has a required context, or the contexts of the PR carry
+no `isRequired` because a snapshot file was saved without it. A consumer
+that evaluates a PR without `openPullRequests`, as `pr-weekly-digest` does,
+therefore reads the rollup only for a PR that has no required context of
+its own. The rules belong to the base branch, and a PR does not carry its
+base branch, so a PR against a branch without rules is treated like one
+against a branch that has them.
 
 ## The cache
 
@@ -279,8 +315,19 @@ Workflow when the CLI runs:
 3. If cached `updated_at` matches → return cached `PullRequest` blob.
 4. Otherwise → fire the expensive per-PR query and overwrite the cache.
 
-This keeps the steady-state cost of a daily `maintainer-tools triage` run
-near zero: only PRs that actually moved are re-fetched.
+The list query also returns the head SHA, the state of the status rollup
+and the linked issues of each PR, and step 3 compares them too. A cached PR
+whose rollup is `SUCCESS`, or whose head commit has no rollup, is served
+for as long as the four match, because a check that fails or starts
+changes the rollup state.
+
+Under any other rollup state a check can conclude, fail or run again while
+the state stays the same, and `ci_failing` reads the single checks. A
+cached PR with such a rollup is therefore served for 30 minutes only. The
+cost is one request for each of those PRs in every run that starts more
+than 30 minutes after the previous one: a daily `maintainer-tools triage`
+run fetches again every PR whose rollup is not green, and only the PRs
+with a green rollup or without CI cost nothing while they do not move.
 
 ### Who uses what
 

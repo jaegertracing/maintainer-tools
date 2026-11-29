@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { createGraphqlClient } from '@jaegertracing/maintainer-tools-checks';
+import { createGraphqlClient, type PullRequest } from '@jaegertracing/maintainer-tools-checks';
 import { retryRequest } from '../../packages/checks/src/retry.js';
 
 test('GraphQL retries a GOAWAY transport failure and returns the response', async (t) => {
@@ -111,18 +111,23 @@ for (const error of [
 }
 
 // mockGraphqlResponses() replaces `fetch` so that each GraphQL request
-// receives the next entry of `responses`. It returns the variables of the
-// requests, in the order in which they were sent.
-function mockGraphqlResponses(t: TestContext, responses: unknown[]): Record<string, unknown>[] {
-  const variablesOfRequests: Record<string, unknown>[] = [];
+// receives the next entry of `responses`. It returns the query and the
+// variables of the requests, in the order in which they were sent.
+function mockGraphqlResponses(t: TestContext, responses: unknown[]): GraphqlRequest[] {
+  const requests: GraphqlRequest[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init: { body: string }) => {
-    const response = responses[variablesOfRequests.length];
-    variablesOfRequests.push(JSON.parse(init.body).variables);
+    const response = responses[requests.length];
+    requests.push(JSON.parse(init.body));
     return new Response(JSON.stringify({ data: response }), {
       headers: { 'content-type': 'application/json' },
     });
   });
-  return variablesOfRequests;
+  return requests;
+}
+
+interface GraphqlRequest {
+  query: string;
+  variables: Record<string, unknown>;
 }
 
 test('a pull request carries its linked issues, the text of a comment only when it is a policy comment, and the login of the author of each commit', async (t) => {
@@ -337,7 +342,7 @@ test('the collaborators of a repository are read from every page', async (t) => 
       },
     },
   });
-  const variablesOfRequests = mockGraphqlResponses(t, [
+  const requests = mockGraphqlResponses(t, [
     page('alice', 'ADMIN', 'cursor-1'),
     page('bob', 'READ', null),
   ]);
@@ -347,7 +352,7 @@ test('the collaborators of a repository are read from every page', async (t) => 
     bob: 'READ',
   });
   assert.deepEqual(
-    variablesOfRequests.map(({ cursor }) => cursor),
+    requests.map(({ variables }) => variables.cursor),
     [null, 'cursor-1'],
   );
 });
@@ -358,5 +363,246 @@ test('a repository without a list of collaborators is an error', async (t) => {
   await assert.rejects(
     createGraphqlClient('test-token').fetchCollaborators('example', 'repo'),
     /no list of collaborators for example\/repo/,
+  );
+});
+
+interface CheckContextsPage {
+  nodes: object[];
+  // The cursor of the next page, or null on the last page.
+  endCursor: string | null;
+}
+
+function checkContextsOf({ nodes, endCursor }: CheckContextsPage): object {
+  return {
+    statusCheckRollup: {
+      contexts: { pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes },
+    },
+  };
+}
+
+// The response to the query of pull request 7, whose head commit has the
+// check contexts of `page` and nothing else.
+function pullRequestWithCheckContexts(page: CheckContextsPage): object {
+  const noNodes = { nodes: [] };
+  return {
+    repository: {
+      pullRequest: {
+        number: 7,
+        author: null,
+        body: null,
+        labels: noNodes,
+        files: noNodes,
+        reviewRequests: noNodes,
+        reviews: noNodes,
+        reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, ...noNodes },
+        comments: noNodes,
+        timelineItems: noNodes,
+        closingIssuesReferences: noNodes,
+        commits: noNodes,
+        headCommit: { nodes: [{ commit: { id: 'C_head', ...checkContextsOf(page) } }] },
+      },
+    },
+  };
+}
+
+// What every query that reads check contexts selects. The canned responses
+// carry these fields whatever the query asks for, so the test compares the
+// text of the query too.
+const CHECK_CONTEXT_SELECTIONS = [
+  /contexts\(first: 100, after: \$checkContextsCursor\) \{\s+pageInfo \{ hasNextPage endCursor \}/,
+  /\.\.\. on CheckRun \{ name conclusion startedAt databaseId isRequired\(pullRequestNumber: \$number\) \}/,
+  /\.\.\. on StatusContext \{ context state createdAt isRequired\(pullRequestNumber: \$number\) \}/,
+];
+// The query of the pull request selects the id of the head commit, which the
+// query of a further page addresses the commit by.
+const HEAD_COMMIT_ID_SELECTION = /headCommit: commits\(last: 1\) \{\s+nodes \{\s+commit \{\s+id\s/;
+
+const CHECK_CONTEXT_CASES: readonly {
+  name: string;
+  pages: CheckContextsPage[];
+  expectedCheckRuns: PullRequest['headCheckRuns'];
+  expectedVariables: Record<string, unknown>[];
+}[] = [
+  {
+    name: 'carry whether each check run and each status is required',
+    pages: [
+      {
+        nodes: [
+          {
+            __typename: 'CheckRun',
+            name: 'unit',
+            conclusion: 'FAILURE',
+            startedAt: '2026-09-18T08:01:00Z',
+            databaseId: 101,
+            isRequired: true,
+          },
+          {
+            __typename: 'CheckRun',
+            name: 'e2e',
+            conclusion: null,
+            startedAt: null,
+            databaseId: null,
+            isRequired: false,
+          },
+          {
+            __typename: 'StatusContext',
+            context: 'codecov/patch',
+            state: 'ERROR',
+            createdAt: '2026-09-18T08:02:00Z',
+            isRequired: true,
+          },
+          {
+            __typename: 'StatusContext',
+            context: 'netlify',
+            state: 'PENDING',
+            createdAt: '2026-09-18T08:03:00Z',
+            isRequired: false,
+          },
+        ],
+        endCursor: null,
+      },
+    ],
+    expectedCheckRuns: [
+      {
+        kind: 'CheckRun',
+        name: 'unit',
+        conclusion: 'failure',
+        isRequired: true,
+        startedAt: '2026-09-18T08:01:00Z',
+        databaseId: 101,
+      },
+      {
+        kind: 'CheckRun',
+        name: 'e2e',
+        conclusion: null,
+        isRequired: false,
+        startedAt: null,
+        databaseId: null,
+      },
+      {
+        kind: 'StatusContext',
+        name: 'codecov/patch',
+        conclusion: 'failure',
+        isRequired: true,
+        startedAt: '2026-09-18T08:02:00Z',
+      },
+      {
+        kind: 'StatusContext',
+        name: 'netlify',
+        conclusion: null,
+        isRequired: false,
+        startedAt: '2026-09-18T08:03:00Z',
+      },
+    ],
+    expectedVariables: [{ owner: 'example', repo: 'repo', number: 7 }],
+  },
+  {
+    name: 'are read from every page',
+    pages: [
+      {
+        nodes: [
+          {
+            __typename: 'CheckRun',
+            name: 'unit',
+            conclusion: 'SUCCESS',
+            startedAt: '2026-09-18T08:01:00Z',
+            databaseId: 102,
+            isRequired: false,
+          },
+        ],
+        endCursor: 'cursor-1',
+      },
+      {
+        nodes: [
+          {
+            __typename: 'CheckRun',
+            name: 'lint',
+            conclusion: 'SUCCESS',
+            startedAt: '2026-09-18T08:02:00Z',
+            databaseId: 103,
+            isRequired: false,
+          },
+        ],
+        endCursor: 'cursor-2',
+      },
+      {
+        nodes: [
+          {
+            __typename: 'StatusContext',
+            context: 'codecov/patch',
+            state: 'FAILURE',
+            createdAt: '2026-09-18T08:03:00Z',
+            isRequired: true,
+          },
+        ],
+        endCursor: null,
+      },
+    ],
+    expectedCheckRuns: [
+      {
+        kind: 'CheckRun',
+        name: 'unit',
+        conclusion: 'success',
+        isRequired: false,
+        startedAt: '2026-09-18T08:01:00Z',
+        databaseId: 102,
+      },
+      {
+        kind: 'CheckRun',
+        name: 'lint',
+        conclusion: 'success',
+        isRequired: false,
+        startedAt: '2026-09-18T08:02:00Z',
+        databaseId: 103,
+      },
+      {
+        kind: 'StatusContext',
+        name: 'codecov/patch',
+        conclusion: 'failure',
+        isRequired: true,
+        startedAt: '2026-09-18T08:03:00Z',
+      },
+    ],
+    expectedVariables: [
+      { owner: 'example', repo: 'repo', number: 7 },
+      { commitId: 'C_head', number: 7, checkContextsCursor: 'cursor-1' },
+      { commitId: 'C_head', number: 7, checkContextsCursor: 'cursor-2' },
+    ],
+  },
+];
+
+for (const { name, pages, expectedCheckRuns, expectedVariables } of CHECK_CONTEXT_CASES) {
+  test(`the check contexts of the head commit ${name}`, async (t) => {
+    const [firstPage, ...laterPages] = pages;
+    const requests = mockGraphqlResponses(t, [
+      pullRequestWithCheckContexts(firstPage!),
+      ...laterPages.map((page) => ({ node: checkContextsOf(page) })),
+    ]);
+
+    const pr = await createGraphqlClient('test-token').fetchPullRequest('example', 'repo', 7);
+
+    assert.deepEqual(pr.headCheckRuns, expectedCheckRuns);
+    assert.deepEqual(
+      requests.map(({ variables }) => variables),
+      expectedVariables,
+    );
+    assert.match(requests[0]!.query, HEAD_COMMIT_ID_SELECTION);
+    for (const { query } of requests) {
+      for (const selection of CHECK_CONTEXT_SELECTIONS) {
+        assert.match(query, selection);
+      }
+    }
+  });
+}
+
+test('a head commit that GitHub does not return for a further page of check contexts is an error', async (t) => {
+  mockGraphqlResponses(t, [
+    pullRequestWithCheckContexts({ nodes: [], endCursor: 'cursor-1' }),
+    { node: null },
+  ]);
+
+  await assert.rejects(
+    createGraphqlClient('test-token').fetchPullRequest('example', 'repo', 7),
+    /no head commit for the check contexts of example\/repo#7/,
   );
 });

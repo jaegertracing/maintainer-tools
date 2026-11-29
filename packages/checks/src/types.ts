@@ -227,19 +227,34 @@ export interface PullRequest {
   // CheckRun / StatusContext contexts on the head commit's statusCheckRollup.
   // Optional for backward compatibility with older cache entries — predicates
   // and classifiers should degrade gracefully when absent.
-  // True when the head commit has more check contexts than the query asked
-  // for, so `headCheckRuns` is a prefix rather than the whole set. Any
-  // consumer reasoning about *which* checks are failing has to treat a
-  // truncated list as unknown rather than complete — jaeger PRs reach 145
-  // contexts against a page size of 100.
+  // True when `headCheckRuns` is a prefix of the checks rather than the whole
+  // set. Only a snapshot file saved while the gathering read one page of 100
+  // contexts carries it; any consumer reasoning about *which* checks are
+  // failing has to treat a truncated list as unknown rather than complete.
   headCheckRunsTruncated?: boolean;
-  headCheckRuns?: Array<{
-    name: string;
-    // GitHub CheckConclusionState (lowercase) for CheckRun nodes, or a
-    // normalized equivalent ('failure' | 'success' | null) for StatusContext
-    // nodes. null means in-progress / neutral / skipped.
-    conclusion: string | null;
-  }>;
+  headCheckRuns?: HeadCheckRun[];
+}
+
+// One check run or one commit status of the head commit of a pull request.
+// `kind`, `isRequired`, `startedAt` and `databaseId` are absent in a snapshot
+// file saved before they existed.
+export interface HeadCheckRun {
+  // GitHub requires a check run and a status of one name separately.
+  kind?: 'CheckRun' | 'StatusContext';
+  name: string;
+  // GitHub CheckConclusionState (lowercase) for CheckRun nodes, or a
+  // normalized equivalent ('failure' | 'success' | null) for StatusContext
+  // nodes. null means in-progress / neutral / skipped.
+  conclusion: string | null;
+  // Whether the rules of the base branch require the check for this pull
+  // request.
+  isRequired?: boolean;
+  // When the check run started, or when the status was created. null for
+  // a check run that has not started.
+  startedAt?: string | null;
+  // The number that GitHub gives a check run, which grows with each new
+  // run. A status has none.
+  databaseId?: number | null;
 }
 
 // An issue that GitHub closes when a pull request is merged, with the state

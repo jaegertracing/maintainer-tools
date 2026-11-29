@@ -518,7 +518,7 @@
               "id": "ci_failing",
               "inDigest": false,
               "labelOnlyFailure": true,
-              "summary": "CI only failing on label gate check(s)",
+              "summary": "CI only failing on label gate check(s): check-label",
               "triggered": true
             },
             {
@@ -614,7 +614,7 @@
               "id": "ci_failing",
               "inDigest": true,
               "labelOnlyFailure": false,
-              "summary": "CI status rollup is FAILURE",
+              "summary": "Required CI check(s) failing: check-label, unit",
               "triggered": true
             },
             {
@@ -1500,6 +1500,190 @@
           "pullRequestsOfSameIssue": [],
           "reasons": [
             "you requested changes; author has revised since"
+          ]
+        },
+        {
+          "bucket": "fyi",
+          "checks": [
+            {
+              "hidesFromTriage": false,
+              "id": "dco_missing",
+              "inDigest": false,
+              "summary": "DCO present on all non-merge commits",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "ci_failing",
+              "inDigest": false,
+              "summary": "No required CI check is failing",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "merge_conflict",
+              "inDigest": false,
+              "summary": "No merge conflicts detected",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "stale_on_author",
+              "inDigest": false,
+              "summary": "Last update 6 days ago",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "over_quota",
+              "inDigest": false,
+              "summary": "PR not quota-blocked",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "description_empty",
+              "inDigest": false,
+              "summary": "PR description present",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_linked_issue",
+              "inDigest": false,
+              "summary": "PR references a linked issue",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_tests_for_code_change",
+              "inDigest": false,
+              "summary": "Tests were added or modified alongside the source changes",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "unresolved_from_reviewer",
+              "inDigest": false,
+              "summary": "No unresolved review threads awaiting an author reply",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "resolved_without_reply",
+              "inDigest": false,
+              "summary": "No author-resolved-without-reply threads",
+              "triggered": false
+            }
+          ],
+          "copilot": null,
+          "facets": {
+            "codeownersHit": false,
+            "dependencyBot": false,
+            "firstTimer": false,
+            "hideReasons": [],
+            "maintainerEngaged": false,
+            "priorityAuthor": false,
+            "reviewRequested": false,
+            "viewerReviewed": false
+          },
+          "flags": [],
+          "number": 16,
+          "pullRequestsOfSameIssue": [],
+          "reasons": [
+            "no stronger signal"
+          ]
+        },
+        {
+          "bucket": "codeowners-hits",
+          "checks": [
+            {
+              "hidesFromTriage": false,
+              "id": "dco_missing",
+              "inDigest": false,
+              "summary": "DCO present on all non-merge commits",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "ci_failing",
+              "inDigest": false,
+              "summary": "No required CI check has reported",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "merge_conflict",
+              "inDigest": false,
+              "summary": "No merge conflicts detected",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "stale_on_author",
+              "inDigest": false,
+              "summary": "Last update 6 days ago",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "over_quota",
+              "inDigest": false,
+              "summary": "PR not quota-blocked",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "description_empty",
+              "inDigest": false,
+              "summary": "PR description present",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_linked_issue",
+              "inDigest": false,
+              "summary": "PR references a linked issue",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_tests_for_code_change",
+              "inDigest": false,
+              "summary": "No source files changed",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "unresolved_from_reviewer",
+              "inDigest": false,
+              "summary": "No unresolved review threads awaiting an author reply",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "resolved_without_reply",
+              "inDigest": false,
+              "summary": "No author-resolved-without-reply threads",
+              "triggered": false
+            }
+          ],
+          "copilot": null,
+          "facets": {
+            "codeownersHit": true,
+            "dependencyBot": false,
+            "firstTimer": false,
+            "hideReasons": [],
+            "maintainerEngaged": false,
+            "priorityAuthor": false,
+            "reviewRequested": false,
+            "viewerReviewed": false
+          },
+          "flags": [],
+          "number": 17,
+          "pullRequestsOfSameIssue": [],
+          "reasons": [
+            "PR touches viewer CODEOWNERS paths"
           ]
         }
       ],

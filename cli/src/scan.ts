@@ -23,9 +23,17 @@ import {
   type PrSummary,
   type PullRequest,
 } from '@jaegertracing/maintainer-tools-checks';
-import { type PrCache } from '@jaegertracing/maintainer-tools-checks/cache';
+import { type CachedPullRequest, type PrCache } from '@jaegertracing/maintainer-tools-checks/cache';
 
 import { log } from './log.js';
+
+// A cached pull request is reused when the list query shows no change, and
+// the only thing the list query says about CI is the rollup of all checks.
+// While the rollup is failing or pending, one check can pass or fail
+// without changing it: a required check is rerun and passes while an
+// optional job still fails. The cache would then report the old result
+// forever, so such an entry is reused for 30 minutes only.
+const UNSETTLED_CI_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export interface ScanResult {
   prs: PullRequest[];
@@ -69,7 +77,7 @@ export async function scanRepos(
     for (const s of summaries) {
       const cached = cache?.get(owner, name, s.number);
       if (cached && isFresh(cached, s)) {
-        all.push(cached);
+        all.push(cached.pr);
         hits++;
         continue;
       }
@@ -97,13 +105,22 @@ export async function scanRepos(
 // without bumping updatedAt — rare but possible. If headRollup drifted, CI
 // completed and the cached `statusCheckRollup` is stale. If linkedIssues
 // drifted, a linked issue was closed, reopened or relabelled.
-function isFresh(cached: PullRequest, s: PrSummary): boolean {
-  const cachedHead = cached.commits[cached.commits.length - 1];
+//
+// The comparison of the rollup state covers the checks of a pull request
+// whose rollup is SUCCESS or absent, because a check that fails or starts
+// then changes the state. Under any other state a check can conclude, fail
+// or run again while the state stays the same, so such a pull request is
+// fresh for a bounded time only.
+function isFresh({ pr, fetchedAt }: CachedPullRequest, s: PrSummary): boolean {
+  const cachedHead = pr.commits[pr.commits.length - 1];
   return (
-    cached.updatedAt === s.updatedAt &&
+    pr.updatedAt === s.updatedAt &&
     (cachedHead?.sha ?? null) === s.headSha &&
-    cached.statusCheckRollup === s.headRollup &&
-    isDeepStrictEqual(cached.linkedIssues, s.linkedIssues)
+    pr.statusCheckRollup === s.headRollup &&
+    isDeepStrictEqual(pr.linkedIssues, s.linkedIssues) &&
+    (pr.statusCheckRollup === 'SUCCESS' ||
+      pr.statusCheckRollup === null ||
+      Date.now() - fetchedAt.getTime() <= UNSETTLED_CI_CACHE_TTL_MS)
   );
 }
 

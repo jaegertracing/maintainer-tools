@@ -57,3 +57,55 @@ test('a cached pull request is fetched again when a linked issue changes', async
     assert.deepEqual(await scan(), { cacheHits: 0, linkedIssues: [changedIssue] });
   }
 });
+
+const MILLISECONDS_PER_MINUTE = 60 * 1000;
+
+// Each case caches one pull request and scans again after the given time.
+// GitHub reports the same summary both times, as it does when a check
+// concludes under an unchanged rollup state.
+const ROLLUP_CASES: readonly {
+  statusCheckRollup: PullRequest['statusCheckRollup'];
+  minutesAfterFetch: number;
+  expectedCacheHits: number;
+}[] = [
+  { statusCheckRollup: 'SUCCESS', minutesAfterFetch: 31, expectedCacheHits: 1 },
+  { statusCheckRollup: null, minutesAfterFetch: 31, expectedCacheHits: 1 },
+  { statusCheckRollup: 'FAILURE', minutesAfterFetch: 30, expectedCacheHits: 1 },
+  { statusCheckRollup: 'FAILURE', minutesAfterFetch: 31, expectedCacheHits: 0 },
+  { statusCheckRollup: 'PENDING', minutesAfterFetch: 30, expectedCacheHits: 1 },
+  { statusCheckRollup: 'PENDING', minutesAfterFetch: 31, expectedCacheHits: 0 },
+];
+
+for (const { statusCheckRollup, minutesAfterFetch, expectedCacheHits } of ROLLUP_CASES) {
+  const pr = { statusCheckRollup };
+  test(`a cached pull request with the rollup ${statusCheckRollup} has ${expectedCacheHits} cache hit(s) after ${minutesAfterFetch} minutes`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-05-01T00:00:00Z') });
+    const github = {
+      listOpenPRs: async () => [
+        {
+          number: 1,
+          updatedAt: '2026-04-30T00:00:00Z',
+          headSha: 'abc',
+          headRollup: pr.statusCheckRollup,
+          linkedIssues: [],
+        },
+      ],
+      fetchPullRequest: async () =>
+        ({
+          repo: { owner: 'example', name: 'repo' },
+          number: 1,
+          updatedAt: '2026-04-30T00:00:00Z',
+          commits: [{ sha: 'abc' }],
+          linkedIssues: [],
+          ...pr,
+        }) as unknown as PullRequest,
+    } as unknown as GraphqlClient;
+    const cache = openCache(':memory:');
+
+    await scanRepos(['example/repo'], github, cache);
+    t.mock.timers.tick(minutesAfterFetch * MILLISECONDS_PER_MINUTE);
+    const { cacheHits } = await scanRepos(['example/repo'], github, cache);
+
+    assert.equal(cacheHits, expectedCacheHits);
+  });
+}

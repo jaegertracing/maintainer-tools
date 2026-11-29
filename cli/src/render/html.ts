@@ -543,7 +543,8 @@ const FLAG_DESCRIPTIONS: Record<string, string> = {
   'RESOLVED-W/O-REPLY':
     'The author resolved one or more review threads without replying to the reviewer’s last comment first.',
   'DCO-MISSING': 'One or more non-merge commits are missing a `Signed-off-by` trailer.',
-  'CI-FAILING': 'CI status rollup is failing on checks beyond just a label gate.',
+  'CI-FAILING':
+    'A required CI check other than a label gate is failing. In a repository where no check is marked required, the status rollup is failing.',
   'DESCRIPTION-EMPTY': 'PR description is empty or contains only unfilled template stubs.',
   'OVER-QUOTA':
     'Author has reached the new-contributor open-PR quota; this PR is on hold until an older one closes.',
