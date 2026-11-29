@@ -23,10 +23,12 @@ on:
     types: [opened, edited, reopened, closed, labeled, unlabeled]
   issue_comment:
     types: [created, edited, deleted]
-  # No trigger exists for a review. GitHub runs a review event of a pull
-  # request from a fork with a read-only token, which cannot dispatch, and
-  # every run reconciles all open pull requests, so the next run for any
-  # reason sees the review.
+  # No trigger exists for a review. For a pull request from a fork, GitHub
+  # runs `pull_request` and the two review events with a read-only token,
+  # which cannot dispatch. `pull_request_target` above is the variant of
+  # `pull_request` with a token that can write, and the review events have
+  # no such variant. Every run reconciles all open pull requests, so the
+  # next run for any reason sees the review.
   schedule:
     # The daily run covers what no event reports, such as a deadline that
     # expires.
