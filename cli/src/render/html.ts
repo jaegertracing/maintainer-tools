@@ -523,12 +523,14 @@ const FLAG_DESCRIPTIONS: Record<string, string> = {
   BLOCKER: 'Carries a `release-blocker` or `blocker` label.',
   'MERGE-CONFLICT':
     'Branch has merge conflicts with the base branch — needs a rebase before it can be reviewed.',
-  'STALE-ON-AUTHOR':
-    'Carries the `stale` label, or the author has gone silent past the configured threshold.',
+  'NO-RECENT-UPDATE':
+    'Carries the `stale` label, or has had no update for longer than `staleOnAuthorDays` of the config.',
   QUESTION:
     'Carries the `awaiting-maintainer-input` label — the author is waiting on a maintainer to answer something.',
   'AUTHORS-TURN':
-    'A maintainer commented or reviewed, other than with an approval, after the last comment, review or commit of the author, and has not approved since — the ball is in the author’s court.',
+    'The next step is the author’s: a maintainer spoke last, a review thread has no answer of the author, or a policy blocks the PR (no approved issue, a duplicate, over the quota), which the author has to deal with first.',
+  'MAINTAINER-SPOKE-LAST':
+    'A maintainer commented or reviewed last, and the author has not pushed or commented since.',
   'CHANGES-REQUESTED':
     'You submitted a Request changes review and the author has not pushed or commented since, so it is waiting on them.',
   'NEEDS-LABEL':
@@ -732,7 +734,7 @@ const CSS = `
   .flag-ISSUE-CLOSED { background: #f5e8ff; color: #8250df; }
   .flag-BLOCKER { background: #cf222e; color: white; }
   .flag-MERGE-CONFLICT { background: #ffebe9; color: #82071e; }
-  .flag-STALE-ON-AUTHOR { background: #fff8c5; color: #66533d; }
+  .flag-NO-RECENT-UPDATE { background: #fff8c5; color: #66533d; }
   .flag-QUESTION { background: #ddf4ff; color: #0550ae; }
   .flag-POSSIBLE-QUESTION { background: #fff1e5; color: #66533d; }
   .flag-DRAFT, .flag-BOT-AUTHORED, .flag-HIDE { background: #eaeef2; color: #57606a; }
