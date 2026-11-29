@@ -31,13 +31,23 @@ export interface Plan {
 }
 
 // The sentence that tells the author when the pull request will be closed.
-// Only a pull request that carries `stale` has a deadline.
-function deadlines(labels: readonly OwnedLabel[], ages: PolicyAges): string[] {
-  return labels.includes('stale')
-    ? [
-        `This pull request is closed ${ages.idleNoticeDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`,
-      ]
-    : [];
+// A pull request without an approved issue is told before it is `stale`,
+// because otherwise its author first reads of a closing when the notice
+// period has started.
+function closingNotice(
+  pr: PullRequest,
+  labels: readonly OwnedLabel[],
+  ages: PolicyAges,
+): string | undefined {
+  if (labels.includes('stale')) {
+    return `This pull request is closed ${ages.idleNoticeDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`;
+  }
+  const needsIssue = labels.includes('missing-issue') || labels.includes('unapproved-issue');
+  // A pull request with `do-not-expire` is never closed.
+  if (needsIssue && !doNotExpirePredicate(pr)) {
+    return `While it has no approved issue, this pull request is labelled \`stale\` after ${ages.idleDays} days without a comment or a push, and it is closed ${ages.idleNoticeDays} days after that.`;
+  }
+  return undefined;
 }
 
 // A comment that closes the pull request says so first and warns of
@@ -67,8 +77,7 @@ function commentBody(
         '',
         ...reasons,
         '',
-        // No notice period runs for a pull request that is never closed.
-        ...(doNotExpirePredicate(pr) ? [] : deadlines(labels, ages)),
+        closingNotice(pr, labels, ages) ?? '',
       ];
   return [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n').trimEnd();
 }

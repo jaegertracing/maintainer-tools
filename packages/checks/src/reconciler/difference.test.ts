@@ -94,8 +94,30 @@ test('a pull request without an issue gets its labels and a new comment', () => 
       '@contributor, this pull request needs attention.',
       '',
       '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
+      '',
+      'While it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.',
     ].join('\n'),
   );
+});
+
+test('the first comment of a pull request without an issue states the ages of the config', () => {
+  const comment = plan(pullRequest(withoutIssue), [], {
+    ...DEFAULT_POLICY_AGES,
+    idleDays: 30,
+    idleNoticeDays: 20,
+  }).comment!;
+  assert.match(comment, /`stale` after 30 days .* closed 20 days after that/);
+});
+
+test('a pull request that is never closed is told of no closing', () => {
+  const comment = plan(pullRequest({ ...withoutIssue, labels: ['do-not-expire'] })).comment!;
+  assert.doesNotMatch(comment, /closed/);
+});
+
+test('a pull request that is blocked for another reason than its issue is told of no closing', () => {
+  const older = pullRequest({ number: 1, linkedIssues: [approvedIssue] });
+  const duplicate = pullRequest({ number: 2, linkedIssues: [approvedIssue] });
+  assert.doesNotMatch(plan(duplicate, [older]).comment!, /closed/);
 });
 
 test('an issue that no maintainer approved gets the other flag label', () => {
@@ -483,6 +505,15 @@ test('an idle pull request is closed 7 days after it was labelled stale', () => 
   });
   assert.equal(longerNotice.shouldClose, false);
   assert.match(longerNotice.comment!, /closed 20 days after it was labelled `stale`/);
+
+  // The same notice period closes a pull request that is idle because it
+  // needs an issue.
+  const withoutIssueAndLongerNotice = plan(pullRequest(expiredWithoutIssue), [], {
+    ...DEFAULT_POLICY_AGES,
+    idleNoticeDays: 20,
+  });
+  assert.equal(plan(pullRequest(expiredWithoutIssue)).shouldClose, true);
+  assert.equal(withoutIssueAndLongerNotice.shouldClose, false);
 });
 
 test('a pull request on which a maintainer spoke 5 days ago is not stale yet', () => {

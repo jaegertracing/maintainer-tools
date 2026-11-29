@@ -182,8 +182,8 @@ const authorOwesReply = policy
 // Silence makes a pull request idle only while the next step is one that
 // its author can take: to answer, or to link an approved issue. A pull
 // request that waits for a maintainer is therefore never closed for the
-// silence of the maintainers. A duplicate and a pull request over the quota
-// are not idle, because they wait for another pull request.
+// silence of the maintainers. Being a duplicate or over the quota does not
+// make a pull request idle, because such a pull request waits for another.
 export const idle = policy
   .derivedFact('idle')
   .when(quiet, authorOwesReply)
