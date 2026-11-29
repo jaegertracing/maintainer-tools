@@ -184,7 +184,7 @@ const SUBTOTAL_EXCLUDED_BUCKETS: Bucket[] = ['dependency-bots', 'hidden'];
 // `changelog:` labels only classify the release notes, the `ci:` labels only
 // steer workflows, and the configured priority labels already group the
 // Categorized view.
-const FLAG_LABELS = new Set(['stale', 'waiting-for-author', 'pr-quota-reached', 'missing-issue']);
+const FLAG_LABELS = new Set(['waiting-for-author', 'pr-quota-reached', 'missing-issue']);
 const CONTROL_LABEL_PREFIXES = ['changelog:', 'ci:'];
 
 function prsInBucket(block: RepoBlock, bucket: Bucket): ClassifiedPR[] {
