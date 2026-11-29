@@ -18,7 +18,7 @@ Generated from the rules by `pnpm run decision-tables`. Each column but the last
 | yes | no | yes | - | - | no | no | yes | no | no | no | no |  |  |
 | yes | no | no | yes | - | no | no | yes | no | no | no | no |  |  |
 | yes | no | no | no | yes | no | no | yes | no | no | no | no |  |  |
-| yes | no | no | no | no | no | no | yes | no | no | no | **yes** | blocked |  |
+| yes | no | no | no | no | no | no | yes | no | no | no | **yes** | blocked<br>idle |  |
 | no | - | - | - | - | no | no | yes | no | no | no | no |  |  |
 | yes | yes | - | - | - | no | no | no | - | - | - | no |  |  |
 | yes | no | yes | - | - | no | no | no | - | - | - | no |  |  |
@@ -37,6 +37,7 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
 - `quiet ∧ author_owes_reply ⇒ idle`
+- `quiet ∧ needs_issue ⇒ idle`
 - `do_not_expire ⇒ not idle`
 - `needs_issue ⇒ blocked`
 - `is_duplicate ⇒ blocked`

@@ -15,13 +15,22 @@ inputs:
       default), the run is a shadow run and changes nothing.
     required: false
     default: 'false'
-  ages:
+  # The two defaults below repeat `DEFAULT_POLICY_AGES` of
+  # `packages/checks/src/types.ts`, so that the listing of the action shows
+  # them.
+  idle-notice-days:
     description: >
-      The ages at which the policies act, as the JSON object of the `ages`
-      key of the CLI config, for example `{"idleDays": 90}`. An age that is
-      left out has its default.
+      The days without activity by a person after which a pull request gets
+      the `stale` label, if its author owes a reply or it has no approved
+      issue. A whole number, at least 1.
     required: false
-    default: '{}'
+    default: '14'
+  idle-close-days:
+    description: >
+      The days after the `stale` label at which the pull request is closed,
+      unless a person acts on it before that. A whole number, at least 1.
+    required: false
+    default: '7'
 
 runs:
   using: 'composite'
@@ -82,12 +91,18 @@ runs:
         # The command reads GH_TOKEN before GITHUB_TOKEN.
         GH_TOKEN: ${{ inputs.github-token }}
         WRITE: ${{ inputs.write }}
-        AGES: ${{ inputs.ages }}
+        IDLE_NOTICE_DAYS: ${{ inputs.idle-notice-days }}
+        IDLE_CLOSE_DAYS: ${{ inputs.idle-close-days }}
         CACHE_DIRECTORY: ${{ runner.temp }}/lifecycle-reconciler-cache
         CONFIG_PATH: ${{ runner.temp }}/lifecycle-reconciler-config.json
       run: |
-        jq -n --arg repo "$GITHUB_REPOSITORY" --arg cache "$CACHE_DIRECTORY/prs.sqlite" --argjson ages "$AGES" \
-          '{repos: [$repo], cachePath: $cache, ages: $ages}' > "$CONFIG_PATH"
+        # The command validates the ages of its config, so a value that is
+        # not a number goes into the config as text and the command rejects
+        # it by the name of its age.
+        jq -n --arg repo "$GITHUB_REPOSITORY" --arg cache "$CACHE_DIRECTORY/prs.sqlite" \
+          --arg idleNoticeDays "$IDLE_NOTICE_DAYS" --arg idleCloseDays "$IDLE_CLOSE_DAYS" \
+          '{repos: [$repo], cachePath: $cache,
+            ages: ({$idleNoticeDays, $idleCloseDays} | map_values(tonumber? // .))}' > "$CONFIG_PATH"
         arguments=(--config "$CONFIG_PATH" --format md --output "$GITHUB_STEP_SUMMARY")
         if [ "$WRITE" = "true" ]; then
           arguments+=(--write)

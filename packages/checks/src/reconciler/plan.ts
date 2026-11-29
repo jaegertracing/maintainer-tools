@@ -30,22 +30,24 @@ export interface Plan {
   reasons: Record<string, string[]>;
 }
 
-// The sentences that tell the author when the pull request will be closed,
-// one for each notice period that runs.
-function deadlines(labels: readonly OwnedLabel[], ages: PolicyAges): string[] {
-  const isFlagged = labels.includes('missing-issue') || labels.includes('unapproved-issue');
-  return [
-    ...(isFlagged
-      ? [
-          `This pull request is closed ${ages.noticeDays} days after it was flagged, unless it links an approved issue before that.`,
-        ]
-      : []),
-    ...(labels.includes('stale')
-      ? [
-          `This pull request is closed ${ages.noticeDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`,
-        ]
-      : []),
-  ];
+// The sentence that tells the author when the pull request will be closed.
+// A pull request without an approved issue is told before it is `stale`,
+// because otherwise its author first reads of a closing when the notice
+// period has started.
+function closingNotice(
+  pr: PullRequest,
+  labels: readonly OwnedLabel[],
+  ages: PolicyAges,
+): string | undefined {
+  if (labels.includes('stale')) {
+    return `This pull request is closed ${ages.idleCloseDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`;
+  }
+  const needsIssue = labels.includes('missing-issue') || labels.includes('unapproved-issue');
+  // A pull request with `do-not-expire` is never closed.
+  if (needsIssue && !doNotExpirePredicate(pr)) {
+    return `While it has no approved issue, this pull request is labelled \`stale\` after ${ages.idleNoticeDays} days without a comment or a push, and it is closed ${ages.idleCloseDays} days after that.`;
+  }
+  return undefined;
 }
 
 // A comment that closes the pull request says so first and warns of
@@ -75,8 +77,7 @@ function commentBody(
         '',
         ...reasons,
         '',
-        // No notice period runs for a pull request that is never closed.
-        ...(doNotExpirePredicate(pr) ? [] : deadlines(labels, ages)),
+        closingNotice(pr, labels, ages) ?? '',
       ];
   return [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n').trimEnd();
 }

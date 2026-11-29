@@ -118,8 +118,8 @@ for (const [history, event, expected] of quietCases) {
 
 test('the config sets the number of days after which a pull request is quiet', () => {
   const pr = { createdAt: daysAgo(40), comments: [], reviews: [], commits: [] };
-  const quiet = (idleDays: number): { holds: boolean; summary?: string } =>
-    quietPredicate(pr as unknown as PullRequest, { now: NOW, ages: { idleDays } }) as {
+  const quiet = (idleNoticeDays: number): { holds: boolean; summary?: string } =>
+    quietPredicate(pr as unknown as PullRequest, { now: NOW, ages: { idleNoticeDays } }) as {
       holds: boolean;
       summary?: string;
     };

@@ -13,6 +13,7 @@ import {
   daysAgo,
   NOW,
   pullRequest,
+  quietFor,
   unapprovedIssue,
 } from './pull-request-fixture.js';
 import { reconcile } from './reconcile.js';
@@ -166,7 +167,8 @@ function gitHubWithSixPullRequests(): GitHubStandIn {
     pullRequest({
       ...author(4),
       linkedIssues: [{ ...unapprovedIssue, number: 104 }],
-      ...carrying(15, 'unapproved-issue', 'waiting-for-author'),
+      ...quietFor(30),
+      ...carrying(8, 'unapproved-issue', 'stale', 'waiting-for-author'),
       comments: [notice('IC_closed', 7)],
     }),
     // Two pull requests of one issue. The closing of the older one takes
@@ -174,14 +176,15 @@ function gitHubWithSixPullRequests(): GitHubStandIn {
     pullRequest({
       ...author(5),
       linkedIssues: [{ ...unapprovedIssue, number: 105 }],
-      ...carrying(15, 'unapproved-issue', 'waiting-for-author'),
+      ...quietFor(30),
+      ...carrying(8, 'unapproved-issue', 'stale', 'waiting-for-author'),
       comments: [notice('IC_older', 7)],
     }),
     pullRequest({
       ...author(6),
-      createdAt: daysAgo(16),
       linkedIssues: [{ ...unapprovedIssue, number: 105 }],
-      ...carrying(15, 'unapproved-issue', 'duplicate', 'waiting-for-author'),
+      ...quietFor(20),
+      ...carrying(8, 'unapproved-issue', 'stale', 'duplicate', 'waiting-for-author'),
       comments: [notice('IC_younger', 7)],
     }),
   ]);

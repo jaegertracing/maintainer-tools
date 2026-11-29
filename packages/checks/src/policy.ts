@@ -179,24 +179,23 @@ const authorOwesReply = policy
   .when(maintainerSpokeLast)
   .when(unresolvedFromReviewer);
 
-// Silence makes a pull request idle only while its author owes a reply, so
-// a pull request that waits for a maintainer is never closed for the
-// silence of the maintainers. Being blocked does not make it idle, because
-// a blocked pull request has the deadline of its flag label or waits for
-// another pull request.
-export const idle = policy.derivedFact('idle').when(quiet, authorOwesReply).unless(doNotExpire);
+// Silence makes a pull request idle only while the next step is one that
+// its author can take: to answer, or to link an approved issue. A pull
+// request that waits for a maintainer is therefore never closed for the
+// silence of the maintainers. Being a duplicate or over the quota does not
+// make a pull request idle, because such a pull request waits for another.
+export const idle = policy
+  .derivedFact('idle')
+  .when(quiet, authorOwesReply)
+  .when(quiet, needsIssue)
+  .unless(doNotExpire);
 const staleLabelOutput = policy.label('stale').when(idle);
 
-// A deadline is a notice form: the fact that put the label on the pull
+// The deadline is a notice form: the fact that put the label on the pull
 // request still holds, and the label is old enough.
-const flagLabelOld = policy.labelAge('flag_label_old', {
-  of: [missingIssueLabelOutput, unapprovedIssueLabelOutput],
-  days: (context) => agesOf(context).noticeDays,
-});
-const flagExpired = policy.derivedFact('flag_expired').when(needsIssue, flagLabelOld);
 const staleLabelOld = policy.labelAge('stale_label_old', {
   of: [staleLabelOutput],
-  days: (context) => agesOf(context).noticeDays,
+  days: (context) => agesOf(context).idleCloseDays,
 });
 const idleExpired = policy.derivedFact('idle_expired').when(idle, staleLabelOld);
 
@@ -218,7 +217,7 @@ policy.label('waiting-for-author').when(authorsTurn);
 // pull request is closed after a notice, so the notice has to exist.
 policy.comment.when(blocked).when(idle);
 
-policy.close.when(flagExpired).when(idleExpired).unless(doNotExpire);
+policy.close.when(idleExpired).unless(doNotExpire);
 
 // The triage report hides a PR that a maintainer cannot act on until the
 // author does something.

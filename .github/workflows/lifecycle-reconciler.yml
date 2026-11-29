@@ -88,3 +88,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: lifecycle-reconciler
       - uses: ./lifecycle-reconciler
+        with:
+          # Both values are the defaults of the action. They are written out
+          # because other repositories copy this file.
+          idle-notice-days: 14
+          idle-close-days: 7

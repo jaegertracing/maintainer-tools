@@ -37,21 +37,20 @@ export interface PredicateContext {
 // The ages, in days, at which the policies act. Each is a setting of the
 // config, see `ages` in the README.
 export interface PolicyAges {
-  // A pull request whose author owes a reply is idle when no person has
-  // acted on it for this long.
-  idleDays: number;
-  // The time between the label that announces a closing and the closing.
-  // The label is `stale` for an idle pull request and the flag label for a
-  // pull request without an approved issue.
-  noticeDays: number;
+  // A pull request whose author owes a reply or has to link an approved
+  // issue is idle when no person has acted on it for this long.
+  idleNoticeDays: number;
+  // An idle pull request is closed this long after it got the `stale`
+  // label, unless a person acts on it before that.
+  idleCloseDays: number;
   // The triage report marks a pull request whose last update is older than
   // this as stale on its author.
   staleOnAuthorDays: number;
 }
 
 export const DEFAULT_POLICY_AGES: PolicyAges = {
-  idleDays: 14,
-  noticeDays: 14,
+  idleNoticeDays: 14,
+  idleCloseDays: 7,
   staleOnAuthorDays: 30,
 };
 

@@ -3,11 +3,15 @@ import test from 'node:test';
 
 import { DEFAULT_POLICY_AGES } from '../types.js';
 import type { PullRequest } from '../types.js';
-import { approvedIssue, carrying, NOW, pullRequest } from './pull-request-fixture.js';
+import { approvedIssue, carrying, NOW, pullRequest, quietFor } from './pull-request-fixture.js';
 import { reconcileBeforeWrite } from './reconcile.js';
 
 test('a pull request that the plan closes is decided again from fresh facts', async () => {
-  const expired = { linkedIssues: [], ...carrying(15, 'missing-issue', 'waiting-for-author') };
+  const expired = {
+    linkedIssues: [],
+    ...quietFor(30),
+    ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
+  };
   // The cache holds both pull requests without an issue. The author of the
   // first one has linked an approved issue since.
   const cached = [

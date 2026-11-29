@@ -9,7 +9,15 @@ import { changesOf } from './difference.js';
 import type { Change } from './difference.js';
 import { planOf, RESOLVED_COMMENT_BODY } from './plan.js';
 import type { Plan } from './plan.js';
-import { carrying, daysAgo, NOW, pullRequest, unapprovedIssue } from './pull-request-fixture.js';
+import {
+  approvedIssue,
+  carrying,
+  daysAgo,
+  NOW,
+  pullRequest,
+  quietFor,
+  unapprovedIssue,
+} from './pull-request-fixture.js';
 
 type Comment = PullRequest['comments'][number];
 
@@ -28,11 +36,13 @@ function plan(
   pr: PullRequest,
   others: PullRequest[] = [],
   ages: PolicyAges = DEFAULT_POLICY_AGES,
+  mergedCounts?: Record<string, number>,
 ): Plan {
   const openPullRequests: OpenPullRequests = {
     pullRequests: [pr, ...others],
     quotaExemptLogins: new Set(),
     collaborators: { 'example/repo': { maintainer: 'ADMIN' } },
+    mergedCounts,
   };
   return planOf(pr, ruleSet.evaluate(pr, { now: NOW, openPullRequests, ages }), ages);
 }
@@ -48,11 +58,22 @@ function print(change: Change): string {
 }
 
 // The changes of a pull request, with the text of a comment left out.
-function changes(pr: PullRequest, others: PullRequest[] = []): string[] {
-  return changesOf(pr, plan(pr, others)).map(print);
+function changes(
+  pr: PullRequest,
+  others: PullRequest[] = [],
+  mergedCounts?: Record<string, number>,
+): string[] {
+  return changesOf(pr, plan(pr, others, DEFAULT_POLICY_AGES, mergedCounts)).map(print);
 }
 
 const withoutIssue = { linkedIssues: [], body: '' };
+// A pull request without an issue that the reconciler closes: nobody has
+// acted on it for 30 days, and it has carried `stale` for 8 days.
+const expiredWithoutIssue = {
+  ...withoutIssue,
+  ...quietFor(30),
+  ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
+};
 const EARLIER_NOTICE = `${LIFECYCLE_COMMENT_MARKER}\nAn earlier notice.`;
 
 test('a pull request that meets every policy has no change', () => {
@@ -74,9 +95,29 @@ test('a pull request without an issue gets its labels and a new comment', () => 
       '',
       '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
       '',
-      'This pull request is closed 14 days after it was flagged, unless it links an approved issue before that.',
+      'While it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.',
     ].join('\n'),
   );
+});
+
+test('the first comment of a pull request without an issue states the ages of the config', () => {
+  const comment = plan(pullRequest(withoutIssue), [], {
+    ...DEFAULT_POLICY_AGES,
+    idleNoticeDays: 30,
+    idleCloseDays: 20,
+  }).comment!;
+  assert.match(comment, /`stale` after 30 days .* closed 20 days after that/);
+});
+
+test('a pull request that is never closed is told of no closing', () => {
+  const comment = plan(pullRequest({ ...withoutIssue, labels: ['do-not-expire'] })).comment!;
+  assert.doesNotMatch(comment, /closed/);
+});
+
+test('a pull request that is blocked for another reason than its issue is told of no closing', () => {
+  const older = pullRequest({ number: 1, linkedIssues: [approvedIssue] });
+  const duplicate = pullRequest({ number: 2, linkedIssues: [approvedIssue] });
+  assert.doesNotMatch(plan(duplicate, [older]).comment!, /closed/);
 });
 
 test('an issue that no maintainer approved gets the other flag label', () => {
@@ -170,10 +211,7 @@ test('a minimized comment still records what the author was told', () => {
   const resolved = pullRequest({ comments: [minimizedNotice] });
   assert.deepEqual(changes(resolved), ['create comment']);
 
-  const expired = pullRequest({
-    ...withoutIssue,
-    ...carrying(15, 'missing-issue', 'waiting-for-author'),
-  });
+  const expired = pullRequest(expiredWithoutIssue);
   const minimizedClosing = {
     ...reconcilerComment('c2', 0, plan(expired).comment!),
     isMinimized: true,
@@ -203,10 +241,7 @@ test('a notice that a maintainer posted is left as the notice', () => {
 });
 
 test('a pull request whose notice period has passed is closed with a new comment', () => {
-  const pr = pullRequest({
-    ...withoutIssue,
-    ...carrying(15, 'missing-issue', 'waiting-for-author'),
-  });
+  const pr = pullRequest(expiredWithoutIssue);
   const told = { ...pr, comments: [reconcilerComment('c1', 8, EARLIER_NOTICE)] };
   assert.deepEqual(changes(told), ['create comment', 'minimize comment c1', 'close']);
   // The comment that closes says so first and repeats no warning.
@@ -217,36 +252,23 @@ test('a pull request whose notice period has passed is closed with a new comment
       '@contributor, this pull request is closed, because its notice period has passed and the following still holds.',
       '',
       '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
+      '- No person has commented on this pull request or pushed to it for 14 days.',
       '',
       'It can be reopened once that has changed.',
     ].join('\n'),
   );
 });
 
-test('the ages of the config set the notice period and the deadline of the comment', () => {
-  const pr = pullRequest({
-    ...withoutIssue,
-    ...carrying(15, 'missing-issue', 'waiting-for-author'),
-  });
-  const longerNotice = plan(pr, [], { ...DEFAULT_POLICY_AGES, noticeDays: 20 });
-  assert.equal(longerNotice.shouldClose, false);
-  assert.match(longerNotice.comment!, /This pull request is closed 20 days after it was flagged/);
-  assert.equal(plan(pr, [], { ...DEFAULT_POLICY_AGES, noticeDays: 15 }).shouldClose, true);
-});
-
 test('a run that stopped between the comment and the closing only closes', () => {
-  const pr = pullRequest({
-    ...withoutIssue,
-    ...carrying(15, 'missing-issue', 'waiting-for-author'),
-  });
+  const pr = pullRequest(expiredWithoutIssue);
   const told = { ...pr, comments: [reconcilerComment('c1', 0, plan(pr).comment!)] };
   assert.deepEqual(changes(told), ['close']);
 });
 
 test('a closing comment counts as posted when a reason went away after it', () => {
   const pr = pullRequest({
-    ...withoutIssue,
-    ...carrying(15, 'missing-issue', 'duplicate', 'waiting-for-author'),
+    ...expiredWithoutIssue,
+    ...carrying(8, 'missing-issue', 'stale', 'duplicate', 'waiting-for-author'),
   });
   const closingCommentWithDuplicate = plan(pr).comment!.replace(
     '\n\nIt can be reopened',
@@ -354,17 +376,101 @@ test('a pull request that waits for a maintainer is not stale, however long', ()
   assert.deepEqual(changes(pr), []);
 });
 
-test('a blocked pull request on which no maintainer spoke is not stale', () => {
-  const pr = pullRequest({
-    ...withoutIssue,
-    createdAt: daysAgo(400),
-    commits: [{ ...pullRequest().commits[0]!, committedDate: daysAgo(300) }],
+// No maintainer spoke on the pull request of any case, and no review thread
+// waits for its author.
+const idleCases: {
+  name: string;
+  pr: PullRequest;
+  others?: PullRequest[];
+  mergedCounts?: Record<string, number>;
+  changes: string[];
+}[] = [
+  {
+    name: 'a quiet pull request without an issue is labelled stale',
+    pr: pullRequest({ ...withoutIssue, ...quietFor(30) }),
+    changes: [
+      'add label missing-issue',
+      'add label stale',
+      'add label waiting-for-author',
+      'create comment',
+    ],
+  },
+  {
+    name: 'a pull request without an issue on which a person commented 5 days ago is not stale',
+    pr: pullRequest({
+      ...withoutIssue,
+      ...quietFor(30),
+      comments: [
+        {
+          id: 'a1',
+          author: 'contributor',
+          authorIsBot: false,
+          createdAt: daysAgo(5),
+          body: 'Ping.',
+        },
+      ],
+    }),
+    changes: ['add label missing-issue', 'add label waiting-for-author', 'create comment'],
+  },
+  {
+    name: 'a pull request without an issue is not closed for the age of its flag label',
+    pr: pullRequest({
+      ...withoutIssue,
+      ...quietFor(400),
+      labels: ['missing-issue', 'stale', 'waiting-for-author'],
+      labelEvents: [
+        ...carrying(400, 'missing-issue', 'waiting-for-author').labelEvents!,
+        ...carrying(3, 'stale').labelEvents!,
+      ],
+    }),
+    changes: ['create comment'],
+  },
+  {
+    name: 'a quiet duplicate that needs no issue is not stale',
+    pr: pullRequest({ number: 2, ...quietFor(30) }),
+    others: [pullRequest({ number: 1, ...quietFor(40) })],
+    changes: ['add label duplicate', 'add label waiting-for-author', 'create comment'],
+  },
+  {
+    name: 'a quiet pull request over the quota that needs no issue is not stale',
+    pr: pullRequest({
+      number: 2,
+      ...quietFor(30),
+      linkedIssues: [{ ...approvedIssue, number: 102 }],
+    }),
+    others: [pullRequest({ number: 1, ...quietFor(40) })],
+    mergedCounts: { 'example/repo|contributor': 0 },
+    changes: ['add label pr-quota-reached', 'add label waiting-for-author', 'create comment'],
+  },
+  {
+    name: 'a quiet pull request without an issue that carries do-not-expire loses stale and stays open',
+    pr: pullRequest({
+      ...expiredWithoutIssue,
+      labels: ['do-not-expire', ...expiredWithoutIssue.labels!],
+    }),
+    changes: ['remove label stale', 'create comment'],
+  },
+];
+
+for (const { name, pr, others, mergedCounts, changes: expected } of idleCases) {
+  test(name, () => {
+    assert.deepEqual(changes(pr, others, mergedCounts), expected);
   });
-  assert.deepEqual(changes(pr), [
-    'add label missing-issue',
-    'add label waiting-for-author',
-    'create comment',
-  ]);
+}
+
+test('the comment of a quiet pull request without an issue lists both reasons and one deadline', () => {
+  assert.equal(
+    plan(pullRequest({ ...withoutIssue, ...quietFor(30) })).comment,
+    [
+      LIFECYCLE_COMMENT_MARKER,
+      '@contributor, this pull request needs attention.',
+      '',
+      '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
+      '- No person has commented on this pull request or pushed to it for 14 days.',
+      '',
+      'This pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.',
+    ].join('\n'),
+  );
 });
 
 test('a comment of a bot is no activity on an idle pull request', () => {
@@ -387,15 +493,27 @@ test('a pull request that carries do-not-expire is neither stale nor closed', ()
   assert.deepEqual(changes(pr), []);
 });
 
-test('an idle pull request is closed 14 days after it was labelled stale', () => {
+test('an idle pull request is closed 7 days after it was labelled stale', () => {
   const carryingStaleFor = (days: number): PullRequest =>
     pullRequest({ ...quietAfterMaintainerSpoke, ...carrying(days, 'stale', 'waiting-for-author') });
-  assert.deepEqual(changes(carryingStaleFor(15)), ['create comment', 'close']);
-  assert.deepEqual(changes(carryingStaleFor(13)), ['create comment']);
+  assert.deepEqual(changes(carryingStaleFor(8)), ['create comment', 'close']);
+  assert.deepEqual(changes(carryingStaleFor(6)), ['create comment']);
 
-  const longerNotice = plan(carryingStaleFor(15), [], { ...DEFAULT_POLICY_AGES, noticeDays: 20 });
+  const longerNotice = plan(carryingStaleFor(15), [], {
+    ...DEFAULT_POLICY_AGES,
+    idleCloseDays: 20,
+  });
   assert.equal(longerNotice.shouldClose, false);
   assert.match(longerNotice.comment!, /closed 20 days after it was labelled `stale`/);
+
+  // The same notice period closes a pull request that is idle because it
+  // needs an issue.
+  const withoutIssueAndLongerNotice = plan(pullRequest(expiredWithoutIssue), [], {
+    ...DEFAULT_POLICY_AGES,
+    idleCloseDays: 20,
+  });
+  assert.equal(plan(pullRequest(expiredWithoutIssue)).shouldClose, true);
+  assert.equal(withoutIssueAndLongerNotice.shouldClose, false);
 });
 
 test('a pull request on which a maintainer spoke 5 days ago is not stale yet', () => {

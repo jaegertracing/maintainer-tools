@@ -59,6 +59,15 @@ export function pullRequest(overrides: Partial<PullRequest> = {}): PullRequest {
   };
 }
 
+// The dates of a pull request on which no person has acted for `days`: its
+// author opened it then, with its only commit.
+export function quietFor(days: number): Partial<PullRequest> {
+  return {
+    createdAt: daysAgo(days),
+    commits: [{ ...pullRequest().commits[0]!, committedDate: daysAgo(days) }],
+  };
+}
+
 // The labels of a pull request that has carried each of them for `days`.
 export function carrying(days: number, ...labels: OwnedLabel[]): Partial<PullRequest> {
   return {
