@@ -7,7 +7,11 @@ pnpm-lock.yaml
 docs/
 
 # Ncc bundle output is generated; never format.
-pr-nudge/dist/
 pr-quota/dist/
 pr-weekly-digest/dist/
 .claude/
+
+# A test compares each of these files byte for byte with the report that the
+# CLI writes.
+cli/testdata/triage/report.json
+cli/testdata/reconcile/report.json

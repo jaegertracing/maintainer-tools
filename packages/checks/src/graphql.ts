@@ -12,27 +12,47 @@
 import { graphql, type withCustomRequest } from '@octokit/graphql';
 import { retryRequest } from './retry.js';
 import { refKey } from './issue-refs.js';
+import { ACTIONS_BOT_LOGIN, isPolicyComment } from './policy-comments.js';
 import type {
   AuthorAssociation,
   AuthorTypename,
-  IssueMeta,
-  IssueRef,
+  LinkedIssue,
+  RepositoryPermission,
   PullRequest,
   ReviewState,
 } from './types.js';
 
-// Fields returned by listOpenPRs. Together (updatedAt, headSha, headRollup)
-// they form the cache freshness key — see scan.ts. `updatedAt` alone is not
-// enough because GitHub does not advance it when CI checks complete or when
-// the base branch advances under the PR.
+// Fields returned by listOpenPRs. Together (updatedAt, headSha, headRollup,
+// linkedIssues) they form the cache freshness key — see scan.ts. `updatedAt`
+// alone is not enough because GitHub does not advance it when CI checks
+// complete, when the base branch advances under the PR, or when a linked
+// issue is closed or relabelled.
 export interface PrSummary {
   number: number;
   updatedAt: string;
   headSha: string | null;
   headRollup: PullRequest['statusCheckRollup'];
+  linkedIssues: LinkedIssue[];
+}
+
+// What the requests of one client cost. Each response of GitHub reports the
+// hourly budget that the request was charged to: when it resets, and the
+// points used and left in it. GitHub charges the requests of one token to
+// more than one budget, and a run of 10 requests saw two of them.
+export interface ApiUsage {
+  requests: number;
+  // The points that each budget lost between its earliest response and its
+  // latest, added up. The sum leaves out the first request of each budget,
+  // whose cost no earlier response shows, and it includes whatever else
+  // spent the budgets of the token in that time.
+  pointsSpent: number;
+  // The points left in the budget that has the fewest. It is undefined
+  // until a response reports a budget.
+  pointsRemaining?: number;
 }
 
 export interface GraphqlClient {
+  usage(): ApiUsage;
   fetchViewerLogin(): Promise<string>;
   listOpenPRs(owner: string, repo: string): Promise<PrSummary[]>;
   // Same shape as `listOpenPRs`, but server-side filtered to PRs carrying
@@ -45,12 +65,8 @@ export interface GraphqlClient {
   // an exact `issueCount` without paginating — far cheaper than walking
   // closed PRs page-by-page.
   countMergedPRs(owner: string, repo: string, author: string): Promise<number>;
-  // Look up author/state/title for a batch of referenced issues in one
-  // request. Returns a map keyed by `refKey()`; a reference that doesn't
-  // resolve (deleted, wrong repo, or a number that was never valid) is
-  // simply absent from the map rather than throwing, because contributors
-  // do write `Fixes #<nonexistent>`.
-  fetchIssues(refs: IssueRef[]): Promise<Map<string, IssueMeta>>;
+  // The permission of every collaborator of `owner/repo`, by login.
+  fetchCollaborators(owner: string, repo: string): Promise<Record<string, RepositoryPermission>>;
 }
 
 interface PullRequestNode {
@@ -79,11 +95,12 @@ interface PullRequestNode {
   };
   reviews: {
     nodes: Array<{
-      author: { login: string } | null;
+      author: { login: string; __typename: AuthorTypename } | null;
       state: ReviewState;
       submittedAt: string | null;
       url: string;
       body: string;
+      commit: { oid: string } | null;
     }>;
   };
   reviewThreads: {
@@ -99,10 +116,21 @@ interface PullRequestNode {
   };
   comments: {
     nodes: Array<{
-      author: { login: string } | null;
+      id: string;
+      author: { login: string; __typename: AuthorTypename } | null;
       createdAt: string;
+      body: string;
+      isMinimized: boolean;
     }>;
   };
+  timelineItems: {
+    nodes: Array<{
+      __typename: 'LabeledEvent' | 'UnlabeledEvent';
+      createdAt: string;
+      label: { name: string };
+    }>;
+  };
+  closingIssuesReferences: LinkedIssuesConnection;
   commits: {
     nodes: Array<{
       commit: {
@@ -110,7 +138,7 @@ interface PullRequestNode {
         messageHeadline: string;
         messageBody: string;
         committedDate: string;
-        author: { email: string | null } | null;
+        author: { email: string | null; user: { login: string } | null } | null;
         statusCheckRollup: { state: PullRequest['statusCheckRollup'] } | null;
         parents: { totalCount: number };
       };
@@ -133,6 +161,46 @@ interface PullRequestNode {
       };
     }>;
   };
+}
+
+// The `pr-linked-issue` action of jaeger reads the first 20 closing issue
+// references, and the lifecycle policies keep that limit.
+const MAX_LINKED_ISSUES = 20;
+
+const LINKED_ISSUES_FIELD = `
+  closingIssuesReferences(first: ${MAX_LINKED_ISSUES}) {
+    nodes {
+      number
+      state
+      title
+      author { login }
+      repository { name owner { login } }
+      labels(first: 50) { nodes { name } }
+    }
+  }
+`;
+
+interface LinkedIssuesConnection {
+  nodes: Array<{
+    number: number;
+    state: 'OPEN' | 'CLOSED';
+    title: string;
+    author: { login: string } | null;
+    repository: { name: string; owner: { login: string } };
+    labels: { nodes: Array<{ name: string }> };
+  }>;
+}
+
+function linkedIssuesOf(connection: LinkedIssuesConnection): LinkedIssue[] {
+  return connection.nodes.map((issue) => ({
+    owner: issue.repository.owner.login,
+    repo: issue.repository.name,
+    number: issue.number,
+    state: issue.state,
+    title: issue.title,
+    author: issue.author?.login ?? null,
+    labels: issue.labels.nodes.map((label) => label.name),
+  }));
 }
 
 const PR_QUERY = `
@@ -165,11 +233,12 @@ const PR_QUERY = `
         }
         reviews(last: 50) {
           nodes {
-            author { login }
+            author { login __typename }
             state
             submittedAt
             url
             body
+            commit { oid }
           }
         }
         reviewThreads(first: 100) {
@@ -188,10 +257,21 @@ const PR_QUERY = `
         }
         comments(last: 50) {
           nodes {
-            author { login }
+            id
+            author { login __typename }
             createdAt
+            body
+            isMinimized
           }
         }
+        timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) {
+          nodes {
+            __typename
+            ... on LabeledEvent { createdAt label { name } }
+            ... on UnlabeledEvent { createdAt label { name } }
+          }
+        }
+        ${LINKED_ISSUES_FIELD}
         commits(last: 100) {
           nodes {
             commit {
@@ -199,7 +279,7 @@ const PR_QUERY = `
               messageHeadline
               messageBody
               committedDate
-              author { email }
+              author { email user { login } }
               statusCheckRollup { state }
               parents { totalCount }
             }
@@ -258,6 +338,7 @@ const LIST_QUERY = `
         nodes {
           number
           updatedAt
+          ${LINKED_ISSUES_FIELD}
           commits(last: 1) {
             nodes {
               commit {
@@ -284,6 +365,7 @@ const LIST_BY_LABEL_QUERY = `
         nodes {
           number
           updatedAt
+          ${LINKED_ISSUES_FIELD}
           commits(last: 1) {
             nodes {
               commit {
@@ -299,6 +381,17 @@ const LIST_BY_LABEL_QUERY = `
 `;
 
 const VIEWER_QUERY = `query Viewer { viewer { login } }`;
+
+const COLLABORATORS_QUERY = `
+  query Collaborators($owner: String!, $repo: String!, $cursor: String) {
+    repository(owner: $owner, name: $repo) {
+      collaborators(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        edges { permission node { login } }
+      }
+    }
+  }
+`;
 
 // `first: 1` (not 0 — GraphQL search rejects 0) and we read only issueCount;
 // the actual node is discarded. issueCount is the authoritative total.
@@ -323,6 +416,7 @@ async function paginateListQuery(
   type ListNode = {
     number: number;
     updatedAt: string;
+    closingIssuesReferences: LinkedIssuesConnection;
     commits: {
       nodes: Array<{
         commit: {
@@ -351,6 +445,7 @@ async function paginateListQuery(
         updatedAt: n.updatedAt,
         headSha: head?.oid ?? null,
         headRollup: head?.statusCheckRollup?.state ?? null,
+        linkedIssues: linkedIssuesOf(n.closingIssuesReferences),
       });
     }
     cursor = data.repository.pullRequests.pageInfo.hasNextPage
@@ -359,38 +454,6 @@ async function paginateListQuery(
   } while (cursor);
   return out;
 }
-
-// How many issue lookups to put in one aliased query. GitHub's GraphQL node
-// limit is generous for this shape (each alias fetches one node with three
-// scalar fields), and 50 keeps the query text well short of any practical
-// request-size limit.
-const ISSUE_BATCH_SIZE = 50;
-
-// `issueOrPullRequest` rather than `issue`: closing keywords accept any
-// number, and contributors do point them at pull requests. Resolving both
-// lets the caller report that rather than showing a blank.
-function buildIssueQuery(refs: IssueRef[]): string {
-  const parts = refs.map(
-    (ref, i) => `    a${i}: repository(owner: ${JSON.stringify(ref.owner)}, name: ${JSON.stringify(
-      ref.repo,
-    )}) {
-      issueOrPullRequest(number: ${ref.number}) {
-        __typename
-        ... on Issue { title state author { login } }
-        ... on PullRequest { title prState: state author { login } }
-      }
-    }`,
-  );
-  return `query IssueBatch {\n${parts.join('\n')}\n}`;
-}
-
-type IssueOrPrNode = {
-  __typename: string;
-  title: string;
-  state?: string;
-  prState?: string;
-  author: { login: string } | null;
-} | null;
 
 type RawReviewThread = {
   isResolved: boolean;
@@ -447,49 +510,58 @@ export function createGraphqlClient(token: string): GraphqlClient {
       hook: (
         request: Parameters<typeof withCustomRequest>[0],
         options: Parameters<typeof graphql.defaults>[0] & { url: string },
-      ) => retryRequest(() => request(options)),
+      ) => countedRequest(() => retryRequest(() => request(options))),
     },
   });
 
+  // A request that was retried counts once.
+  let requests = 0;
+  // The budgets that the responses reported, by their reset time. The
+  // responses of concurrent requests arrive in any order, so a budget keeps
+  // the lowest and the highest figures and not the first and the last.
+  const budgets = new Map<
+    string,
+    { lowestPointsUsed: number; highestPointsUsed: number; lowestPointsRemaining: number }
+  >();
+  const countedRequest = async <T>(send: () => Promise<T>): Promise<T> => {
+    requests++;
+    const response = await send();
+    const headers = (response as { headers?: Record<string, string | undefined> }).headers;
+    const resetTime = headers?.['x-ratelimit-reset'];
+    if (resetTime !== undefined) {
+      const pointsUsed = Number(headers?.['x-ratelimit-used']);
+      const pointsRemaining = Number(headers?.['x-ratelimit-remaining']);
+      const budget = budgets.get(resetTime);
+      budgets.set(resetTime, {
+        lowestPointsUsed: Math.min(budget?.lowestPointsUsed ?? pointsUsed, pointsUsed),
+        highestPointsUsed: Math.max(budget?.highestPointsUsed ?? pointsUsed, pointsUsed),
+        lowestPointsRemaining: Math.min(
+          budget?.lowestPointsRemaining ?? pointsRemaining,
+          pointsRemaining,
+        ),
+      });
+    }
+    return response;
+  };
+
   return {
+    usage: () => {
+      const reported = [...budgets.values()];
+      return {
+        requests,
+        pointsSpent: reported.reduce(
+          (sum, budget) => sum + budget.highestPointsUsed - budget.lowestPointsUsed,
+          0,
+        ),
+        ...(reported.length > 0 && {
+          pointsRemaining: Math.min(...reported.map((budget) => budget.lowestPointsRemaining)),
+        }),
+      };
+    },
+
     async fetchViewerLogin() {
       const data = await gql<{ viewer: { login: string } }>(VIEWER_QUERY);
       return data.viewer.login;
-    },
-
-    async fetchIssues(refs) {
-      const out = new Map<string, IssueMeta>();
-      for (let i = 0; i < refs.length; i += ISSUE_BATCH_SIZE) {
-        const batch = refs.slice(i, i + ISSUE_BATCH_SIZE);
-        let data: Record<string, { issueOrPullRequest: IssueOrPrNode } | null>;
-        try {
-          data = await gql<Record<string, { issueOrPullRequest: IssueOrPrNode } | null>>(
-            buildIssueQuery(batch),
-          );
-        } catch (err: unknown) {
-          // A batch can carry NOT_FOUND errors for individual aliases while
-          // still returning usable `data` for the rest. Octokit throws on any
-          // `errors` entry, so recover the partial payload instead of losing
-          // the whole batch to one bad reference.
-          const partial = (err as { data?: Record<string, { issueOrPullRequest: IssueOrPrNode }> })
-            .data;
-          if (!partial) continue;
-          data = partial;
-        }
-        batch.forEach((ref, j) => {
-          const node = data[`a${j}`]?.issueOrPullRequest;
-          if (!node) return;
-          const isPr = node.__typename === 'PullRequest';
-          const state = (isPr ? node.prState : node.state) ?? 'OPEN';
-          out.set(refKey(ref), {
-            author: node.author?.login ?? null,
-            state: state as IssueMeta['state'],
-            title: node.title,
-            isPullRequest: isPr,
-          });
-        });
-      }
-      return out;
     },
 
     async countMergedPRs(owner, repo, author) {
@@ -497,6 +569,32 @@ export function createGraphqlClient(token: string): GraphqlClient {
         q: `repo:${owner}/${repo} author:${author} is:pr is:merged`,
       });
       return data.search.issueCount;
+    },
+
+    async fetchCollaborators(owner, repo) {
+      const permissions: Record<string, RepositoryPermission> = {};
+      let cursor: string | null = null;
+      do {
+        const data: {
+          repository: {
+            collaborators: {
+              pageInfo: { hasNextPage: boolean; endCursor: string | null };
+              edges: Array<{ permission: RepositoryPermission; node: { login: string } }>;
+            } | null;
+          };
+        } = await gql(COLLABORATORS_QUERY, { owner, repo, cursor });
+        const { collaborators } = data.repository;
+        // An absent list must not be read as an empty one: a maintainer
+        // would then be treated as an outside contributor.
+        if (!collaborators) {
+          throw new Error(`GitHub returned no list of collaborators for ${owner}/${repo}`);
+        }
+        for (const { permission, node } of collaborators.edges) {
+          permissions[node.login] = permission;
+        }
+        cursor = collaborators.pageInfo.hasNextPage ? collaborators.pageInfo.endCursor : null;
+      } while (cursor);
+      return permissions;
     },
 
     async listOpenPRs(owner, repo) {
@@ -571,6 +669,7 @@ export function createGraphqlClient(token: string): GraphqlClient {
           messageBody: n.commit.messageBody,
           committedDate: n.commit.committedDate,
           authorEmail: n.commit.author?.email ?? null,
+          authorLogin: n.commit.author?.user?.login ?? null,
           parents: n.commit.parents.totalCount,
         })),
         reviewRequests: pr.reviewRequests.nodes.flatMap<PullRequest['reviewRequests'][number]>(
@@ -589,13 +688,29 @@ export function createGraphqlClient(token: string): GraphqlClient {
             state: r.state,
             // submittedAt is non-null by the filter above.
             submittedAt: r.submittedAt as string,
+            authorIsBot: r.author?.__typename === 'Bot',
             url: r.url,
             body: r.body,
+            commitSha: r.commit?.oid,
           })),
-        comments: pr.comments.nodes.map((c) => ({
-          author: c.author?.login ?? null,
-          createdAt: c.createdAt,
+        comments: pr.comments.nodes.map((c) => {
+          const authorIsBot = c.author?.__typename === 'Bot';
+          const isOfActionsBot = authorIsBot && c.author?.login === ACTIONS_BOT_LOGIN;
+          return {
+            author: c.author?.login ?? null,
+            createdAt: c.createdAt,
+            ...(isPolicyComment(c.body) || isOfActionsBot ? { body: c.body } : {}),
+            id: c.id,
+            isMinimized: c.isMinimized,
+            authorIsBot,
+          };
+        }),
+        labelEvents: pr.timelineItems.nodes.map((event) => ({
+          label: event.label.name,
+          event: event.__typename === 'LabeledEvent' ? 'labeled' : 'unlabeled',
+          at: event.createdAt,
         })),
+        linkedIssues: linkedIssuesOf(pr.closingIssuesReferences),
         body: pr.body ?? '',
         reviewThreads: threads,
       };

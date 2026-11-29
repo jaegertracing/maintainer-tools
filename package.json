@@ -18,12 +18,13 @@
     "prettier-check": "prettier --check \"**/*.{ts,js,json,md,yml,yaml}\" --log-level warn",
     "tsc-lint": "tsc -p tsconfig.json --noEmit",
     "triage": "tsx cli/src/index.ts triage",
+    "reconcile": "tsx cli/src/index.ts reconcile",
     "test": "pnpm -r --if-present run test"
   },
   "devDependencies": {
     "@types/node": "24.19.0",
     "@vercel/ncc": "0.45.0",
-    "npm-run-all2": "9.0.2",
+    "npm-run-all2": "9.1.0",
     "prettier": "3.10.1",
     "tsx": "4.23.0",
     "typescript": "6.0.3"

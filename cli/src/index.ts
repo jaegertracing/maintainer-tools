@@ -14,48 +14,59 @@ import type { PullRequest } from '@jaegertracing/maintainer-tools-checks';
 import { type ClassifiedPR, BUCKET_ORDER, BUCKET_LABELS } from './buckets.js';
 import { loadConfigInteractive } from './config-setup.js';
 import { log } from './log.js';
-import { enrichIssueState } from './issues.js';
-import { enrichQuotaState } from './quota.js';
 import { renderExplain } from './render/explain.js';
 import { renderHtml } from './render/html.js';
+import { renderJson } from './render/json.js';
 import { renderXlsx } from './render/xlsx.js';
-import { makeClient, scanRepos } from './scan.js';
+import { makeClient } from './scan.js';
+import { gatherSnapshot, readSnapshot, type TriageSnapshot, writeSnapshot } from './snapshot.js';
 import { resolveToken } from './token.js';
-import { buildTriagePolicy, classifyAll } from './triage-policy.js';
+import { buildTriagePolicy, classifySnapshot } from './triage-policy.js';
 import { runNudge } from './nudge.js';
+import { openCacheIfEnabled } from './open-cache.js';
+import { runReconcile } from './reconcile.js';
 
 const HELP = `Usage: maintainer-tools <command> [options]
 
 Commands:
   triage    Scan configured repos and emit a triage report.
   nudge     Dry-run the weekly digest nudge (HTML report).
+  reconcile Run the lifecycle reconciler in shadow mode (report only).
 
 Run \`maintainer-tools <command> --help\` for command-specific flags.
 `;
 
-type OutputFormat = 'html' | 'xlsx';
+type OutputFormat = 'html' | 'xlsx' | 'json';
 
 const DEFAULT_OUTPUTS: Record<OutputFormat, string> = {
   html: 'triage.html',
   xlsx: 'triage.xlsx',
+  json: 'triage.json',
 };
 
 const TRIAGE_HELP = `Usage: maintainer-tools triage [options]
 
 Options:
   --config <path>     Path to JSON config (overrides discovery).
-  --format <fmt>      Output format: \`html\` (default) or \`xlsx\`.
+  --format <fmt>      Output format: \`html\` (default), \`xlsx\` or \`json\`.
                       \`xlsx\` opens in Excel, Numbers, or Google Sheets —
                       drop into a Google Drive Desktop folder for sync.
+                      \`json\` holds what was decided for every PR and
+                      has no time of the run in it, so two runs over the
+                      same snapshot can be compared byte for byte.
   --output <path>     Where to write the report. Pass \`-\` for stdout.
-                      Default: ./triage.{html,xlsx} (based on --format).
+                      Default: ./triage.{html,xlsx,json} (based on --format).
   --no-cache          Bypass the SQLite cache for this run.
+  --save-snapshot <path>
+                      Save the snapshot of this run to a file: everything
+                      that was gathered from GitHub, and the clock.
+  --snapshot <path>   Classify a snapshot written by --save-snapshot
+                      instead of gathering one from GitHub. Needs no
+                      token and no cache, and excludes the flags that
+                      control the gathering: --save-snapshot, --no-cache,
+                      --no-quota, --limit, --pr, --viewer.
   --no-quota          Skip the per-author quota computation. Faster, but
-                      relies solely on the \`pr-quota-reached\` label for
-                      identifying quota-blocked PRs.
-  --no-issues         Skip referenced-issue enrichment. Drops the issue
-                      column and the SELF-FILED / ISSUE-COLLISION /
-                      ISSUE-CLOSED flags; saves one batched query per run.
+                      the report then flags no PR as over its quota.
   --limit <n>         Cap PRs scanned per repo (for testing). PRs are
                       list-ordered by updated-desc, so this samples the
                       most recently active.
@@ -90,6 +101,10 @@ async function main(): Promise<void> {
     await runNudge(process.argv.slice(3));
     return;
   }
+  if (cmd === 'reconcile') {
+    await runReconcile(process.argv.slice(3));
+    return;
+  }
   process.stderr.write(`unknown command: ${cmd}\n${HELP}`);
   process.exit(2);
 }
@@ -102,8 +117,9 @@ async function runTriage(argv: string[]): Promise<void> {
       format: { type: 'string' },
       output: { type: 'string' },
       'no-cache': { type: 'boolean', default: false },
+      'save-snapshot': { type: 'string' },
+      snapshot: { type: 'string' },
       'no-quota': { type: 'boolean', default: false },
-      'no-issues': { type: 'boolean', default: false },
       limit: { type: 'string' },
       pr: { type: 'string' },
       explain: { type: 'boolean', default: false },
@@ -124,6 +140,7 @@ async function runTriage(argv: string[]): Promise<void> {
   const limit = parseLimit(values.limit);
   const format = parseFormat(values.format);
   const output = values.output ?? DEFAULT_OUTPUTS[format];
+  rejectConflictingSnapshotFlags(values, output);
 
   log('loading config');
   const cfg = await loadConfigInteractive(values.config);
@@ -132,58 +149,36 @@ async function runTriage(argv: string[]): Promise<void> {
     `config: ${cfg.repos.length} repo(s), ${cfg.maintainers.length} maintainer(s), ${cfg.interns.length} intern(s), ${cfg.priorityAuthors.length} priority author(s)`,
   );
 
-  const { token, source } = resolveToken();
-  log(`token: ${source}`);
-  const client = makeClient(token);
-
-  const cache = await openCacheIfEnabled(cfg.cachePath, values['no-cache']);
-  log(cache ? `cache: ${cfg.cachePath}` : 'cache: disabled');
-
-  let viewer = values.viewer ?? cfg.viewer;
-  if (viewer) {
-    log(`viewer: @${viewer} (from config)`);
+  let snapshot: TriageSnapshot;
+  if (values.snapshot) {
+    log(`snapshot: ${values.snapshot}`);
+    snapshot = readSnapshot(values.snapshot, cfg.repos);
   } else {
-    log('viewer: fetching from GraphQL...');
-    viewer = await client.fetchViewerLogin();
-    log(`viewer: @${viewer}`);
+    const { token, source } = resolveToken();
+    log(`token: ${source}`);
+    const cache = await openCacheIfEnabled(cfg.cachePath, values['no-cache']);
+    log(cache ? `cache: ${cfg.cachePath}` : 'cache: disabled');
+    snapshot = await gatherSnapshot(makeClient(token), cache, {
+      repos: cfg.repos,
+      viewer: values.viewer ?? cfg.viewer,
+      singlePr: values.pr ? parsePrSpec(values.pr, cfg.repos) : undefined,
+      limit,
+      quotaExemptLogins: policy.priorityAuthors,
+      skipQuota: values['no-quota'],
+    });
+    cache?.close();
   }
-
-  let prs: PullRequest[];
-  if (values.pr) {
-    const ref = parsePrSpec(values.pr, cfg.repos);
-    log(`single PR mode: ${ref.owner}/${ref.repo}#${ref.number} (bypassing list query)`);
-    const fresh = await client.fetchPullRequest(ref.owner, ref.repo, ref.number);
-    cache?.put(fresh);
-    prs = [fresh];
-  } else {
-    log(
-      `scanning ${cfg.repos.length} repo(s): ${cfg.repos.join(', ')}` +
-        (limit !== undefined ? ` (limit ${limit} per repo)` : ''),
-    );
-    const result = await scanRepos(cfg.repos, client, cache, { limit });
-    log(
-      `scan complete: ${result.prs.length} open PR(s) — ${result.cacheHits} cached, ${result.cacheMisses} fetched`,
-    );
-    prs = result.prs;
+  // The classification annotates the pull requests of the snapshot, so the
+  // file is written before it.
+  if (values['save-snapshot']) {
+    writeSnapshot(values['save-snapshot'], snapshot);
+    log(`wrote snapshot ${resolve(values['save-snapshot'])}`);
   }
-
-  if (values['no-quota']) {
-    log('quota: computation skipped (--no-quota); label-only mode');
-  } else {
-    await enrichQuotaState(prs, client, { exemptLogins: policy.priorityAuthors, cache });
-  }
-
-  if (values['no-issues']) {
-    log('issues: enrichment skipped (--no-issues)');
-  } else {
-    await enrichIssueState(prs, client, { cache });
-  }
-
-  cache?.close();
 
   log('classifying PRs into buckets');
-  const now = new Date();
-  const classified = classifyAll(prs, viewer, policy, now);
+  const classified = classifySnapshot(snapshot, policy);
+  const { viewer, pullRequests: prs } = snapshot;
+  const now = new Date(snapshot.now);
 
   if (values.explain) {
     process.stdout.write(renderExplain(classified[0]!, now));
@@ -194,15 +189,12 @@ async function runTriage(argv: string[]): Promise<void> {
   log(`bucket totals: ${formatBucketTotals(classified)}`);
 
   log(`rendering ${format.toUpperCase()}`);
-  const payload: string | Uint8Array =
-    format === 'xlsx'
-      ? await renderXlsx(classified, { viewer, now })
-      : renderHtml(classified, {
-          viewer,
-          now,
-          authorOpenCounts: perRepoCounts,
-          priorityLabels: cfg.priorityLabels,
-        });
+  const payload = await renderReport(format, classified, {
+    viewer,
+    now,
+    authorOpenCounts: perRepoCounts,
+    priorityLabels: cfg.priorityLabels,
+  });
 
   if (output === '-') {
     log('writing report to stdout');
@@ -217,10 +209,47 @@ async function runTriage(argv: string[]): Promise<void> {
   log(`wrote ${absPath} (${size} bytes)`);
 }
 
+function rejectConflictingSnapshotFlags(values: Record<string, unknown>, output: string): void {
+  // A run that loads the snapshot from a file gathers nothing, so a flag that
+  // controls the gathering would be silently ignored.
+  const gatheringFlag = ['save-snapshot', 'no-cache', 'no-quota', 'limit', 'pr', 'viewer'].find(
+    (flag) => values[flag],
+  );
+  if (values.snapshot && gatheringFlag) {
+    throw new Error(`--snapshot cannot be combined with --${gatheringFlag}.`);
+  }
+  // The JSON report is named triage.json by default, which is also a natural
+  // name for a snapshot, and the report would overwrite it.
+  const snapshotPath = values.snapshot ?? values['save-snapshot'];
+  if (
+    typeof snapshotPath === 'string' &&
+    !values.explain &&
+    output !== '-' &&
+    resolve(snapshotPath) === resolve(output)
+  ) {
+    throw new Error(`The snapshot and the report cannot be the same file: ${resolve(output)}.`);
+  }
+}
+
+async function renderReport(
+  format: OutputFormat,
+  classified: ClassifiedPR[],
+  opts: Parameters<typeof renderHtml>[1],
+): Promise<string | Uint8Array> {
+  switch (format) {
+    case 'xlsx':
+      return renderXlsx(classified, { viewer: opts.viewer, now: opts.now });
+    case 'json':
+      return renderJson(classified);
+    case 'html':
+      return renderHtml(classified, opts);
+  }
+}
+
 function parseFormat(raw: string | undefined): OutputFormat {
   if (raw === undefined) return 'html';
-  if (raw === 'html' || raw === 'xlsx') return raw;
-  throw new Error(`--format must be 'html' or 'xlsx' (got ${raw})`);
+  if (raw === 'html' || raw === 'xlsx' || raw === 'json') return raw;
+  throw new Error(`--format must be 'html', 'xlsx' or 'json' (got ${raw})`);
 }
 
 // Parse `--pr <spec>` into a fully-qualified PR reference. Accepted forms:
@@ -274,26 +303,6 @@ function formatBucketTotals(classified: ClassifiedPR[]): string {
   return (
     '\n' + rows.map(([l, n]) => `  ${l.padEnd(labelW)}    ${String(n).padStart(countW)}`).join('\n')
   );
-}
-
-async function openCacheIfEnabled(
-  path: string,
-  disabled: boolean,
-): Promise<import('@jaegertracing/maintainer-tools-checks/cache').PrCache | null> {
-  if (disabled) return null;
-  try {
-    const cacheMod = await import('@jaegertracing/maintainer-tools-checks/cache');
-    mkdirSync(dirname(path), { recursive: true });
-    return cacheMod.openCache(path);
-  } catch (err) {
-    // `node:sqlite` is built into Node 22.5+, so the realistic failure modes
-    // here are (a) running on an older Node where the module isn't available,
-    // or (b) a filesystem error opening the cache file (perms, full disk,
-    // path unwritable). Either way, fall back to cacheless rather than
-    // crashing; the triage still works, just pays full GraphQL cost.
-    log(`warning: cache disabled (${err instanceof Error ? err.message : String(err)})`);
-    return null;
-  }
 }
 
 function computePerRepoOpenCounts(prs: PullRequest[]): Map<string, Map<string, number>> {

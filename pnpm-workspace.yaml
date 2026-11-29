@@ -1,7 +1,7 @@
 packages:
   - packages/*
-  - pr-nudge
   - pr-weekly-digest
+  - lifecycle-reconciler
   - cli
 
 allowBuilds:

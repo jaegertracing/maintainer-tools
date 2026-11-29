@@ -1,43 +1,103 @@
 // Shared types for the predicate library.
 //
-// Every check is a pure function `(pr: PullRequest) => CheckResult`. A
-// CheckResult declares which surfaces (Checks panel, weekly digest, triage
-// report) it publishes to, independently of whether the check `triggered`.
+// Every check is a base fact of a PR, declared in predicates/ with the surfaces
+// (weekly digest, triage report) that it appears on.
 // See the RFC: docs/rfc/0001-maintainer-pr-triage-tooling.md ("Predicate library").
 
-export type CheckId =
-  | 'dco_missing'
-  | 'ci_failing'
-  | 'merge_conflict'
-  | 'stale_on_author'
-  | 'quota_exceeded'
-  | 'description_empty'
-  | 'no_linked_issue'
-  | 'no_tests_for_code_change'
-  | 'unresolved_from_reviewer'
-  | 'resolved_without_reply';
+// The checks, in the order in which the JSON report lists them.
+export const CHECK_IDS = [
+  'dco_missing',
+  'ci_failing',
+  'merge_conflict',
+  'stale_on_author',
+  'over_quota',
+  'description_empty',
+  'no_linked_issue',
+  'no_tests_for_code_change',
+  'unresolved_from_reviewer',
+  'resolved_without_reply',
+] as const;
 
-export type CheckConclusion = 'success' | 'failure' | 'neutral' | 'skipped' | 'action_required';
+export type CheckId = (typeof CHECK_IDS)[number];
 
-export interface CheckResult {
-  id: CheckId;
-  // Whether the predicate's condition is currently met for this PR.
-  triggered: boolean;
-  // Short human-readable text. Reused verbatim in the Checks panel and the
-  // weekly digest so there is no parallel phrasing to maintain.
-  summary: string;
-  // Optional longer remediation paragraph rendered behind the Checks panel
-  // "Details" link.
-  details?: string;
-  // Surface declarations — set by the predicate, read by each consumer.
-  publishesCheck: boolean;
-  checkConclusion?: CheckConclusion;
-  inDigest: boolean;
-  hidesFromTriage: boolean;
-  // Set by `ci_failing` when the only failing checks are label-gate checks
-  // (e.g. "check-label"). Such PRs are not hidden from triage — a maintainer
-  // needs to apply the label — but are shown in a dedicated group.
-  labelOnlyFailure?: boolean;
+// Predicates are pure functions of the PR, so a predicate that compares
+// against the current time takes it from here instead of the wall clock.
+export interface PredicateContext {
+  now: Date;
+  // A predicate about several pull requests, such as the quota of an author,
+  // reads the others from here. A consumer that does not gather the open
+  // pull requests as a set omits the field, and the fact of such a predicate
+  // then does not hold.
+  openPullRequests?: OpenPullRequests;
+  // The ages that the config sets. An age that it leaves out has the value
+  // of `DEFAULT_POLICY_AGES`.
+  ages?: Partial<PolicyAges>;
+}
+
+// The ages, in days, at which the policies act. Each is a setting of the
+// config, see `ages` in the README.
+export interface PolicyAges {
+  // A pull request whose author owes a reply is idle when no person has
+  // acted on it for this long.
+  idleDays: number;
+  // The time between the label that announces a closing and the closing.
+  // The label is `stale` for an idle pull request and the flag label for a
+  // pull request without an approved issue.
+  noticeDays: number;
+  // The triage report marks a pull request whose last update is older than
+  // this as stale on its author.
+  staleOnAuthorDays: number;
+}
+
+export const DEFAULT_POLICY_AGES: PolicyAges = {
+  idleDays: 14,
+  noticeDays: 14,
+  staleOnAuthorDays: 30,
+};
+
+export function agesOf(context: Pick<PredicateContext, 'ages'>): PolicyAges {
+  return { ...DEFAULT_POLICY_AGES, ...context.ages };
+}
+
+// The ages of a config, with the default for each one that `settings`
+// leaves out. An age is a whole number of days and at least one: a label
+// age of no days would hold as soon as the label is applied, and the plan
+// of a pull request would then change with its own label.
+export function parsePolicyAges(settings: unknown): PolicyAges {
+  const ages = { ...DEFAULT_POLICY_AGES };
+  if (settings === undefined || settings === null) return ages;
+  if (typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error('"ages" must be an object.');
+  }
+  for (const [name, days] of Object.entries(settings)) {
+    if (!Object.hasOwn(DEFAULT_POLICY_AGES, name)) {
+      throw new Error(
+        `"ages.${name}" is not one of ${Object.keys(DEFAULT_POLICY_AGES).join(', ')}.`,
+      );
+    }
+    if (typeof days !== 'number' || !Number.isInteger(days) || days < 1) {
+      throw new Error(`"ages.${name}" must be a whole number of days, at least 1.`);
+    }
+    ages[name as keyof PolicyAges] = days;
+  }
+  return ages;
+}
+
+// The open pull requests that one run evaluates together, with the merged-PR
+// counts that the run gathered and the logins that the config exempts from
+// the quota.
+export interface OpenPullRequests {
+  pullRequests: readonly PullRequest[];
+  // Merged-PR count of each author that can exceed a quota, keyed by
+  // `owner/repo|login`. Absent when the run did not gather the counts.
+  mergedCounts?: Record<string, number>;
+  // The logins whose pull requests are within every quota.
+  quotaExemptLogins: ReadonlySet<string>;
+  // The permission of each collaborator of each repository, keyed by
+  // `owner/repo` and then by login. A repository whose collaborators the run
+  // did not gather has no entry. Absent in a snapshot file from before the
+  // field existed, and for a consumer that gathers no collaborators.
+  collaborators?: Record<string, Record<string, RepositoryPermission>>;
 }
 
 // GitHub's PR-author association enum.
@@ -92,6 +152,10 @@ export interface PullRequest {
     messageHeadline: string;
     messageBody: string;
     authorEmail: string | null;
+    // The GitHub account of the author of the commit, or null when GitHub
+    // attributes the commit to no account. Optional because a snapshot
+    // that was saved without the field has none.
+    authorLogin?: string | null;
     committedDate: string;
     parents: number;
   }>;
@@ -102,15 +166,46 @@ export interface PullRequest {
     author: string | null;
     state: ReviewState;
     submittedAt: string;
+    // Whether the author of the review is a bot account, such as GitHub
+    // Copilot. Absent in a snapshot file from before the field existed.
+    authorIsBot?: boolean;
     // Review URL and body. Only the triage CLI reads them (GitHub Copilot's
     // review overview); the actions carry them because the query is shared.
     // Optional so consumers degrade gracefully when they are absent.
     url?: string;
     body?: string;
+    // The commit that the review was submitted on. Absent when GitHub no
+    // longer has the commit, and in a snapshot file from before the field
+    // existed.
+    commitSha?: string;
   }>;
   // Issue-style PR comments (last 50). Used by triage to decide whether a
-  // maintainer has responded yet; not used by predicates.
-  comments: Array<{ author: string | null; createdAt: string }>;
+  // maintainer has responded yet.
+  comments: Array<{
+    author: string | null;
+    createdAt: string;
+    // The text of a comment that `isPolicyComment()` recognizes as a
+    // policy comment, and of every comment of the bot of GitHub Actions. The
+    // text of any other comment is not kept, because nothing reads it.
+    body?: string;
+    // The node ID by which the reconciler edits or minimizes the comment,
+    // whether GitHub shows it minimized, and whether its author is a bot
+    // account. All three are absent in a snapshot file from before they
+    // existed.
+    id?: string;
+    isMinimized?: boolean;
+    authorIsBot?: boolean;
+  }>;
+
+  // When a label was added to the PR or removed from it (last 100 events),
+  // from which the reconciler dates a notice period. Optional because a
+  // snapshot file from before the field existed does not have it.
+  labelEvents?: LabelEvent[];
+
+  // The issues that GitHub closes when the PR is merged, which GitHub calls
+  // the closing issue references (first 20). Optional because a snapshot
+  // file from before the field existed does not have it.
+  linkedIssues?: LinkedIssue[];
 
   // PR description body. Used by `description_empty` and `no_linked_issue`.
   // May be empty string (PR opened with no body) or undefined (legacy
@@ -146,30 +241,28 @@ export interface PullRequest {
     // nodes. null means in-progress / neutral / skipped.
     conclusion: string | null;
   }>;
-
-  // Optional computed annotations. Filled in by enrichment passes that have
-  // cross-PR context the per-PR GraphQL query can't supply (e.g. the quota
-  // computation in cli/src/quota.ts, which needs the author's other open
-  // PRs in the same repo plus their merged-PR history). Predicates may
-  // consult these if set, but should remain functional when they're not.
-  computed?: {
-    // True iff a cross-PR quota computation has determined this PR is
-    // beyond the author's allowed concurrent-open-PR cap for this repo.
-    // Independent of (but congruent with) the `pr-quota-reached` label.
-    quotaExceeded?: boolean;
-    // Issues this PR claims to close, parsed from the body. Closing keywords
-    // only — a bare `#N` mention is not a claim, and in practice most bare
-    // mentions point at other PRs ("follow-up to #123") rather than issues.
-    issueRefs?: IssueRef[];
-    // Metadata for each entry in `issueRefs`, keyed by `refKey()`. Absent
-    // keys mean the lookup failed or was skipped; consumers degrade to
-    // showing the bare reference.
-    issueMeta?: Record<string, IssueMeta>;
-    // Other open PRs in the same scan that claim to close one of the same
-    // issues, as `owner/repo#number`. Empty or absent means no collision.
-    collidingPrs?: string[];
-  };
 }
+
+// An issue that GitHub closes when a pull request is merged, with the state
+// and the labels that the lifecycle policies read.
+export interface LinkedIssue extends IssueRef {
+  state: 'OPEN' | 'CLOSED';
+  labels: string[];
+  // The title of the issue and the login of the account that opened it. The
+  // login is null when GitHub has deleted the account. Both are absent in a
+  // snapshot file from before they existed.
+  title?: string;
+  author?: string | null;
+}
+
+export interface LabelEvent {
+  label: string;
+  event: 'labeled' | 'unlabeled';
+  at: string;
+}
+
+// What a collaborator may do in a repository, in GitHub's terms.
+export type RepositoryPermission = 'ADMIN' | 'MAINTAIN' | 'WRITE' | 'TRIAGE' | 'READ';
 
 // One changed file's line counts. `changeType` is GitHub's PatchStatus enum,
 // lowercased.
@@ -186,15 +279,6 @@ export interface IssueRef {
   owner: string;
   repo: string;
   number: number;
-}
-
-export interface IssueMeta {
-  author: string | null;
-  state: 'OPEN' | 'CLOSED' | 'MERGED';
-  title: string;
-  // True when the referenced number turned out to be a PR. GitHub's closing
-  // keywords accept any number, and contributors do write `Fixes #<pr>`.
-  isPullRequest: boolean;
 }
 
 // Subset of GraphQL Actor __typename we care about.

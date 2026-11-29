@@ -1,15 +1,21 @@
 // Main entry. Predicates + GraphQL only — cache is a sub-path import
 // (`@jaegertracing/maintainer-tools-checks/cache`) so action bundles built
 // with @vercel/ncc do not statically pull in the native SQLite module.
+export { CHECK_IDS, DEFAULT_POLICY_AGES, parsePolicyAges } from './types.js';
 export type {
   CheckId,
-  CheckConclusion,
-  CheckResult,
   FileChange,
-  IssueMeta,
   IssueRef,
+  LinkedIssue,
+  OpenPullRequests,
+  RepositoryPermission,
   PullRequest,
+  PolicyAges,
+  PredicateContext,
 } from './types.js';
+export { hasLogin, isDependencyBotLogin, sameLogin } from './logins.js';
+export { authorQuotas, quotaCandidates } from './quota.js';
+export type { QuotaCandidate } from './quota.js';
 export {
   classifyPath,
   computeComposition,
@@ -18,16 +24,35 @@ export {
   type Composition,
   type FileClass,
 } from './composition.js';
-export { extractIssueRefs, hasIssueRef, issueUrl, parseRefKey, refKey } from './issue-refs.js';
+export { hasIssueRef, issueUrl, refKey } from './issue-refs.js';
+export { commitsOfAuthor } from './predicates/authors_turn.js';
+export { pullRequestsOfSameIssue } from './predicates/is_duplicate.js';
 export {
-  P0_PREDICATES,
-  runAll,
-  type PredicateOptions,
-  type ResolvedPredicateOptions,
+  authorsTurn,
+  CHECK_FACTS,
   dcoMissing,
-  ciFailing,
+  labelOnlyFailure,
   mergeConflict,
+  needsIssue,
+  noTestsForCodeChange,
+  resolvedWithoutReply,
+  ruleSet,
   staleOnAuthor,
-} from './predicates/index.js';
+  unresolvedFromReviewer,
+} from './policy.js';
+export { supportingFacts } from './rules/evaluate.js';
+export type { Verdict } from './rules/evaluate.js';
+export { OutputName, OWNED_LABELS } from './rules/model.js';
+export type { OwnedLabel } from './rules/model.js';
+export { policyCommentsOf } from './policy-comments.js';
+export { lastActivityByPersonAt } from './predicates/idle.js';
+export { reconcile, reconcileBeforeWrite } from './reconciler/reconcile.js';
+export type { Reconciliation } from './reconciler/reconcile.js';
+export type { Change } from './reconciler/difference.js';
+export { applyChanges } from './reconciler/apply.js';
+export { createChangeWriter } from './reconciler/graphql-writer.js';
+export { ACTIONS_BOT_LOGIN } from './policy-comments.js';
+export type { AppliedChanges, ChangeWriter, PullRequestRef } from './reconciler/apply.js';
+export type { Plan } from './reconciler/plan.js';
 export { createGraphqlClient } from './graphql.js';
 export type { GraphqlClient, PrSummary } from './graphql.js';

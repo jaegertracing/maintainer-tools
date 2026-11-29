@@ -1,13 +1,16 @@
-import type { PullRequest } from '@jaegertracing/maintainer-tools-checks';
+import type { OpenPullRequests, PolicyAges } from '@jaegertracing/maintainer-tools-checks';
 
 import { classify, type ClassifiedPR } from './buckets.js';
 import type { TriageConfig } from './config.js';
+import { logAuthorQuotas } from './quota.js';
+import type { TriageSnapshot } from './snapshot.js';
 
 export interface TriagePolicy {
   maintainers: Set<string>;
   priorityAuthors: Set<string>;
   codeowners: Record<string, string[]>;
   ignoreReviewRequestedOnYou: boolean;
+  ages: PolicyAges;
 }
 
 export function buildTriagePolicy(config: TriageConfig): TriagePolicy {
@@ -16,16 +19,31 @@ export function buildTriagePolicy(config: TriageConfig): TriagePolicy {
     priorityAuthors: new Set([...config.maintainers, ...config.interns, ...config.priorityAuthors]),
     codeowners: config.codeowners,
     ignoreReviewRequestedOnYou: config.ignoreReviewRequestedOnYou,
+    ages: config.ages,
   };
 }
 
+// The deciding layer of a triage run: it makes no GitHub call and reads no
+// clock, so its result depends only on the snapshot and the config.
+export function classifySnapshot(snapshot: TriageSnapshot, policy: TriagePolicy): ClassifiedPR[] {
+  const openPullRequests: OpenPullRequests = {
+    pullRequests: snapshot.pullRequests,
+    mergedCounts: snapshot.mergedCounts,
+    // The priority authors are exempt from the quota.
+    quotaExemptLogins: policy.priorityAuthors,
+    collaborators: snapshot.collaborators,
+  };
+  logAuthorQuotas(openPullRequests);
+  return classifyAll(openPullRequests, snapshot.viewer, policy, new Date(snapshot.now));
+}
+
 export function classifyAll(
-  prs: PullRequest[],
+  openPullRequests: OpenPullRequests,
   viewer: string,
   policy: TriagePolicy,
   now: Date,
 ): ClassifiedPR[] {
-  return prs.map((pr) =>
+  return openPullRequests.pullRequests.map((pr) =>
     classify(pr, {
       viewer,
       maintainers: policy.maintainers,
@@ -33,6 +51,8 @@ export function classifyAll(
       codeownerPaths: policy.codeowners[`${pr.repo.owner}/${pr.repo.name}`] ?? [],
       now,
       ignoreReviewRequestedOnYou: policy.ignoreReviewRequestedOnYou,
+      ages: policy.ages,
+      openPullRequests,
     }),
   );
 }

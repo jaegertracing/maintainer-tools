@@ -55,12 +55,10 @@ function pullRequest(overrides: Partial<PullRequest> = {}): PullRequest {
       { isResolved: false, resolvedBy: null, comments: [] },
       { isResolved: true, resolvedBy: 'x', comments: [] },
     ],
-    computed: {
-      issueRefs: [
-        { owner: 'example', repo: 'repo', number: 3 },
-        { owner: 'other', repo: 'repo', number: 9 },
-      ],
-    },
+    linkedIssues: [
+      { owner: 'example', repo: 'repo', number: 3, state: 'OPEN', labels: [] },
+      { owner: 'other', repo: 'repo', number: 9, state: 'OPEN', labels: [] },
+    ],
     ...overrides,
   };
 }
@@ -76,7 +74,7 @@ test('buildTableRows keeps the overridden signals next to the bucket', () => {
   assert.ok(row);
   assert.equal(row.repo, 'example/repo');
   assert.equal(row.bucket, 'Blocked on author');
-  assert.equal(row.bucketOrder, 8);
+  assert.equal(row.bucketOrder, 9);
   assert.equal(row.repoOrder, 0);
   assert.equal(row.priorityOrder, 0);
   assert.equal(row.isViewer, false);

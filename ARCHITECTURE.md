@@ -11,21 +11,23 @@ Everything in this repo orbits a single shared TypeScript module:
 
 ```
 packages/checks/                  shared predicate library
-├── src/types.ts                  CheckResult + PullRequest shape
-├── src/predicates/*.ts           pure functions: (PR) → CheckResult
+├── src/types.ts                  PullRequest shape and the check IDs
+├── src/predicates/*.ts           one predicate per check
+├── src/policy.ts                 every fact and every rule of the checks
+├── src/rules/*.ts                the rule form: policy, evaluator, startup check
 ├── src/graphql.ts                Octokit GraphQL data layer
 └── src/cache.ts                  SQLite cache via node:sqlite (CLI use, see below)
 ```
 
 Two kinds of consumer sit on top of it:
 
-1. **GitHub Actions** — `pr-nudge/`, later `pr-quota/`, `pr-weekly-digest/`.
+1. **GitHub Actions** — `pr-weekly-digest/`, later `pr-quota/`.
    Each is a self-contained subfolder with its own `action.yml` and a
    committed `dist/index.js` produced by `@vercel/ncc`. Triggered by repo
-   events; writes back via the GitHub API (Check Runs, labels, comments).
+   events; writes back via the GitHub API (labels, comments).
 2. **Local CLI** — `cli/`, exposed as `maintainer-tools triage`. Runs on a
    maintainer's laptop; reads the same library, scans configured repos via
-   the SQLite cache, classifies each open PR into one of nine attention
+   the SQLite cache, classifies each open PR into one of ten attention
    buckets, and writes a self-contained HTML triage report. Never touches
    the GitHub write API.
 
@@ -35,46 +37,201 @@ property of the architecture: a contributor-facing nudge and a
 maintainer-facing triage bucket are computed from the same code path, so
 they can't drift.
 
+## Vocabulary of the rule form
+
+The rule form in `src/rules/` states as data which facts of a pull request
+lead to which output. This section defines each of its terms, and the code
+and the comments in `src/rules/` use the terms with these meanings only. The
+type that carries a term is named after it, and the comment on the type
+repeats the definition.
+
+- **Base fact** (`BaseFact`): a named boolean of one pull request whose value
+  comes from a predicate.
+- **Predicate** (`Predicate`): the function that reads a pull request and
+  returns the value of one base fact. The predicates are the only code in a
+  policy.
+- **Derived fact** (`DerivedFact`): a named boolean of one pull request that
+  rules decide from other facts. "Fact" alone means a base fact or a derived
+  fact.
+- **Output** (`Output`): a decision that the rules make about a pull request
+  and that one tool acts on. When the output `triage_hidden` holds for a pull
+  request, the triage CLI lists it in the Hidden bucket of the report. When
+  `weekly_digest` holds, the `pr-weekly-digest` action has something to list
+  in the comment that reminds the author of a quiet pull request. Rules
+  decide an output, and no rule reads one. An output is not a fact, so a fact
+  and an output may have the same name. The reconciler of RFC 0003 acts on
+  the other outputs: `label:<name>` for each label that it owns, `comment`
+  and `close`.
+- **Label age**: a base fact that holds when a pull request has carried one
+  of the labels of the reconciler, without a break, for a number of days.
+  It is how a rule reads the age of a label that the reconciler applied.
+- **Notice form**: the only form of rule that may read a label age: a
+  reason that has another fact beside the age. `flag_expired` holds when
+  `needs_issue` holds and the flag label is old enough, so the deadline
+  ends when the fact that put the label there stops holding.
+- **Exclusive outputs**: two outputs that the policy declares never to hold
+  for one pull request, such as `label:missing-issue` and
+  `label:unapproved-issue`.
+- **Rule** (`Rule`): one `.when()` or `.unless()` call, recorded as data. It
+  names a list of facts, which are its **premises**, and one derived fact or
+  output, which is its **conclusion** (`Conclusion`). `hidden.when(draft)`
+  records the rule "if `draft` holds, `hidden` holds". No single rule decides
+  its conclusion: the evaluator reads all the rules of one conclusion.
+- **Reason** and **veto**: the two kinds of rule. A reason makes its
+  conclusion hold, and a veto stops its conclusion from holding, whatever
+  reasons hold. `.when(a, b)` declares a reason with the premises `a` and
+  `b`, and `.unless(a)` declares a veto.
+  Only a derived fact and an output have these two methods, and the function
+  that records a rule is private to the policy, which passes it only to
+  them. A rule therefore cannot decide a base fact or have a conclusion that
+  the policy does not declare. The two methods accept facts only, so a rule
+  cannot read an output.
+- **Holds**: a base fact holds when its predicate returns true. A rule holds
+  when all of its premises hold. A derived fact or an output holds when at
+  least one of its reasons holds and none of its vetoes does.
+- **Change source** (`ChangeSource`): who can change the value of a base
+  fact: the author, a maintainer, or time.
+- **Policy** (`Policy`): the container of the base facts, the derived facts,
+  the outputs and the rules.
+- **Rule set** (`RuleSet`): a policy that `loadRuleSet()` has loaded for
+  evaluation.
+- **Verdict** (`Verdict`): the result of a rule set for one pull request. It
+  names the facts that hold (`factsThatHold`) and the outputs that hold
+  (`outputsThatHold`), and it lists the rules that hold (`rulesThatHold`).
+  `holds(fact)` returns whether one fact holds. It takes the fact object and
+  not its name, so that a misspelled name does not compile.
+  `reasons(conclusion)` and `vetoes(conclusion)` return the premise texts of
+  the reasons and of the vetoes that held for the conclusion.
+- **Supporting fact** (`supportingFacts()`): a base fact that makes an output
+  hold, directly or through derived facts, by reasons that held.
+  `supportingFacts()` returns the supporting facts that have a summary.
+- **Violation** (`RuleSetViolation`): a defect that makes a rule set
+  unusable. The kinds are a dependency cycle, a rule that reads an output,
+  which is a label age outside the notice form, two exclusive outputs that
+  both hold, an output that no person can clear, a plan that does not
+  converge, and a rule that never holds. The startup check rejects a rule
+  set that has one by throwing an `InvalidRuleSetError`, which lists the
+  violations.
+- **Plan that does not converge**: the outputs of the reconciler change
+  when their own labels are applied. A run can stop after it changed the
+  labels and before it closed the pull request, and the next run must
+  derive the same plan. For every combination of base facts the startup
+  check derives the plan, sets to false every label age none of whose
+  labels the plan keeps, derives the plan again, and rejects a difference.
+- **Output that no person can clear**: an output that a person cannot stop
+  from holding. The output holds for some values of the base facts that time
+  changes, and with those values it holds whatever values the other base
+  facts take. It is a violation. The startup check therefore rejects
+  `triageHidden.when(monthOld, quiet)` when time is the change source of both
+  facts, because once both hold, nothing that a person does stops the output
+  from holding.
+
+Base fact, derived fact, rule and output are concepts of Datalog, which calls
+them extensional fact, intensional fact, rule and output relation. A policy
+is a Datalog program without recursion. The other terms, predicate included,
+are terms of this package.
+
 ## Predicate model
 
-Every check is a pure function:
+The checks are written in the rule form, with the terms of the section above.
+The module of a check in `src/predicates/` exports the predicate of the check.
+One file, `src/policy.ts`, declares every fact and every rule, so
+that file alone says which facts of the checks hide a PR and which the digest
+lists. It declares
+the base fact that has the ID of each check, and then the rules of each
+output:
 
 ```typescript
-(pr: PullRequest) => CheckResult;
+const mergeConflict = policy.baseFact('merge_conflict', mergeConflictPredicate, {
+  changedBy: 'author',
+});
+
+policy.triageHidden.when(dcoMissing).when(mergeConflict);
 ```
 
-A `CheckResult` declares _which surfaces_ it publishes to:
+The order of the rules of an output is visible in the reports. The triage
+report gives the reasons for hiding, the digest prints its lines, and a
+decision table lists its base facts, in the order of those rules.
 
-| Field             | Meaning                                                    |
-| ----------------- | ---------------------------------------------------------- |
-| `triggered`       | Did the predicate's condition match for this PR?           |
-| `publishesCheck`  | If true, emit a GitHub Check Run                           |
-| `checkConclusion` | success / failure / neutral / skipped / action_required    |
-| `inDigest`        | Include in the weekly digest comment                       |
-| `hidesFromTriage` | Drop the PR from the maintainer's triage report            |
-| `summary`         | Short line, reused verbatim across surfaces                |
-| `details`         | Longer remediation paragraph (Checks panel "Details" link) |
+- `policy.baseFact(name, predicate, { changedBy })` declares a base fact. The
+  predicate is a pure function of the PR and the predicate context, which
+  holds the injected clock and, when the consumer gathers them, the open PRs
+  of the run. It returns
+  the boolean, or an object with the boolean, the `summary` line that every
+  surface prints verbatim, and the `details` paragraph that tells the
+  author how to make the fact stop holding (`BaseFactValue`). `changedBy` is the change source of
+  the fact.
+- `policy.derivedFact(name)` declares a derived fact, which takes its rules
+  from `.when()` and `.unless()`.
+- `policy.triageHidden` is the Hidden bucket of the triage report, and
+  `policy.weeklyDigest` is the digest comment. An output takes `.when()` and
+  `.unless()` like a derived fact, and it cannot be passed to them.
 
-Three rules keep predicates trustworthy:
+- `policy.label(name)`, `policy.comment` and `policy.close` are the outputs
+  of the reconciler. `policy.labelAge(name, { of, days })` declares a label
+  age of the label outputs in `of`, where `days` reads the number of days
+  from the context of the run, and `policy.exclusive(left, right)`
+  declares two outputs exclusive.
+
+Every statement records data and evaluates nothing. `policy.ts` loads the
+policy as a rule set and exports the rule set and not the policy, so no other
+module can add a fact or a rule. It checks the rule set
+once when the package loads (`src/rules/startup-check.ts`): a violation
+stops every consumer before it queries GitHub. `policy.ts` also stops every consumer when
+a check ID in `CHECK_IDS` is not the name of a base fact. The decision tables in
+[`docs/decision-tables/`](docs/decision-tables/README.md) are for a person, and no tool reads them. The test
+`src/decision-tables.test.ts` generates them from the same rule set and fails
+when a committed file differs, so a change of the rules shows as a diff of
+the tables. `pnpm run decision-tables` in `packages/checks` runs that test in
+the mode that writes the files.
+
+`ruleSet.evaluate(pr, { now })` evaluates the rules for one PR and returns a
+`Verdict`, which every consumer reads directly:
+
+| Member                | Meaning                                                                 |
+| --------------------- | ----------------------------------------------------------------------- |
+| `factsThatHold`       | The names of the facts that hold                                        |
+| `outputsThatHold`     | The names of the outputs that hold                                      |
+| `rulesThatHold`       | The rules that hold                                                     |
+| `holds(fact)`         | Whether one fact holds, asked with the fact object                      |
+| `reasons(conclusion)` | The premise texts of the reasons that held for the conclusion           |
+| `vetoes(conclusion)`  | The premise texts of the vetoes that held for the conclusion            |
+| `summary(factName)`   | The `summary` of a base fact whose predicate returned one, or undefined |
+| `details(factName)`   | The same for the `details`                                              |
+
+A consumer passes the fact object to `holds()`
+(`verdict.holds(mergeConflict)`) and prints the summary of the
+fact. Code that handles every check in a loop takes the fact from
+`CHECK_FACTS`, which holds the base fact of each check by check ID. To say why an output holds,
+`supportingFacts(verdict, output)` returns the base facts that
+make the output hold, directly or through a derived fact, and have a
+summary: the triage report names them as the reasons of the Hidden bucket,
+and the digest prints one line for each.
+
+Three properties keep the checks trustworthy:
 
 1. **Pure.** No I/O, no `new Date()` without an injected `now`, no logging.
    Side effects belong in the action subfolder that consumes the result.
 2. **Idempotent inputs.** A predicate takes the _current_ state of a PR
    (not the event that just fired). Re-running on the same `PullRequest`
-   always returns the same `CheckResult`. See "State-based, not
-   event-reactive" in the RFC for why this matters.
-3. **Surface-declarative.** A predicate doesn't _do_ anything — it
-   _declares_ what should happen. The consumer interprets the declaration
-   and decides whether to actually emit, given its own dry-run state,
-   permission scope, and rate-limit budget.
+   always returns the same result. See "State-based, not event-reactive" in
+   the RFC for why this matters.
+3. **Surface-declarative.** A rule doesn't _do_ anything — it _declares_
+   what should happen. The consumer interprets the declaration and decides
+   whether to actually emit, given its own dry-run state, permission scope,
+   and rate-limit budget.
 
-The full predicate set: `dco_missing`, `ci_failing`, `merge_conflict`,
-`stale_on_author`, `quota_exceeded`, `description_empty`, `no_linked_issue`,
+The full set of checks: `dco_missing`, `ci_failing`, `merge_conflict`,
+`stale_on_author`, `over_quota`, `description_empty`, `no_linked_issue`,
 `no_tests_for_code_change`, `unresolved_from_reviewer`,
-`resolved_without_reply`. New predicates are added by dropping a file into
-`src/predicates/`, exporting it from `predicates/index.ts`, and adding its
-ID to `ALL_PREDICATES` (a back-compat `P0_PREDICATES` alias is also
-exported for older imports).
+`resolved_without_reply`. The triage report also reads the derived fact
+`needs_issue`, which the predicates in `predicates/needs_issue.ts` and the
+rules in `policy.ts` decide; it has no check ID, because only the base fact
+of a check has one. The triage report also reads the base fact `is_duplicate` and the derived fact
+`authors_turn`, which are not checks, because no action publishes them. To add a check, export its
+predicate from a new file in `src/predicates/`, declare its base fact and its
+rules in `src/policy.ts` with the ID of the check as the name of the fact, and add
+its ID to `CHECK_IDS` in `types.ts`.
 
 ## Data flow
 
@@ -92,12 +249,12 @@ exported for older imports).
          │ PullRequest
          ▼
 ┌──────────────────┐
-│ runAll(pr, ids)  │   ← packages/checks/src/predicates/index.ts
+│ ruleSet.evaluate │   ← packages/checks/src/policy.ts
 └────────┬─────────┘
-         │ CheckResult[]
+         │ Verdict
          ▼
 ┌──────────────────┐
-│ Consumer-specific│   ← pr-nudge/src/index.ts (Check Runs)
+│ Consumer-specific│   ← pr-weekly-digest/src/index.ts (comment)
 │ side effects     │     CLI (HTML report)
 └──────────────────┘
 ```
@@ -129,49 +286,53 @@ near zero: only PRs that actually moved are re-fetched.
 
 | Consumer                      | Where it runs                      | Uses the cache? |
 | ----------------------------- | ---------------------------------- | --------------- |
-| `pr-nudge` action             | GitHub-hosted runner, per PR event | No              |
 | `pr-quota` action (P6)        | GitHub-hosted runner, per PR event | No              |
 | `pr-weekly-digest` action     | GitHub-hosted runner, daily cron   | No              |
 | `maintainer-tools triage` CLI | Maintainer's laptop, on demand     | Yes             |
+| `lifecycle-reconciler` action | GitHub-hosted runner, every event  | Yes             |
 
-Two reasons the actions don't use it. (a) Ephemeral filesystem: GitHub-hosted
+Two reasons the first two do not use it. (a) Ephemeral filesystem: GitHub-hosted
 runners are wiped after every job, so a SQLite file would never survive to
 the next invocation without `actions/cache`. (b) Wrong access pattern: each
 action fires on one PR and exits — cache hit rate is approximately zero. The
 cache's value comes from amortizing "fetch 250 PRs across 5 repos" down to
 "fetch the 3 that moved overnight," which is a CLI scenario.
 
-If we ever want multi-PR scanning inside an action (e.g. an org-wide nightly
-job), the options are (a) accept the cold-fetch cost, (b) plug in
-`actions/cache` around the SQLite file, or (c) keep state in a GitHub issue
-body / gist. None of those are on the roadmap.
+The `lifecycle-reconciler` action has the access pattern of the CLI: every
+run covers all open PRs of the repository, and few of them changed since
+the previous run. It keeps the SQLite file between runs as a workflow
+artifact. Each run uploads the file, and the next run downloads it from the
+previous run of the same workflow. An artifact is used and not
+`actions/cache` because any workflow of the default branch can save a cache
+entry, while an artifact belongs to the run that uploaded it.
 
 The cache is backed by Node's built-in `node:sqlite` module (added in
 22.5.0, stable in recent releases). No native compilation, no install
 scripts, no platform-specific binaries. Repo engines requirement is
-`>=22.5.0` for that reason; GitHub Actions still ship on the `node20`
-runtime since they don't touch the cache. To keep the cache out of every
-action's ncc bundle, it is exposed via a **subpath** import
+`>=22.5.0` for that reason. `pr-weekly-digest` declares the `node20`
+runtime, which lacks the module. To keep the cache out of its ncc bundle,
+the cache is exposed via a **subpath** import
 (`@jaegertracing/maintainer-tools-checks/cache`) rather than from the
-main barrel; the action runtime never imports `node:sqlite`.
+main barrel. `lifecycle-reconciler` is a composite action that sets up
+Node.js 24 and runs its bundle with it.
 
 ## Actions: layout and bundling
 
 Each top-level `<tool>/` folder is one GitHub Action:
 
 ```
-pr-nudge/
+pr-weekly-digest/
 ├── action.yml          declares inputs, the `node20` runtime, and `dist/index.js`
-├── src/index.ts        thin glue: parse inputs, fetch PR, runAll(), emit Check Runs
+├── src/index.ts        thin glue: parse inputs, list the PRs, evaluate the rules, publish the comment
 ├── dist/index.js       COMMITTED — @vercel/ncc bundle of src + deps
 └── tsconfig.json
 ```
 
 The `dist/index.js` file is committed. That's how GitHub JS actions ship:
-the workflow `uses: jaegertracing/maintainer-tools/pr-nudge@<sha>` clones
+the workflow `uses: jaegertracing/maintainer-tools/pr-weekly-digest@<sha>` clones
 the action subfolder at that ref and runs `dist/index.js` directly — no
 `make install`, no build step on the consumer side. The `lint-build` CI
-job rebuilds and fails on `git diff --quiet pr-nudge/dist`, which is what
+job rebuilds and fails on `git diff --quiet pr-weekly-digest/dist`, which is what
 guarantees the committed bundle matches its source.
 
 An action subfolder is intentionally a _thin_ layer:
@@ -180,16 +341,33 @@ An action subfolder is intentionally a _thin_ layer:
 - Resolve the PR reference from the event payload (`pull_request`,
   `issue_comment` on a PR, …).
 - Call `fetchPullRequest` from the shared library.
-- Call `runAll(pr, rules)` from the shared library.
-- For each result, dispatch to the appropriate surface (Check Run, label,
-  comment).
+- Call `ruleSet.evaluate(pr, { now })` from the shared library.
+- Read the facts of the verdict and dispatch to the appropriate surface
+  (label, comment).
 
 The bulk of the work — fetching, predicate evaluation, summary text —
 lives in `packages/checks`. The action is just plumbing.
 
+### The `lifecycle-reconciler` action
+
+```
+lifecycle-reconciler/
+├── action.yml          composite: set up Node.js, restore the cache, run the bundle, save the cache
+├── src/index.ts        the `reconcile` command of the CLI as the entry point of the bundle
+├── dist/               COMMITTED — @vercel/ncc bundle of src, cli/src and packages/checks
+└── example-*.yml       the two workflow files of a repository that uses the action
+```
+
+The action is the `reconcile` command of `cli/` with the repository of the
+workflow as its only repo. `action.yml` writes the config of that command
+from the inputs, so the action and the CLI share the gathering, the cache,
+the plan and the write path. The action is composite and not a JavaScript
+action because the steps that restore and save the cache call the `gh` CLI
+and `actions/upload-artifact`.
+
 ### Why per-tool subfolders, not one mega-action
 
-Two reasons. (a) Independent release cadence: `pr-nudge` and
+Two reasons. (a) Independent release cadence: `pr-weekly-digest` and
 `pr-quota` can hit v1.x at different times. (b) Independent
 permission scope in consuming workflows: `pr-quota` needs label-write
 and comment-write; `pr-weekly-digest` only needs comment-write. Granting
@@ -211,21 +389,19 @@ self-heal on the next trigger; double-fires are idempotent.
 
 ## Surfaces
 
-Three output surfaces, in decreasing volume:
+Two output surfaces. No fact is published as a check run, because no fact
+of a lifecycle policy blocks a merge (RFC 0003).
 
-1. **Checks panel** — primary. Every `publishesCheck: true` result becomes
-   a `checks.create` call on the PR's head SHA. Zero notifications,
-   native UI affordance.
-2. **Labels** — state. `waiting-for-author`, `awaiting-maintainer-input`,
-   `pr-quota-reached`. Searchable, filterable. Currently read-only;
-   write support lands in P5 (`pr-nudge` migration) and P6 (`pr-quota`).
-3. **Comments** — rare. Weekly digest, slash-command acks, `quota_exceeded`'s
+1. **Labels** — state. `waiting-for-author`, `awaiting-maintainer-input`,
+   `pr-quota-reached`. Searchable, filterable. Currently read-only; the
+   reconciler of RFC 0003 writes them once it has a write path.
+2. **Comments** — rare. Weekly digest, slash-command acks, `over_quota`'s
    one-shot explanation. Every bot comment ends with an HTML-comment
    footer the bot uses to find and **edit in place** rather than reposting.
 
-The mapping from `CheckResult` to surface is fixed by the predicate, not
-the consumer. A predicate that wants to surface in the digest sets
-`inDigest: true`; it does not call into the digest writer.
+The mapping from a fact to a surface is fixed by the rules, not the
+consumer. `packages/checks/src/policy.ts` declares `policy.weeklyDigest.when(fact)` for a check
+that appears in the digest; no check calls into the digest writer.
 
 ### Comment publisher decision table
 
@@ -253,10 +429,79 @@ publisher just does POST / PATCH / SKIP.
 - Secondary-rate-limit handling: **not yet**. Will batch using `node-octokit`
   throttling plugin once we have a multi-PR consumer (CLI).
 
+## Triage CLI: gathering and deciding
+
+A triage run is two layers with one data structure between them:
+
+```
+GitHub, cache, clock ──▶ gatherSnapshot() ──▶ TriageSnapshot ──▶ classifySnapshot() ──▶ renderers
+                         cli/src/snapshot.ts                      cli/src/triage-policy.ts
+```
+
+- **Gathering** is the only layer that talks to GitHub, uses the SQLite
+  cache or reads the clock. `gatherSnapshot()` returns a `TriageSnapshot`:
+  the open PRs as fetched, the merged-PR counts of the authors that can
+  exceed a quota, the permission of each collaborator, the viewer, and the
+  time of the run.
+  A PR carries the issues that GitHub closes when it is merged, as
+  `linkedIssues`, each with its state, labels, title and author. A PR also
+  carries the text of each comment that
+  `packages/checks/src/policy-comments.ts` recognizes as a policy comment
+  or that the bot of GitHub Actions posted, and the GitHub account of the
+  author of each commit. For the reconciler of RFC 0003 a PR also carries
+  `labelEvents`, the times at which a label was added or removed, and the
+  node ID and the minimized state of each comment.
+  The lifecycle policies of RFC 0003 read the linked issues and the
+  collaborators, and the turn policy leaves a policy comment out of the
+  activity on a PR. The issue column and the `ISSUE-COLLISION`,
+  `SELF-FILED` and `ISSUE-CLOSED` flags of the triage report read the
+  linked issues too.
+- **Deciding** is `classifySnapshot()`, a function of the snapshot and the
+  config. It classifies every PR. It
+  passes the open PRs of the snapshot and the merged-PR counts to the rules
+  as `openPullRequests` of the predicate context, because the quota of an
+  author and the duplicates of an issue are properties of the set and not of
+  one PR.
+
+`cli/src/quota.ts` gathers the merged-PR counts with `fetchMergedCounts()`,
+and the `over_quota` check decides the quota from them in
+`packages/checks/src/quota.ts`. A consumer that does not gather the open PRs
+as a set, such as the weekly digest, evaluates a PR without
+`openPullRequests`, so for it `over_quota` and `is_duplicate` never hold, and `authors_turn` holds only for an unanswered review thread. The `over_quota` check does not
+read the `pr-quota-reached` label, because the label is the output of a
+separate evaluation of the quota policy by the pr-quota-manager workflow.
+
+### Comparing two versions of the classifier
+
+`triage --save-snapshot <file>` writes the snapshot, and
+`triage --snapshot <file>` skips the gathering and decides from the file. A
+change that must not alter the report is therefore checked against real data:
+one run saves its snapshot, and each version of the code classifies that file
+and writes the JSON report:
+
+```bash
+make triage ARGS="--save-snapshot /tmp/snapshot.json"
+make triage ARGS="--snapshot /tmp/snapshot.json --format json --output /tmp/before.json"
+# switch to the changed code
+make triage ARGS="--snapshot /tmp/snapshot.json --format json --output /tmp/after.json"
+diff /tmp/before.json /tmp/after.json
+```
+
+The JSON report holds, for each repository, the number of every PR with what
+was decided for it: its bucket, its reasons, its flags, its facets, its
+Copilot verdict and the result of each predicate. The fetched PR is not in
+the report, because it is in the snapshot. Repositories, PRs and object keys
+are sorted, and the report carries no time of the run, so an empty `diff`
+means that both versions classified every PR the same way. Both runs must use
+the same config, because the maintainers, the priority authors and the
+CODEOWNERS paths are inputs of the classification. A run with `--snapshot`
+needs no token and no cache, and it rejects the flags that control the
+gathering, such as `--limit` and `--pr`.
+
 ## Triage CLI: bucket classifier
 
 `cli/src/buckets.ts` is a pure function that lands every open PR in
-exactly one of nine priority-ordered buckets:
+exactly one of ten priority-ordered buckets:
 
 1. **priority-authors** — author is another user in the configured `maintainers`,
    `interns`, or `priorityAuthors` list. Actionable PRs remain in this bucket
@@ -270,16 +515,19 @@ exactly one of nine priority-ordered buckets:
    has pushed or commented since.
 4. **youre-the-bottleneck** — viewer has reviewed previously, author has
    pushed or commented since.
-5. **first-timer-awaiting** — `authorAssociation` is `FIRST_TIME_*`, no
+5. **copilot-recommends-approval** — the latest Copilot review is of the
+   head commit and its verdict is "Approval recommended".
+6. **first-timer-awaiting** — `authorAssociation` is `FIRST_TIME_*`, no
    maintainer activity yet.
-6. **codeowners-hits** — PR files match the viewer's configured CODEOWNERS
+7. **codeowners-hits** — PR files match the viewer's configured CODEOWNERS
    globs for the repo.
-7. **fyi** — catch-all for open PRs with no stronger signal.
-8. **dependency-bots** — author is `dependabot[bot]` / `renovate[bot]` /
+8. **fyi** — catch-all for open PRs with no stronger signal.
+9. **dependency-bots** — author is `dependabot[bot]` / `renovate[bot]` /
    `renovate-bot[bot]`.
-9. **hidden** — drafts, bot-authored, `waiting-for-author`, or anything a
-   predicate marked `hidesFromTriage`. Rendered as its own collapsed
-   section with a `reason` column, not merely counted.
+10. **hidden** — drafts, bot-authored, or anything with
+    a base fact that makes the `triage_hidden` output hold and has a summary.
+    Rendered as its own collapsed section with a `reason` column, not merely
+    counted.
 
 Hide rules run before bucket assignment. The lone exception is
 `review-requested-on-you`: an explicit review request overrides hide rules
@@ -292,6 +540,52 @@ The renderer (`cli/src/render/html.ts`) consumes the classified list
 as-is. The HTML output is self-contained (inline CSS, no external assets),
 organized repo → bucket, with high-signal buckets expanded and low-signal
 collapsed.
+
+## Reconciler: plan and difference
+
+The reconciler of RFC 0003 replaces the lifecycle actions of the Jaeger
+repositories with one loop: observe the open PRs, derive what each should
+look like, compare, and apply the difference. A run changes GitHub only
+with `reconcile --write`.
+
+- **Observe** is the gathering of the triage CLI. `gatherSnapshot()`
+  returns the same `TriageSnapshot`, and `reconcile --snapshot` decides
+  from a saved one.
+- **Derive.** `planOf()` in `packages/checks/src/reconciler/plan.ts` reads
+  the verdict of a PR and returns its `Plan`: the labels of the reconciler
+  that the PR should carry, the text of the comment, and whether the PR is
+  closed. The comment lists the `details` of the base facts that make the
+  output `comment` hold.
+- **Compare.** `changesOf()` in `reconciler/difference.ts` subtracts the
+  state of the PR from its plan and returns the changes in the order in
+  which a run in write mode would make them: labels added, labels removed,
+  the comment, the closing. `reconcile()` in `reconciler/reconcile.ts` does
+  both steps for every open PR.
+- **Apply.** `applyChanges()` in `reconciler/apply.ts` makes the changes
+  through a `ChangeWriter`, one PR after the other, with a pause after each
+  change. A change that GitHub refuses ends the run, and the next run
+  observes what was made and makes the rest. A run makes at most
+  `MAX_CHANGES_PER_RUN` changes and postpones the PRs that do not fit. It
+  changes no PR that was closed or merged after it observed the PR.
+  `createChangeWriter()`
+  in `reconciler/graphql-writer.ts` is the writer over GraphQL. It sends
+  each mutation once, because a comment that is created twice notifies
+  the author twice.
+
+A change to the comment is one of three. A new comment is posted when the
+author was not told about a reason, when the PR is closed, and when nothing
+blocks the PR any more, and the older policy comments of the bot of GitHub
+Actions are then minimized. The existing comment is edited when the author knows every
+reason and only the text differs. The author counts as told about a label
+when a policy comment is newer than the label, which is why a PR carries
+its label events. `policy-comments.ts` recognizes a policy comment: one
+with the marker of the reconciler, one with the marker of a replaced
+action, or a comment of the bot of GitHub Actions with a phrase of the
+quota workflow or of `actions/stale`.
+
+`cli/src/reconcile.ts` is the `reconcile` command, and
+`cli/src/render/reconcile-html.ts` and `cli/src/render/reconcile.ts` write
+its reports.
 
 ## Repository conventions
 
@@ -306,15 +600,15 @@ collapsed.
 
 ## Extension points
 
-| Want to…                | Touch…                                                                           |
-| ----------------------- | -------------------------------------------------------------------------------- |
-| Add a new predicate     | New file in `packages/checks/src/predicates/`, export from `predicates/index.ts` |
-| Expose a new PR field   | Extend `PullRequest` in `types.ts` + the GraphQL query in `graphql.ts`           |
-| Add a new action        | New top-level `<tool>/` subfolder following `pr-nudge/`'s layout                 |
-| Change a surface        | The mapping is in each action's `src/index.ts` (e.g. `pr-nudge/src/index.ts`)    |
-| Add a new event trigger | Update `resolvePrRef()` in the relevant action; document in `action.yml`         |
-| Add/rebalance a bucket  | `cli/src/buckets.ts` — adjust `BUCKET_ORDER` and the branches in `classify()`    |
-| Adjust HTML look        | `cli/src/render/html.ts` — CSS is inlined at the bottom of the file              |
+| Want to…                | Touch…                                                                                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add a new check         | New predicate file in `packages/checks/src/predicates/`, its fact and rules in `packages/checks/src/policy.ts`, its ID in `CHECK_IDS` in `types.ts` |
+| Expose a new PR field   | Extend `PullRequest` in `types.ts` + the GraphQL query in `graphql.ts`                                                                              |
+| Add a new action        | New top-level `<tool>/` subfolder following `pr-weekly-digest/`'s layout                                                                            |
+| Change a surface        | Which facts lead to it: the rules in `packages/checks/src/policy.ts`. How it is written: each action's `src/index.ts`                               |
+| Add a new event trigger | Update `resolvePrRef()` in the relevant action; document in `action.yml`                                                                            |
+| Add/rebalance a bucket  | `cli/src/buckets.ts` — adjust `BUCKET_ORDER` and the branches in `classify()`                                                                       |
+| Adjust HTML look        | `cli/src/render/html.ts` — CSS is inlined at the bottom of the file                                                                                 |
 
 ## See also
 

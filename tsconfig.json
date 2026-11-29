@@ -28,8 +28,8 @@
   },
   "include": [
     "packages/*/src/**/*",
-    "pr-nudge/src/**/*",
     "pr-weekly-digest/src/**/*",
+    "lifecycle-reconciler/src/**/*",
     "cli/src/**/*"
   ],
   "exclude": ["**/dist/**", "**/node_modules/**"]

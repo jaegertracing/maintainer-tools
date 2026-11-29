@@ -21,34 +21,17 @@ make build
 If the build modifies any committed `*/dist/index.js`, **commit that change in
 the same PR** — the lint-build workflow's drift-check will fail otherwise.
 
-## Repository Structure
+## Architecture
 
-```
-maintainer-tools/
-├── packages/
-│   └── checks/                # shared predicate library, GraphQL layer, SQLite cache
-├── pr-nudge/                  # first GitHub Action; ships action.yml + committed dist/index.js
-│   ├── action.yml
-│   ├── src/
-│   └── dist/                  # ncc-bundled, COMMITTED — see "Action bundles" below
-├── cli/                       # local maintainer CLI: `maintainer-tools triage`
-│   ├── src/
-│   └── config.example.json
-├── docs/rfc/                  # design docs
-└── .github/workflows/         # CI for this repo (not the actions it ships)
-```
-
-Each top-level `<tool>/` is either a published GitHub Action subfolder
-(`pr-nudge/`, with committed `dist/`) or the local CLI (`cli/`, no
-committed build output — users `make install && make build`). New actions
-follow `pr-nudge/`'s pattern: `<tool>/action.yml`, `<tool>/src/`,
-`<tool>/dist/`.
+Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing code. It describes
+the shared library, how data flows from GitHub to each consumer, and how an
+action is laid out. Record a layout change there, not in this file.
 
 ## Development Setup
 
 - Node.js >= 22.5 (the CLI's SQLite cache uses the built-in `node:sqlite`
-  module, added in 22.5.0). Actions still ship on the `node20` runtime —
-  they don't touch the cache.
+  module, added in 22.5.0). `pr-weekly-digest` ships on the `node20` runtime —
+  it does not touch the cache.
 - pnpm (use the repo root). Enable it with `corepack enable pnpm`;
   Corepack downloads and runs the version pinned in `package.json`.
 
@@ -66,7 +49,7 @@ No native build steps — everything pure JS + builtin Node modules.
 | `make lint`     | `tsc --noEmit` + prettier `--check`, in parallel                  |
 | `make tsc-lint` | TypeScript type-check only                                        |
 | `make fmt`      | Prettier `--write`                                                |
-| `make test`     | Run tests across workspaces (currently CLI classifier tests)      |
+| `make test`     | Run the tests of every workspace that has a `test` script         |
 
 ## Action Bundles
 
@@ -104,14 +87,23 @@ matches its source.
 
 ### Predicate Library Conventions
 
-Predicates in `packages/checks/src/predicates/` must be **pure functions** of
-`(pr: PullRequest) => CheckResult`. No side effects, no I/O, no clock reads
-without an injected `now`. Side effects (Check Run writes, label changes,
-comments) belong in the _action_ subfolders that consume the library.
+The module of a check in `packages/checks/src/predicates/` exports the
+predicate of the check and declares nothing. The predicate must
+be a **pure function** of the `PullRequest` and the `PredicateContext`. No side
+effects, no I/O, no clock reads. Side effects (label changes, comments)
+belong in the _action_ subfolders that consume the library.
 
-Every `CheckResult` declares its surfaces explicitly (`publishesCheck`,
-`inDigest`, `hidesFromTriage`). The `summary` string is reused verbatim in
-the Checks panel and the digest — keep it short and self-contained.
+`src/policy.ts` declares every fact and every rule: one base fact for
+each check with `policy.baseFact(id, predicate, { changedBy })`, and the
+rules of the outputs (`policy.triageHidden.when(...)`,
+`policy.weeklyDigest.when(...)`).
+The consumers evaluate the rules with
+`ruleSet.evaluate()` and read the verdict. The `summary` string that
+a predicate returns is reused verbatim in the
+digest — keep it short and self-contained. After a
+change of the rules, run `pnpm run decision-tables` in `packages/checks` and
+commit the regenerated `docs/decision-tables/`. See "Predicate model" in
+[`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ### Comments
 
@@ -134,32 +126,16 @@ well-named identifiers cover that.
 - `codeql.yml` — JS/TS static analysis.
 - `dco_merge_group.yml` — fake DCO check that satisfies the required status
   in merge-queue runs (the real DCO check doesn't trigger from merge groups).
+- `lifecycle-reconciler.yml` — runs the `lifecycle-reconciler` action of the
+  default branch on this repository in shadow mode.
+- `lifecycle-reconciler-review-event.yml` — does nothing; its completion
+  starts `lifecycle-reconciler.yml` after a review event.
 
 ## Dependencies
 
 Renovate (`renovate.json`) opens PRs on Sundays for minor/major upgrades only;
 patch and digest upgrades are disabled to reduce noise. GitHub Actions
 upgrades are grouped. Patch/digest upgrades to workflows are also disabled.
-
-## Key Source Files
-
-| File                                      | Role                                                                                 |
-| ----------------------------------------- | ------------------------------------------------------------------------------------ |
-| `packages/checks/src/types.ts`            | Core `PullRequest` and `CheckResult` types — the shared data contract for all tools. |
-| `packages/checks/src/predicates/index.ts` | Predicate registry and `runAll()` entry point.                                       |
-| `packages/checks/src/graphql.ts`          | All GitHub GraphQL queries (`LIST_QUERY`, `PR_QUERY`, `VIEWER_QUERY`, …).            |
-| `packages/checks/src/cache.ts`            | SQLite-backed PR cache (Node 22.5+ `node:sqlite`).                                   |
-| `cli/src/index.ts`                        | CLI entry point — arg parsing, orchestration, output.                                |
-| `cli/src/config.ts`                       | Config schema (`TriageConfig`), loader, validation, and defaults.                    |
-| `cli/src/buckets.ts`                      | `classify()` — assigns each PR to exactly one of 9 buckets; `computeFlags()`.        |
-| `cli/src/scan.ts`                         | Multi-repo scanner: list → cache-check → fetch loop.                                 |
-| `cli/src/quota.ts`                        | Cross-PR quota enrichment (`enrichQuotaState()`).                                    |
-| `cli/src/render/shared.ts`                | Renderer-agnostic grouping (`groupByRepo`, `buildPriorityGroups`).                   |
-| `cli/src/render/html.ts`                  | Self-contained HTML report generator.                                                |
-| `cli/config.example.json`                 | Generic starter config with placeholder values.                                      |
-| `cli/config.example.jaeger.json`          | Jaeger-org starter config. Field defaults live in `cli/src/config.ts`.               |
-| `pr-nudge/src/index.ts`                   | GitHub Action entry point — fetches one PR and publishes Check Runs.                 |
-| `pr-weekly-digest/src/index.ts`           | Cron action — posts/edits per-PR digest comments.                                    |
 
 ## Pointers
 

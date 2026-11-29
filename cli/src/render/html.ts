@@ -7,8 +7,8 @@
 
 import {
   issueUrl,
-  parseRefKey,
   refKey,
+  sameLogin,
   type PullRequest,
 } from '@jaegertracing/maintainer-tools-checks';
 import {
@@ -20,7 +20,6 @@ import {
   type ClassifiedPR,
 } from '../buckets.js';
 import { copilotLabel, copilotTooltip } from '../copilot.js';
-import { sameLogin } from '../logins.js';
 import {
   type BucketSection,
   formatAge,
@@ -179,8 +178,9 @@ function cellTargets(block: RepoBlock, bucket: Bucket): CellTargets {
 // readers who want the whole queue's size.
 const SUBTOTAL_EXCLUDED_BUCKETS: Bucket[] = ['dependency-bots', 'hidden'];
 
-// Labels the classifier already turns into a flag or a bucket, so a column
-// for them would repeat what the rows and the flags column say. The
+// Labels that the lifecycle automation applies. The report already shows
+// these states as flags or buckets, so a column for the label would repeat
+// them. The
 // `changelog:` labels only classify the release notes, the `ci:` labels only
 // steer workflows, and the configured priority labels already group the
 // Categorized view.
@@ -463,7 +463,7 @@ function renderRow(
   const age = formatAge(pr, now);
   return `<tr>
         <td><a href="${escape(pr.url)}" ${NEW_TAB}>#${pr.number}</a></td>
-        <td>${renderIssueCell(pr)}</td>
+        <td>${renderIssueCell(c)}</td>
         <td>${diff}</td>
         <td>${escape(pr.title)}</td>
         <td><a href="https://github.com/${escape(author)}" ${NEW_TAB}>@${escape(author)}</a>${authorTag} <span class="open-count">[${openCount} open]</span></td>
@@ -472,39 +472,32 @@ function renderRow(
       </tr>`;
 }
 
-// The issues this PR claims to close, plus the other open PRs claiming the
-// same ones. Naming those PRs rather than only counting them is what makes the
-// row actionable: three separate contributors each fixed jaeger#8780, and
-// deciding which to keep means opening the other two.
-function renderIssueCell(pr: PullRequest): string {
-  const refs = pr.computed?.issueRefs ?? [];
-  if (refs.length === 0) return '<span class="dim">—</span>';
-  const meta = pr.computed?.issueMeta ?? {};
-  const links = refs
-    .map((ref) => {
-      const key = refKey(ref);
-      const m = meta[key];
-      const label = sameRepoLabel(ref, pr) ?? key;
-      const cls = m?.state && m.state !== 'OPEN' ? 'issue-link closed' : 'issue-link';
-      const tip = m
-        ? `${m.isPullRequest ? 'PR' : 'Issue'} ${key} (${m.state.toLowerCase()})${m.author ? `, opened by @${m.author}` : ''}: ${m.title}`
-        : `${key} — could not be resolved`;
-      return `<a class="${cls}" href="${escape(issueUrl(ref))}" ${NEW_TAB} data-tip="${escape(tip)}">${escape(label)}</a>`;
+// The issues that GitHub closes when this PR is merged, plus the other open
+// PRs that share an issue with it under the duplicates policy. Naming those PRs rather
+// than only counting them is what makes the row actionable: three separate
+// contributors each fixed jaeger#8780, and deciding which to keep means
+// opening the other two.
+function renderIssueCell(classified: ClassifiedPR): string {
+  const pr = classified.pr;
+  const issues = pr.linkedIssues ?? [];
+  if (issues.length === 0) return '<span class="dim">—</span>';
+  const links = issues
+    .map((issue) => {
+      const key = refKey(issue);
+      const label = sameRepoLabel(issue, pr) ?? key;
+      const cls = issue.state !== 'OPEN' ? 'issue-link closed' : 'issue-link';
+      const openedBy = issue.author ? `, opened by @${issue.author}` : '';
+      const title = issue.title === undefined ? '' : `: ${issue.title}`;
+      const tip = `Issue ${key} (${issue.state.toLowerCase()})${openedBy}${title}`;
+      return `<a class="${cls}" href="${escape(issueUrl(issue))}" ${NEW_TAB} data-tip="${escape(tip)}">${escape(label)}</a>`;
     })
     .join(' ');
 
-  const others = (pr.computed?.collidingPrs ?? [])
-    .map(parseRefKey)
-    .filter((r): r is NonNullable<typeof r> => r !== null)
-    .sort((a, b) => a.number - b.number);
+  const others = classified.pullRequestsOfSameIssue;
   if (others.length === 0) return links;
 
   const otherLinks = others
-    .map((r) => {
-      const label = sameRepoLabel(r, pr) ?? refKey(r);
-      const url = `https://github.com/${r.owner}/${r.repo}/pull/${r.number}`;
-      return `<a href="${escape(url)}" ${NEW_TAB}>${escape(label)}</a>`;
-    })
+    .map((other) => `<a href="${escape(other.url)}" ${NEW_TAB}>#${other.number}</a>`)
     .join(', ');
   return `${links}<span class="issue-others">other PRs: ${otherLinks}</span>`;
 }
@@ -521,32 +514,30 @@ function sameRepoLabel(ref: { owner: string; repo: string; number: number }, pr:
 // `title` attribute would work too, but browsers gate it behind a ~1-2s
 // hover delay we can't override; the CSS tooltip shows immediately. Keyed
 // by the chip's displayed
-// head text (see `renderFlag` and `renderHideReason` below) — both the
-// visible-row flags and the hidden-bucket reasons share this map since
-// several (e.g. `MERGE-CONFLICT`) name the same underlying predicate.
+// head text (see `renderFlag` and `renderHideReason` below). A flag of a
+// visible row and a reason in the hidden bucket that show the same fact
+// have the same text, so one entry describes both.
 const FLAG_DESCRIPTIONS: Record<string, string> = {
   DRAFT: 'Author opened this PR as a draft — not yet marked ready for review.',
-  BOT: 'Opened by a bot account that is not a recognized dependency-update bot.',
-  'BOT-AUTHORED': 'Opened by a bot account that is not a recognized dependency-update bot.',
+  'BOT-AUTHORED': 'Opened by a bot account.',
   BLOCKER: 'Carries a `release-blocker` or `blocker` label.',
   'MERGE-CONFLICT':
     'Branch has merge conflicts with the base branch — needs a rebase before it can be reviewed.',
-  STALE: 'Carries the `stale` label, or the author has gone silent past the configured threshold.',
-  'STALE-ON-AUTHOR':
-    'Carries the `stale` label, or the author has gone silent past the configured threshold.',
+  'NO-RECENT-UPDATE':
+    'Carries the `stale` label, or has had no update for longer than `staleOnAuthorDays` of the config.',
   QUESTION:
     'Carries the `awaiting-maintainer-input` label — the author is waiting on a maintainer to answer something.',
-  'WAITING-FOR-AUTHOR':
-    'Carries the `waiting-for-author` label — the ball is in the author’s court.',
+  'AUTHORS-TURN':
+    'The next step is the author’s: a maintainer spoke last, a review thread has no answer of the author, or a policy blocks the PR (no approved issue, a duplicate, over the quota), which the author has to deal with first.',
+  'MAINTAINER-SPOKE-LAST':
+    'A maintainer commented or reviewed last, and the author has not pushed or commented since.',
   'CHANGES-REQUESTED':
     'You submitted a Request changes review and the author has not pushed or commented since, so it is waiting on them.',
   'NEEDS-LABEL':
     'CI is failing only on a label-gate check (e.g. a missing changelog/kind label) — otherwise mergeable.',
-  'NO-ISSUE':
-    'PR description does not reference a linked issue via `Fixes #N` / `Closes #N` / `Resolves #N`, or the PR carries the `missing-issue` label.',
+  'NO-APPROVED-ISSUE':
+    'PR from an outside contributor links no open `help wanted` issue of the organization and does not carry the `no-issue-needed` label.',
   'NO-TESTS': 'Source files changed, but no test files were added or modified alongside them.',
-  UNRESOLVED:
-    'An unresolved review thread exists and the author has pushed new commits since the last reviewer comment.',
   'UNRESOLVED-FROM-REVIEWER':
     'An unresolved review thread exists and the author has pushed new commits since the last reviewer comment.',
   'RESOLVED-W/O-REPLY':
@@ -554,14 +545,16 @@ const FLAG_DESCRIPTIONS: Record<string, string> = {
   'DCO-MISSING': 'One or more non-merge commits are missing a `Signed-off-by` trailer.',
   'CI-FAILING': 'CI status rollup is failing on checks beyond just a label gate.',
   'DESCRIPTION-EMPTY': 'PR description is empty or contains only unfilled template stubs.',
-  'QUOTA-EXCEEDED':
+  'OVER-QUOTA':
     'Author has reached the new-contributor open-PR quota; this PR is on hold until an older one closes.',
+  'IS-DUPLICATE':
+    'An older open PR closes an issue that this PR closes, and the issue does not carry the `allow-multiple-prs` label.',
   'ISSUE-COLLISION':
-    'Another open PR claims to close the same issue. The count includes this PR, so `2` means one other PR is duplicating the work.',
+    'Another open PR of this repository closes an issue of this repository that this PR closes, and the issue does not carry the `allow-multiple-prs` label. The count includes this PR, so `2` means one other PR is duplicating the work.',
   'SELF-FILED':
     'The author of this PR also opened the issue it closes — often a manufactured task rather than a problem the project had already identified. Not applied to maintainers, interns, or priority authors.',
   'ISSUE-CLOSED':
-    'The issue this PR claims to close is already closed, so the PR is likely superseded or stale.',
+    'An issue that this PR closes is already closed, so the PR is likely superseded or stale.',
 };
 
 function tipAttr(head: string): string {
@@ -593,7 +586,7 @@ function renderCopilot(c: ClassifiedPR): string {
 // come from the bucket classifier in one of three forms:
 //   - `draft`              -> author opened it as a draft
 //   - `bot-authored`       -> non-dependency bot author
-//   - `hide:<predicate_id>` -> a predicate with hidesFromTriage=true fired
+//   - `hide:<predicate_id>` -> the predicate hides the PR from triage
 // Normalize to a SHORT-DASH-CASE label.
 function renderHideReason(raw: string): string {
   const label = hideReasonLabel(raw);
@@ -628,6 +621,7 @@ const CSS = `
   details.bucket-review-requested-on-you { border-left-color: #d29922; }
   details.bucket-changes-requested-revised { border-left-color: #a40e26; }
   details.bucket-youre-the-bottleneck { border-left-color: #cf222e; }
+  details.bucket-copilot-recommends-approval { border-left-color: #0969da; }
   details.bucket-priority-authors { border-left-color: #1f883d; }
   details.bucket-first-timer-awaiting { border-left-color: #8250df; }
   details.bucket-codeowners-hits, details.bucket-fyi, details.bucket-dependency-bots, details.bucket-hidden { border-left-color: #d0d7de; }
@@ -741,17 +735,17 @@ const CSS = `
   .flag-ISSUE-CLOSED { background: #f5e8ff; color: #8250df; }
   .flag-BLOCKER { background: #cf222e; color: white; }
   .flag-MERGE-CONFLICT { background: #ffebe9; color: #82071e; }
-  .flag-STALE { background: #fff8c5; color: #66533d; }
+  .flag-NO-RECENT-UPDATE { background: #fff8c5; color: #66533d; }
   .flag-QUESTION { background: #ddf4ff; color: #0550ae; }
   .flag-POSSIBLE-QUESTION { background: #fff1e5; color: #66533d; }
-  .flag-DRAFT, .flag-BOT, .flag-HIDE { background: #eaeef2; color: #57606a; }
+  .flag-DRAFT, .flag-BOT-AUTHORED, .flag-HIDE { background: #eaeef2; color: #57606a; }
   /* P3 advisory flags — distinct muted tones so the column is scannable
      but the flags don't compete with BLOCKER/MERGE-CONFLICT for attention. */
   .flag-NEEDS-LABEL { background: #ddf4ff; color: #0550ae; }
-  .flag-WAITING-FOR-AUTHOR { background: #fff8c5; color: #66533d; }
-  .flag-NO-ISSUE { background: #fff1e5; color: #66533d; }
+  .flag-AUTHORS-TURN { background: #fff8c5; color: #66533d; }
+  .flag-NO-APPROVED-ISSUE { background: #fff1e5; color: #66533d; }
   .flag-NO-TESTS { background: #fff1e5; color: #66533d; }
-  .flag-UNRESOLVED { background: #fff8c5; color: #66533d; }
+  .flag-UNRESOLVED-FROM-REVIEWER { background: #fff8c5; color: #66533d; }
   .flag-RESOLVED-W-O-REPLY { background: #ffebe9; color: #82071e; }
   .flag-COPILOT { background: white; border: 1px solid #d0d7de; }
   td a .flag-COPILOT:hover { text-decoration: underline; }

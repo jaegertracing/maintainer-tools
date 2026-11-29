@@ -5,16 +5,37 @@
 // signal). The Hidden bucket absorbs PRs that aren't actionable until the
 // contributor moves.
 //
-import { type CheckResult, type PullRequest, runAll } from '@jaegertracing/maintainer-tools-checks';
+import {
+  authorsTurn,
+  commitsOfAuthor,
+  hasLogin,
+  isDependencyBotLogin,
+  labelOnlyFailure,
+  mergeConflict,
+  needsIssue,
+  noTestsForCodeChange,
+  pullRequestsOfSameIssue,
+  type OpenPullRequests,
+  type PolicyAges,
+  resolvedWithoutReply,
+  staleOnAuthor,
+  supportingFacts,
+  type PullRequest,
+  ruleSet,
+  sameLogin,
+  OutputName,
+  unresolvedFromReviewer,
+  type Verdict,
+} from '@jaegertracing/maintainer-tools-checks';
 
-import { type CopilotReview, copilotReview } from './copilot.js';
-import { hasLogin, sameLogin } from './logins.js';
+import { type CopilotReview, copilotReview, recommendsApprovalOfHead } from './copilot.js';
 
 export type Bucket =
   | 'priority-authors'
   | 'review-requested-on-you'
   | 'changes-requested-revised'
   | 'youre-the-bottleneck'
+  | 'copilot-recommends-approval'
   | 'first-timer-awaiting'
   | 'codeowners-hits'
   | 'fyi'
@@ -26,6 +47,7 @@ export const BUCKET_ORDER: Bucket[] = [
   'review-requested-on-you',
   'changes-requested-revised',
   'youre-the-bottleneck',
+  'copilot-recommends-approval',
   'first-timer-awaiting',
   'codeowners-hits',
   'fyi',
@@ -38,6 +60,7 @@ export const BUCKET_LABELS: Record<Bucket, string> = {
   'review-requested-on-you': 'Review requested on you',
   'changes-requested-revised': 'You requested changes; author has revised',
   'youre-the-bottleneck': "You're the bottleneck",
+  'copilot-recommends-approval': 'Copilot recommends approval',
   'first-timer-awaiting': 'First-time contributors awaiting first response',
   'codeowners-hits': 'CODEOWNERS hits',
   fyi: 'Needs triage',
@@ -54,6 +77,8 @@ export const BUCKET_DESCRIPTIONS: Record<Bucket, string> = {
     'You submitted a Request changes review and the author has pushed or commented since, so the ball is back with you. Your review is also still blocking the merge until you clear it.',
   'youre-the-bottleneck':
     "You've reviewed this PR before, and the author has pushed a commit or commented since — it's waiting on you again.",
+  'copilot-recommends-approval':
+    'The Copilot review of the latest commit recommends approval, and no check hides the PR.',
   'first-timer-awaiting':
     "Author's first PR to the repo (GitHub-reported), and no maintainer has engaged with it yet.",
   'codeowners-hits': 'PR touches file paths you are configured as a CODEOWNER for.',
@@ -62,32 +87,13 @@ export const BUCKET_DESCRIPTIONS: Record<Bucket, string> = {
   hidden: 'Not actionable right now — draft, blocked, or flagged as waiting on the author.',
 };
 
-// Logins treated as "dependency bots" — PRs they open are reviewable
-// merges, just authored by a service account. They always land in their
-// own bucket, regardless of draft state, CI status, or merge conflicts, so
-// they never drown out human-authored PRs in CODEOWNERS hits / FYI and
-// never inflate Blocked-on-author with noise nobody needs to triage.
-// GraphQL's `login` field omits the `[bot]` suffix even for an installed
-// GitHub App — Renovate's own App reports as plain `renovate` — so the
-// unbracketed forms are what this GraphQL-only CLI actually sees.
-// `renovate-bot` is this org's self-hosted Renovate runner. The bracketed
-// forms are kept too, as defense against any non-GraphQL-sourced PR data
-// (fixtures, hand-written cache rows).
-const DEPENDENCY_BOT_LOGINS = new Set<string>([
-  'dependabot',
-  'dependabot[bot]',
-  'renovate',
-  'renovate[bot]',
-  'renovate-bot',
-  'renovate-bot[bot]',
-]);
-
 // High-priority buckets render expanded by default; low-priority collapsed.
 export const BUCKETS_EXPANDED_BY_DEFAULT = new Set<Bucket>([
   'priority-authors',
   'review-requested-on-you',
   'changes-requested-revised',
   'youre-the-bottleneck',
+  'copilot-recommends-approval',
   'first-timer-awaiting',
 ]);
 
@@ -99,6 +105,11 @@ export interface ClassifyContext {
   now: Date;
   // See TriageConfig.ignoreReviewRequestedOnYou.
   ignoreReviewRequestedOnYou: boolean;
+  // The pull requests that are classified together with this one. Without
+  // them no pull request is over a quota.
+  openPullRequests?: OpenPullRequests;
+  // The ages of the config. Without them every age has its default.
+  ages?: PolicyAges;
 }
 
 export interface ClassifiedPR {
@@ -106,11 +117,16 @@ export interface ClassifiedPR {
   bucket: Bucket;
   // Reasons the classifier picked this bucket (for tooltips/debugging).
   reasons: string[];
-  // Predicate results applied for hide rules and per-row flags.
-  checks: CheckResult[];
+  // The facts of the PR, which the hide rules, the row flags and the
+  // renderers read.
+  verdict: Verdict;
   // Inline row flags derived from PR state, not from a single predicate.
   flags: RowFlag[];
   facets: Facets;
+  // The other open PRs that share an issue with this one under the
+  // duplicates policy, ordered by number. The report lists them beside the
+  // issues of the PR.
+  pullRequestsOfSameIssue: Array<{ number: number; url: string }>;
   // Latest GitHub Copilot review verdict, parsed once here for every renderer.
   copilot: CopilotReview | null;
 }
@@ -139,11 +155,18 @@ export interface Facets {
 export type RowFlag = string;
 
 export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
-  const checks = runAll(pr, undefined, { now: ctx.now });
-  const flags = computeFlags(pr, checks, ctx);
+  const verdict = ruleSet.evaluate(pr, {
+    now: ctx.now,
+    openPullRequests: ctx.openPullRequests,
+    ages: ctx.ages,
+  });
+  const sharingIssue = pullRequestsOfSameIssue(pr, ctx.openPullRequests?.pullRequests ?? [])
+    .map(({ number, url }) => ({ number, url }))
+    .sort((left, right) => left.number - right.number);
+  const flags = computeFlags(pr, verdict, ctx, sharingIssue.length);
   const reasons: string[] = [];
 
-  // --- Hide rules first. Any predicate that declared hidesFromTriage wins
+  // --- Hide rules first. The `triage_hidden` output of the rules wins
   // unless an explicit "you" signal overrides (review-requested overrides
   // because GitHub's request is the strongest signal a maintainer can send).
   // ignoreReviewRequestedOnYou switches this signal off entirely — GitHub
@@ -154,10 +177,12 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
   const viewerReviews = pr.reviews.filter(
     (review) => review.author !== null && sameLogin(review.author, ctx.viewer),
   );
-  // A PR can trip more than one hide predicate at once (e.g. stale AND
+  // A PR can trip more than one hide predicate at once (e.g. conflicted AND
   // quota-exceeded); report all of them so the report doesn't silently
   // mask one behind whichever predicate happens to run first.
-  const hiddenByChecks = checks.filter((c) => c.triggered && c.hidesFromTriage);
+  const hideReasonsOfFacts = supportingFacts(verdict, OutputName.TriageHidden).map(
+    (fact) => `hide:${fact}`,
+  );
   const changesRequestedPending =
     latestReviewState(viewerReviews) === 'CHANGES_REQUESTED' &&
     !authorActedSinceViewerReview(pr, viewerReviews, ctx.viewer);
@@ -165,8 +190,7 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
 
   const hideReasons: string[] = [];
   if (pr.isDraft) hideReasons.push('draft');
-  hideReasons.push(...hiddenByChecks.map((c) => `hide:${c.id}`));
-  if (pr.labels.includes('waiting-for-author')) hideReasons.push('waiting-for-author');
+  hideReasons.push(...hideReasonsOfFacts);
   if (changesRequestedPending) hideReasons.push('changes-requested');
   if (isBotAuthor(pr) && !isDependencyBot(pr)) hideReasons.push('bot-authored');
   const facets: Facets = {
@@ -187,9 +211,10 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
     pr,
     bucket,
     reasons,
-    checks,
+    verdict,
     flags,
     facets,
+    pullRequestsOfSameIssue: sharingIssue,
     copilot,
   });
 
@@ -205,19 +230,14 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
   if (pr.isDraft && !explicitlyRequested) {
     return mk('hidden', ['draft']);
   }
-  if (hiddenByChecks.length > 0 && !explicitlyRequested) {
-    return mk(
-      'hidden',
-      hiddenByChecks.map((c) => `hide:${c.id}`),
-    );
-  }
-  if (pr.labels.includes('waiting-for-author') && !explicitlyRequested) {
-    return mk('hidden', ['waiting-for-author']);
+  if (hideReasonsOfFacts.length > 0 && !explicitlyRequested) {
+    return mk('hidden', hideReasonsOfFacts);
   }
   // The mirror of `changes-requested-revised` below: the viewer asked for
-  // changes and the author has not answered yet. That is waiting on the author,
-  // the same as the `waiting-for-author` label above, but derived from review
-  // state instead of from a label the nudge workflow has to apply first.
+  // changes and the author has not answered yet. `maintainer_spoke_last` hides such
+  // a PR when the run knows the viewer as a maintainer; this branch hides
+  // it for a viewer whom the run does not, such as a run that could not
+  // list the collaborators.
   // Without this the PR fell through to `fyi`, whose description is "needs a
   // first look" — the one thing it demonstrably does not need.
   if (!explicitlyRequested && changesRequestedPending) {
@@ -258,7 +278,14 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
     return mk('youre-the-bottleneck', reasons);
   }
 
-  // --- Priority 4: first-time contributors awaiting a first response.
+  // --- Priority 4: Copilot recommends approval, so the PR is among the
+  // cheapest to review.
+  if (recommendsApprovalOfHead(copilot, pr)) {
+    reasons.push('Copilot recommends approval of the latest commit');
+    return mk('copilot-recommends-approval', reasons);
+  }
+
+  // --- Priority 5: first-time contributors awaiting a first response.
   const noMaintainerActivity = !hasMaintainerActivity(pr, ctx.maintainers);
   if (noMaintainerActivity && authorLogin) {
     if (isFirstTimeContributor(pr)) {
@@ -267,13 +294,13 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
     }
   }
 
-  // --- Priority 5: PR touches files the viewer co-owns.
+  // --- Priority 6: PR touches files the viewer co-owns.
   if (anyFileMatches(pr.files, ctx.codeownerPaths)) {
     reasons.push('PR touches viewer CODEOWNERS paths');
     return mk('codeowners-hits', reasons);
   }
 
-  // --- Priority 6: catch-all for open PRs that don't trip a stronger signal.
+  // --- Priority 7: catch-all for open PRs that don't trip a stronger signal.
   return mk('fyi', ['no stronger signal']);
 }
 
@@ -290,9 +317,13 @@ function isBotAuthor(pr: PullRequest): boolean {
   return pr.author.login.endsWith('[bot]');
 }
 
+// The PRs of a dependency bot always land in their own bucket, regardless
+// of draft state, CI status, or merge conflicts, so they never drown out
+// human-authored PRs in CODEOWNERS hits / FYI and never inflate
+// Blocked-on-author with noise nobody needs to triage.
 function isDependencyBot(pr: PullRequest): boolean {
   if (!pr.author) return false;
-  return DEPENDENCY_BOT_LOGINS.has(pr.author.login.toLowerCase());
+  return isDependencyBotLogin(pr.author.login);
 }
 
 function isFirstTimeContributor(pr: PullRequest): boolean {
@@ -305,9 +336,8 @@ function isFirstTimeContributor(pr: PullRequest): boolean {
 // This matches the RFC's "no maintainer response" wording for the
 // first-response buckets: once someone from the team has engaged, the PR is
 // no longer in the "first response" state and should drop out of those
-// buckets. Subsequent staleness — e.g. a first-timer's reply that nobody
-// followed up on — is the job of the `stale_on_author` / nudge surfaces,
-// not this bucket.
+// buckets. A first-timer's reply that nobody followed up on stays in the
+// report in a later bucket, with the flag NO-RECENT-UPDATE once it is old.
 function hasMaintainerActivity(pr: PullRequest, maintainers: Set<string>): boolean {
   for (const r of pr.reviews) {
     if (r.author && hasLogin(maintainers, r.author)) return true;
@@ -343,10 +373,19 @@ function authorActedSinceViewerReview(
   // Did the author push commits after the viewer's review?
   const authorLogin = pr.author?.login;
   if (!authorLogin) return false;
-  const headCommittedAt = Date.parse(
-    pr.commits[pr.commits.length - 1]?.committedDate ?? pr.updatedAt,
-  );
-  if (headCommittedAt > latest) return true;
+  if (commitsOfAuthor(pr).some((commit) => Date.parse(commit.committedDate) > latest)) return true;
+  // Or answered in a review thread since? GitHub records such a reply as a
+  // review of the author.
+  for (const review of pr.reviews) {
+    if (
+      review.author &&
+      sameLogin(review.author, authorLogin) &&
+      !sameLogin(review.author, viewer) &&
+      Date.parse(review.submittedAt) > latest
+    ) {
+      return true;
+    }
+  }
   // Or commented since?
   for (const c of pr.comments) {
     if (
@@ -390,73 +429,67 @@ function anyFileMatches(files: string[], patterns: string[]): boolean {
   return files.some((f) => patterns.some((p) => matchesGlob(f, p)));
 }
 
-function computeFlags(pr: PullRequest, checks: CheckResult[], ctx: ClassifyContext): RowFlag[] {
+function computeFlags(
+  pr: PullRequest,
+  verdict: Verdict,
+  ctx: ClassifyContext,
+  otherPullRequestsOfSameIssue: number,
+): RowFlag[] {
   const flags: RowFlag[] = [];
-  flags.push(...issueFlags(pr, ctx));
+  flags.push(...issueFlags(pr, ctx, otherPullRequestsOfSameIssue));
   if (pr.isDraft) flags.push('DRAFT');
-  if (isBotAuthor(pr) || isDependencyBot(pr)) flags.push('BOT');
+  if (isBotAuthor(pr) || isDependencyBot(pr)) flags.push('BOT-AUTHORED');
   if (pr.labels.some((l) => l === 'release-blocker' || l === 'blocker')) flags.push('BLOCKER');
-  if (checks.some((c) => c.id === 'merge_conflict' && c.triggered)) flags.push('MERGE-CONFLICT');
-  if (checks.some((c) => c.id === 'stale_on_author' && c.triggered)) flags.push('STALE');
+  if (verdict.holds(mergeConflict)) flags.push('MERGE-CONFLICT');
+  if (verdict.holds(staleOnAuthor)) flags.push('NO-RECENT-UPDATE');
   if (pr.labels.includes('awaiting-maintainer-input')) flags.push('QUESTION');
-  if (pr.labels.includes('waiting-for-author')) flags.push('WAITING-FOR-AUTHOR');
+  if (verdict.holds(authorsTurn)) flags.push('AUTHORS-TURN');
 
   // P3 predicates: each fires as a visible row flag when triggered, so a
   // maintainer can spot it at a glance in the triage table. A predicate that
-  // also hides the PR does so through its own `hidesFromTriage`.
-  if (checks.some((c) => c.id === 'ci_failing' && c.triggered && c.labelOnlyFailure))
-    flags.push('NEEDS-LABEL');
-  if (checks.some((c) => c.id === 'no_linked_issue' && c.triggered)) flags.push('NO-ISSUE');
-  if (checks.some((c) => c.id === 'no_tests_for_code_change' && c.triggered)) {
-    flags.push('NO-TESTS');
-  }
-  if (checks.some((c) => c.id === 'unresolved_from_reviewer' && c.triggered)) {
-    flags.push('UNRESOLVED');
-  }
-  if (checks.some((c) => c.id === 'resolved_without_reply' && c.triggered)) {
+  // also hides the PR does so through a rule for `triage_hidden`.
+  if (verdict.holds(labelOnlyFailure)) flags.push('NEEDS-LABEL');
+  if (verdict.holds(needsIssue)) flags.push('NO-APPROVED-ISSUE');
+  if (verdict.holds(noTestsForCodeChange)) flags.push('NO-TESTS');
+  if (verdict.holds(unresolvedFromReviewer)) flags.push('UNRESOLVED-FROM-REVIEWER');
+  if (verdict.holds(resolvedWithoutReply)) {
     // Per the RFC, surface the offender count so a maintainer can decide
     // whether to re-open. Recomputed here from pr.reviewThreads rather
-    // than threaded through CheckResult — same data, no extra plumbing.
+    // than threaded through the verdict — same data, no extra plumbing.
     const count = countResolvedWithoutReply(pr);
     flags.push(`RESOLVED-W/O-REPLY: ${count}`);
   }
   return flags;
 }
 
-// Flags derived from the referenced-issue enrichment (cli/src/issues.ts).
-// Absent enrichment yields no flags rather than misleading ones.
-function issueFlags(pr: PullRequest, ctx: ClassifyContext): RowFlag[] {
-  const refs = pr.computed?.issueRefs;
-  if (!refs || refs.length === 0) return [];
+// Flags about the issues that GitHub closes when the PR is merged.
+function issueFlags(
+  pr: PullRequest,
+  ctx: ClassifyContext,
+  otherPullRequestsOfSameIssue: number,
+): RowFlag[] {
+  const issues = pr.linkedIssues ?? [];
   const flags: RowFlag[] = [];
-  const meta = pr.computed?.issueMeta ?? {};
   const author = pr.author?.login;
 
-  const colliding = pr.computed?.collidingPrs ?? [];
-  if (colliding.length > 0) flags.push(`ISSUE-COLLISION: ${colliding.length + 1}`);
+  if (otherPullRequestsOfSameIssue > 0) {
+    flags.push(`ISSUE-COLLISION: ${otherPullRequestsOfSameIssue + 1}`);
+  }
 
   // Self-filed only counts for outside contributors. A priority author filing
   // an issue and then fixing it is ordinary planned work, so flagging it would
   // fire on the expected PRs and mean nothing.
-  if (author && !isPriorityAuthor(ctx, author)) {
-    for (const ref of refs) {
-      const m = meta[`${ref.owner}/${ref.repo}#${ref.number}`];
-      if (m && !m.isPullRequest && m.author === author) {
-        flags.push('SELF-FILED');
-        break;
-      }
-    }
+  if (
+    author &&
+    !isPriorityAuthor(ctx, author) &&
+    issues.some((issue) => issue.author != null && sameLogin(issue.author, author))
+  ) {
+    flags.push('SELF-FILED');
   }
 
   // An open PR against an already-closed issue is either superseded by
   // whoever closed it or stale enough that the problem went away.
-  for (const ref of refs) {
-    const m = meta[`${ref.owner}/${ref.repo}#${ref.number}`];
-    if (m && m.state !== 'OPEN') {
-      flags.push('ISSUE-CLOSED');
-      break;
-    }
-  }
+  if (issues.some((issue) => issue.state !== 'OPEN')) flags.push('ISSUE-CLOSED');
   return flags;
 }
 

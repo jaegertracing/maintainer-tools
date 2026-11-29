@@ -12,11 +12,15 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-import { computeComposition, type PullRequest } from '@jaegertracing/maintainer-tools-checks';
+import {
+  computeComposition,
+  dcoMissing,
+  sameLogin,
+  type PullRequest,
+} from '@jaegertracing/maintainer-tools-checks';
 
 import { BUCKET_LABELS, BUCKET_ORDER, type ClassifiedPR } from '../buckets.js';
 import { copilotLabel, copilotTooltip } from '../copilot.js';
-import { sameLogin } from '../logins.js';
 import { diffSummary, renderDiff } from './diff.js';
 import { escape } from './escape.js';
 import { ageInDays, formatAge, hideReasonLabel, NO_PRIORITY_LABEL } from './shared.js';
@@ -128,8 +132,8 @@ export function buildTableRows(classified: ClassifiedPR[], opts: TableOptions): 
       updatedAt: pr.updatedAt.slice(0, 10),
       createdAt: pr.createdAt.slice(0, 10),
       labels: pr.labels,
-      issues: (pr.computed?.issueRefs ?? []).map((r) => issueLabel(r, pr)),
-      dco: c.checks.some((k) => k.id === 'dco_missing' && k.triggered) ? 'missing' : 'ok',
+      issues: (pr.linkedIssues ?? []).map((issue) => issueLabel(issue, pr)),
+      dco: c.verdict.holds(dcoMissing) ? 'missing' : 'ok',
       ci: (pr.statusCheckRollup ?? 'none').toLowerCase(),
       mergeable: pr.mergeable.toLowerCase(),
       openThreads: (pr.reviewThreads ?? []).filter((t) => !t.isResolved).length,
@@ -324,7 +328,7 @@ const TABLE_SCRIPT = `
     updatedAt: 'Date of the last update.',
     createdAt: 'Date the PR was opened.',
     labels: 'GitHub labels on the PR.',
-    issues: 'Issues the PR description claims to close.',
+    issues: 'Issues that GitHub closes when the PR is merged.',
   };
 
   const text = (title, field, extra) => Object.assign({ title, field, headerFilter: 'input' }, extra);
