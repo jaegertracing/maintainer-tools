@@ -63,3 +63,11 @@ export function quietPredicate(pr: PullRequest, context: PredicateContext): Base
 export function doNotExpirePredicate(pr: PullRequest): boolean {
   return pr.labels.includes(DO_NOT_EXPIRE_LABEL);
 }
+
+export function staleLabelPredicate(pr: PullRequest): boolean {
+  return pr.labels.includes('stale');
+}
+
+export function waitingForAuthorLabelPredicate(pr: PullRequest): boolean {
+  return pr.labels.includes('waiting-for-author');
+}

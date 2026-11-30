@@ -209,18 +209,29 @@ function exclusiveOutputsThatBothHoldViolations(ruleSet: RuleSet): RuleSetViolat
 // that the first plan leaves: a label age does not hold once the plan keeps
 // none of its labels.
 function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[] {
-  const outputs = RECONCILER_OUTPUT_NAMES.filter((name) =>
-    ruleSet.rules.some((rule) => isSameConclusion(rule.conclusion, { kind: 'output', name })),
+  const baseFactNamesByOutput = new Map(
+    RECONCILER_OUTPUT_NAMES.map((name) => [
+      name,
+      baseFactsAffecting(ruleSet.rules, { kind: 'output', name }),
+    ]),
   );
-  const names = [
-    ...new Set(
-      outputs.flatMap((name) => baseFactsAffecting(ruleSet.rules, { kind: 'output', name })),
-    ),
-  ];
   const labelAges = ruleSet.baseFacts.filter(
-    (baseFact) => baseFact.ageOf.length > 0 && names.includes(baseFact.name),
+    (baseFact) =>
+      baseFact.ageOf.length > 0 &&
+      [...baseFactNamesByOutput.values()].some((names) => names.includes(baseFact.name)),
   );
   if (labelAges.length === 0) return [];
+  // Only an output that reads a label age can differ between the two plans,
+  // and only the labels of that age decide whether the age still holds. The
+  // check leaves out every other output, because each base fact that it
+  // enumerates doubles its time.
+  const outputs = RECONCILER_OUTPUT_NAMES.filter((name) =>
+    labelAges.some(
+      (labelAge) =>
+        baseFactNamesByOutput.get(name)!.includes(labelAge.name) || labelAge.ageOf.includes(name),
+    ),
+  );
+  const names = [...new Set(outputs.flatMap((name) => baseFactNamesByOutput.get(name)!))];
   const planOf = (verdict: Verdict): string =>
     outputs.filter((name) => verdict.outputsThatHold.includes(name)).join(', ');
   const combinations = allPossibleBaseFacts(names);
