@@ -34,6 +34,6 @@
   },
   "dependencies": {
     "@octokit/graphql": "9.0.3",
-    "@octokit/graphql-schema": "15.26.0"
+    "@octokit/graphql-schema": "16.0.0"
   }
 }
