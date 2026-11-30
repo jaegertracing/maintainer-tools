@@ -2,6 +2,12 @@
   {
     "repo": "example/repo",
     "number": 1,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-31T10:00:00Z",
+    "headSha": "a000001",
+    "lastActivityByPersonAt": "2026-05-31T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -16,6 +22,12 @@
   {
     "repo": "example/repo",
     "number": 2,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-30T10:00:00Z",
+    "headSha": "a000002",
+    "lastActivityByPersonAt": "2026-05-30T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -30,6 +42,12 @@
   {
     "repo": "example/repo",
     "number": 3,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-31T11:00:00Z",
+    "headSha": "a000003",
+    "lastActivityByPersonAt": "2026-05-31T11:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [
@@ -75,6 +93,12 @@
   {
     "repo": "example/repo",
     "number": 4,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-29T10:00:00Z",
+    "headSha": "a000004",
+    "lastActivityByPersonAt": "2026-05-29T10:00:00.000Z",
+    "mergeable": "CONFLICTING",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [
@@ -100,6 +124,12 @@
   {
     "repo": "example/repo",
     "number": 5,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-28T10:00:00Z",
+    "headSha": "a000005",
+    "lastActivityByPersonAt": "2026-05-28T10:00:00.000Z",
+    "mergeable": "CONFLICTING",
+    "statusCheckRollup": null,
     "labelsNow": [],
     "plan": {
       "labels": [
@@ -137,6 +167,12 @@
   {
     "repo": "example/repo",
     "number": 6,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-25T10:00:00Z",
+    "headSha": "a000006",
+    "lastActivityByPersonAt": "2026-05-25T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "FAILURE",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -151,6 +187,12 @@
   {
     "repo": "example/repo",
     "number": 7,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-26T10:00:00Z",
+    "headSha": "a000007",
+    "lastActivityByPersonAt": "2026-05-26T10:00:00.000Z",
+    "mergeable": "UNKNOWN",
+    "statusCheckRollup": "FAILURE",
     "labelsNow": [],
     "plan": {
       "labels": [
@@ -188,6 +230,12 @@
   {
     "repo": "example/repo",
     "number": 8,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-27T10:00:00Z",
+    "headSha": "a000008",
+    "lastActivityByPersonAt": "2026-05-27T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [
       "missing-issue"
     ],
@@ -239,6 +287,12 @@
   {
     "repo": "example/repo",
     "number": 9,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-27T11:00:00Z",
+    "headSha": "a000009",
+    "lastActivityByPersonAt": "2026-05-27T11:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -253,6 +307,12 @@
   {
     "repo": "example/repo",
     "number": 10,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-04-22T12:00:00Z",
+    "headSha": "a000010",
+    "lastActivityByPersonAt": "2026-04-25T12:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [
       "pr-quota-reached",
       "waiting-for-author"
@@ -301,6 +361,12 @@
   {
     "repo": "example/repo",
     "number": 11,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-22T10:00:00Z",
+    "headSha": "a000011",
+    "lastActivityByPersonAt": "2026-05-20T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "PENDING",
     "labelsNow": [],
     "plan": {
       "labels": [
@@ -338,6 +404,12 @@
   {
     "repo": "example/repo",
     "number": 12,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-31T12:00:00Z",
+    "headSha": "a000012",
+    "lastActivityByPersonAt": "2026-05-31T12:00:00.000Z",
+    "mergeable": "CONFLICTING",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -352,6 +424,12 @@
   {
     "repo": "example/repo",
     "number": 13,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-31T13:00:00Z",
+    "headSha": "a000013",
+    "lastActivityByPersonAt": "2026-05-31T13:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -366,6 +444,12 @@
   {
     "repo": "example/repo",
     "number": 14,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-31T14:00:00Z",
+    "headSha": "a000014",
+    "lastActivityByPersonAt": "2026-05-31T14:05:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -380,6 +464,12 @@
   {
     "repo": "example/repo",
     "number": 15,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-25T10:00:00Z",
+    "headSha": "a000015",
+    "lastActivityByPersonAt": "2026-05-25T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -394,6 +484,12 @@
   {
     "repo": "example/repo",
     "number": 16,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-26T10:00:00Z",
+    "headSha": "a000016",
+    "lastActivityByPersonAt": "2026-05-26T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "FAILURE",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -408,6 +504,12 @@
   {
     "repo": "example/repo",
     "number": 17,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-26T10:00:00Z",
+    "headSha": "a000017",
+    "lastActivityByPersonAt": "2026-05-26T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "FAILURE",
     "labelsNow": [],
     "plan": {
       "labels": [],
@@ -422,6 +524,12 @@
   {
     "repo": "example/repo",
     "number": 18,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-02T10:00:00Z",
+    "headSha": "a000018",
+    "lastActivityByPersonAt": "2026-05-01T10:00:00.000Z",
+    "mergeable": "MERGEABLE",
+    "statusCheckRollup": "FAILURE",
     "labelsNow": [],
     "plan": {
       "labels": [
@@ -451,6 +559,12 @@
   {
     "repo": "example/repo",
     "number": 19,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-04T10:00:00Z",
+    "headSha": "a000019",
+    "lastActivityByPersonAt": "2026-05-03T10:00:00.000Z",
+    "mergeable": "CONFLICTING",
+    "statusCheckRollup": "SUCCESS",
     "labelsNow": [],
     "plan": {
       "labels": [

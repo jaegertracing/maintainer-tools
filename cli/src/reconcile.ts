@@ -40,6 +40,10 @@ Options:
                       comment as the author would see it.
   --output <path>     Where to write the report. Pass \`-\` for stdout.
                       Default: ./reconcile.{html,md,json} (based on --format).
+  --json-output <path>
+                      Write the JSON report to this file as well, whatever
+                      --format is, so that one run gives both a report to
+                      read and the plan of every pull request.
   --no-cache          Bypass the SQLite cache for this run.
   --save-snapshot <path>
                       Save the snapshot of this run to a file: everything
@@ -68,6 +72,13 @@ function parseReconcileFormat(raw: string | undefined): ReconcileFormat {
   throw new Error(`--format must be \`html\`, \`md\` or \`json\` (got "${raw}")`);
 }
 
+function writeReport(path: string, payload: string): void {
+  const absPath = resolve(path);
+  mkdirSync(dirname(absPath), { recursive: true });
+  writeFileSync(absPath, payload);
+  log(`wrote ${absPath} (${payload.length} bytes)`);
+}
+
 export async function runReconcile(argv: string[]): Promise<void> {
   const { values } = parseArgs({
     args: argv,
@@ -76,6 +87,7 @@ export async function runReconcile(argv: string[]): Promise<void> {
       repo: { type: 'string' },
       format: { type: 'string' },
       output: { type: 'string' },
+      'json-output': { type: 'string' },
       'no-cache': { type: 'boolean', default: false },
       'save-snapshot': { type: 'string' },
       snapshot: { type: 'string' },
@@ -97,8 +109,16 @@ export async function runReconcile(argv: string[]): Promise<void> {
   const format = parseReconcileFormat(values.format);
   const output = values.output ?? `reconcile.${format}`;
   const snapshotPath = values.snapshot ?? values['save-snapshot'];
-  if (snapshotPath && output !== '-' && resolve(snapshotPath) === resolve(output)) {
-    throw new Error(`The snapshot and the report cannot be the same file: ${resolve(output)}.`);
+  const reportPaths = [output === '-' ? [] : output, values['json-output'] ?? []]
+    .flat()
+    .map((path) => resolve(path));
+  if (snapshotPath && reportPaths.includes(resolve(snapshotPath))) {
+    throw new Error(
+      `The snapshot and the report cannot be the same file: ${resolve(snapshotPath)}.`,
+    );
+  }
+  if (new Set(reportPaths).size < reportPaths.length) {
+    throw new Error(`--output and --json-output cannot be the same file: ${reportPaths[0]}.`);
   }
 
   const cfg = await loadConfigInteractive(values.config);
@@ -202,20 +222,19 @@ export async function runReconcile(argv: string[]): Promise<void> {
   const changed = reconciliations.filter(({ changes }) => changes.length > 0);
   log(`reconcile: ${reconciliations.length} open PR(s), ${changed.length} differ from the plan`);
 
+  const jsonReport = renderReconcileJson(reconciliations, snapshot.now);
   const payload =
     format === 'json'
-      ? renderReconcileJson(reconciliations)
+      ? jsonReport
       : format === 'md'
         ? renderReconcileMarkdown(reconciliations, snapshot.now, values.write === true)
         : renderReconcileHtml(reconciliations, snapshot.now, values.write === true);
   if (output === '-') {
     process.stdout.write(payload);
   } else {
-    const absPath = resolve(output);
-    mkdirSync(dirname(absPath), { recursive: true });
-    writeFileSync(absPath, payload);
-    log(`wrote ${absPath} (${payload.length} bytes)`);
+    writeReport(output, payload);
   }
+  if (values['json-output']) writeReport(values['json-output'], jsonReport);
 
   if (values.write && gitHub) {
     const applied = await applyChanges(reconciliations, createChangeWriter(gitHub.token), () =>

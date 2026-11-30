@@ -249,8 +249,15 @@ says whether it would be posted, which notifies the author, or whether the
 existing comment would be edited, which does not. The buttons at the top
 show only the cards with one kind of change, such as the PRs that would be
 closed. `--format md` and `--format json` write the same decisions as
-Markdown and as JSON; the JSON report has no time in it, so two runs over
-one snapshot can be compared byte for byte.
+Markdown and as JSON. The JSON report reads no clock: the only time that the
+run adds to it is the time at which the gathering ended, which a snapshot
+holds, so two runs over one snapshot can be compared byte for byte. `--json-output <path>` writes the JSON report to a
+second file, whatever the format of the first.
+
+The JSON report has one entry for each open PR, changed or not: its plan,
+the changes, the time at which the gathering ended, and the `updatedAt`,
+the head commit, the time of the last activity by a person, the mergeable
+state and the rollup that the PR had in that gathering.
 
 The reconciler owns six labels: `missing-issue`, `unapproved-issue`,
 `duplicate`, `pr-quota-reached`, `waiting-for-author` and `stale`. The
@@ -412,6 +419,16 @@ another event, unlike that workflow, therefore never finds a cache. A cache
 is used for one day, and the next run then starts from an
 empty one. A cache that is missing or expired costs requests and changes no
 result.
+
+### The plan of each run
+
+The job summary shows one run. Each run that gets as far as its report,
+and is not cancelled, also uploads its
+[JSON report](#reconciler-shadow-run-cli) as the workflow artifact
+`lifecycle-reconciler-plan`, which GitHub keeps for up to 30 days. The reports
+of many runs show how the plan of a PR changes over time. That matters
+most for a shadow run: it writes no label, so a label that the rules plan,
+drop and plan again leaves no trace on the PR.
 
 ---
 
