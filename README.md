@@ -106,7 +106,7 @@ Schema:
 | `cachePath`                  | `string`              | Override the on-disk SQLite cache path. Default: `$XDG_CACHE_HOME/maintainer-tools/pr-cache.sqlite`.                                                                                                                                                                                                                                                                                                                                           |
 | `priorityLabels`             | `string[]`            | Ordered list of GitHub labels used as priority tiers, highest to lowest (e.g. `["priority:high", "priority:medium", "priority:low"]`). When non-empty, the report adds a **priority grouping level** between repo and bucket: each PR is placed in the first matching tier; PRs carrying none of the listed labels fall into a separate **(no priority)** group rendered last. When omitted or empty, the report renders the flat bucket view. |
 | `ignoreReviewRequestedOnYou` | `boolean`             | Default `false`. Set `true` to disable the **Review requested on you** bucket — GitHub review requests can be sent by anyone (including the PR author), not just maintainers, so the signal is easy to game. When `true`, PRs with an outstanding request on you fall through to normal classification (and hide rules apply normally — no more override).                                                                                     |
-| `ages`                       | `{[age]: number}`     | The ages, in whole days, at which the policies act. `idleNoticeDays` (default 14): a PR whose author owes a reply, to a maintainer or in a review thread, or that has no approved issue, is idle when no person has acted on it for this long. `idleCloseDays` (default 7): an idle PR is closed this long after it got `stale`. An age that is left out has its default.                                                                      |
+| `ages`                       | `{[age]: number}`     | The ages, in whole days, at which the policies act. `idleNoticeDays` (default 14): a PR whose author owes a reply, to a maintainer or in a review thread, or owes a push, for a red CI or a conflict, or that has no approved issue, is idle when no person has acted on it for this long. `idleCloseDays` (default 7): an idle PR is closed this long after it got `stale`. An age that is left out has its default.                          |
 
 Starter files: [`cli/config.example.json`](cli/config.example.json) (generic template) and [`cli/config.example.jaeger.json`](cli/config.example.jaeger.json) (Jaeger org).
 
@@ -258,21 +258,63 @@ when each one, the comment and the closing hold.
 
 The reconciler closes a PR in one way only. A PR is idle when no person has
 commented on it, reviewed it or pushed to it for `idleNoticeDays`, and the next
-step is one that its author can take. The next step is the author's in two
-cases. In the first, the author owes a reply: a maintainer spoke last, or
-an unresolved review thread, of GitHub Copilot too, has a last comment that
-is not the author's. In the second, the PR needs an issue, which is the
-state that `missing-issue` and `unapproved-issue` mark. An idle PR gets
-`stale`, and the comment tells the author when the PR will be closed. The
-PR is closed when it is still idle after it has carried `stale` for
-`idleCloseDays`. Activity by a person takes `stale` away, and the count of
-`idleNoticeDays` starts again.
+step is one that its author can take. The next step is the author's in
+three cases. In the first, the author owes a reply: a maintainer spoke
+last, or an unresolved review thread, of GitHub Copilot too, has a last
+comment that is not the author's. In the second, the PR needs an issue,
+which is the state that `missing-issue` and `unapproved-issue` mark. In the
+third, the author owes a push: the CI of the head commit is red, or the PR
+has a conflict with the base branch. An idle PR gets `stale`, and the
+comment tells the author when the PR will be closed. The PR is closed when
+it is still idle after it has carried `stale` for `idleCloseDays`. Activity
+by a person takes `stale` away, and the count of `idleNoticeDays` starts
+again.
 
-A PR that waits for a maintainer never gets `stale`, however long it waits.
-A duplicate and a PR over the quota wait for another PR, so neither state
-makes a PR idle. The label `do-not-expire` keeps a PR from `stale` and from
-the closing. `idleNoticeDays` and `idleCloseDays` are [`ages`](#configuration) of
-the config.
+The CI is red when the status check rollup of the head commit is `FAILURE`
+or `ERROR`, whichever check failed and whether or not the base branch
+requires it. A rollup that is pending, expected or green is not red, and
+neither is a commit without checks. The reconciler reads the rollup and no
+single check, because the list of open PRs returns the rollup, and a run
+on every event then fetches a PR again for its checks only when its rollup
+changes. The triage report
+reads the required checks one by one instead, as `ci_failing`. A draft, an
+approved PR and the PR of a maintainer owe the push like any other. Two
+kinds of PR do not:
+
+- A PR of a dependency bot, for a red CI and for a conflict, because the
+  bot rebases and retries by itself.
+- A PR without a `changelog:` label, for a red CI only. The label check of
+  the Jaeger repositories fails without the label, and only a maintainer
+  can add it, so the red CI of such a PR may not be the author's to fix.
+
+The second exception is a known limit: a repository that does not use
+`changelog:` labels never gets `stale` for a red CI, only for a conflict.
+
+A PR that only waits for a maintainer never gets `stale`, however long it
+waits. A duplicate and a PR over the quota wait for another PR, so neither
+state makes a PR idle. The label `do-not-expire` keeps a PR from `stale`
+and from the closing. `idleNoticeDays` and `idleCloseDays` are
+[`ages`](#configuration) of the config.
+
+GitHub does not always have an answer. It reports the mergeable state as
+unknown while it computes it, and the rollup as pending or expected while
+checks of the latest commit run again. A run that read either as "no
+conflict" or "not red" would take `stale` away, and the notice period
+would start again with the next answer. The run therefore decides from the
+last answer that GitHub gave for the same commit, which the
+[cache](#the-cache-between-runs) holds. A PR whose latest commit has had no
+answer yet has no conflict and no red CI. The cost is that a PR can be
+closed while a new run of its checks is in progress, when the end of its
+notice period falls in those minutes.
+
+A PR that owes a push is not told that nothing blocks it. When the reason
+of the comment goes away while the CI is red or the branch has a conflict,
+as the rules above count them, the run minimizes its comment and posts
+nothing, whatever that comment reported. That happens
+when a person comments on a `stale` PR and nobody pushes. It also happens
+when the comment was about something else, such as a missing issue that
+the author has linked since. A red CI on a PR without a `changelog:` label
+is not an owed push, so such a PR is told that nothing blocks it.
 
 The run posts a new comment when the author has not been told about a
 reason, when it closes the PR, and when nothing blocks the PR any more. It
@@ -338,12 +380,12 @@ run reconciles all open PRs, so the next run for any reason sees the review.
 
 ### Inputs
 
-| Input              | Default               | Meaning                                                                                                                                                  |
-| ------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).                                             |
-| `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                                                    |
-| `idle-notice-days` | `14`                  | The days without activity by a person after which a PR gets `stale`, if its author owes a reply or it has no approved issue. A whole number, at least 1. |
-| `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number, at least 1.                                |
+| Input              | Default               | Meaning                                                                                                                                                             |
+| ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).                                                        |
+| `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                                                               |
+| `idle-notice-days` | `14`                  | The days without activity by a person after which a PR gets `stale`, if its author owes a reply or a push, or it has no approved issue. A whole number, at least 1. |
+| `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number, at least 1.                                           |
 
 ### The cache between runs
 
@@ -467,17 +509,17 @@ nothing needs to be said.
 The shared library of PR-state checks. Each predicate is a pure function
 of a PR's current GraphQL state.
 
-| ID                         | What it detects                                                                                                                                                                                                                          | Used by                                                    |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `dco_missing`              | A non-merge commit lacks `Signed-off-by:`.                                                                                                                                                                                               | Triage (hides), pr-weekly-digest (item)                    |
-| `ci_failing`               | A required check of the head commit fails. When neither the PR nor a gathered PR of its repository has a required check, or the check contexts lack `isRequired`, the status check rollup is `FAILURE` or `ERROR`.                       | Triage (hides), pr-weekly-digest (item)                    |
-| `merge_conflict`           | `mergeable === CONFLICTING`.                                                                                                                                                                                                             | Triage (hides), pr-weekly-digest (item)                    |
-| `over_quota`               | The PR is beyond the tiered quota of open PRs of its author, by its rank among them.                                                                                                                                                     | Triage (hides)                                             |
-| `description_empty`        | PR body is empty or just template stubs.                                                                                                                                                                                                 | Triage (hides), pr-weekly-digest (item)                    |
-| `no_linked_issue`          | A PR that carries the `missing-issue` label, whatever its other labels. Otherwise, a PR with no `Fixes/Closes/Resolves #N` in the body, unless it is labelled `docs` / `documentation` / `ci` / `trivial` / `chore` / `no-issue-needed`. | Without the `missing-issue` label: pr-weekly-digest (item) |
-| `no_tests_for_code_change` | Source files changed but no test files touched. Exempt for `docs` / `documentation` / `ci` / `trivial` / `chore` labelled PRs.                                                                                                           | pr-weekly-digest (item), triage (row flag)                 |
-| `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is.                                                                                                                                        | pr-weekly-digest (item), triage (row flag)                 |
-| `resolved_without_reply`   | Author resolved one or more review threads without posting a reply to the reviewer.                                                                                                                                                      | Triage (row flag with count)                               |
+| ID                         | What it detects                                                                                                                                                                                                                          | Used by                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `dco_missing`              | A non-merge commit lacks `Signed-off-by:`.                                                                                                                                                                                               | Triage (hides), pr-weekly-digest (item)                       |
+| `ci_failing`               | A required check of the head commit fails. When neither the PR nor a gathered PR of its repository has a required check, or the check contexts lack `isRequired`, the status check rollup is `FAILURE` or `ERROR`.                       | Triage (hides), pr-weekly-digest (item)                       |
+| `merge_conflict`           | `mergeable === CONFLICTING`.                                                                                                                                                                                                             | Triage (hides), pr-weekly-digest (item), reconciler (`stale`) |
+| `over_quota`               | The PR is beyond the tiered quota of open PRs of its author, by its rank among them.                                                                                                                                                     | Triage (hides)                                                |
+| `description_empty`        | PR body is empty or just template stubs.                                                                                                                                                                                                 | Triage (hides), pr-weekly-digest (item)                       |
+| `no_linked_issue`          | A PR that carries the `missing-issue` label, whatever its other labels. Otherwise, a PR with no `Fixes/Closes/Resolves #N` in the body, unless it is labelled `docs` / `documentation` / `ci` / `trivial` / `chore` / `no-issue-needed`. | Without the `missing-issue` label: pr-weekly-digest (item)    |
+| `no_tests_for_code_change` | Source files changed but no test files touched. Exempt for `docs` / `documentation` / `ci` / `trivial` / `chore` labelled PRs.                                                                                                           | pr-weekly-digest (item), triage (row flag)                    |
+| `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is.                                                                                                                                        | pr-weekly-digest (item), triage (row flag)                    |
+| `resolved_without_reply`   | Author resolved one or more review threads without posting a reply to the reviewer.                                                                                                                                                      | Triage (row flag with count)                                  |
 
 "Hides" means the predicate sends matching PRs to the triage report's
 **Hidden** bucket (still visible if you expand it; the reason chip(s) show

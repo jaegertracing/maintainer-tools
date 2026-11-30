@@ -8,6 +8,11 @@ import type { HeadCheckRun, OpenPullRequests, PredicateContext, PullRequest } fr
 // than being hidden as "CI failing".
 const LABEL_GATE_PATTERNS = [/check.?label/i, /verify.?pr.?label/i, /label.?check/i];
 
+// A maintainer classifies a pull request for the release notes with one
+// label that has this prefix, and the label gate of the Jaeger repositories
+// fails on a pull request without one.
+const CHANGELOG_LABEL_PREFIX = 'changelog:';
+
 // Conclusions that mean "this check is actively broken". null means
 // in-progress/skipped/neutral — not a failure. 'success' is not failing.
 const FAILING_CONCLUSIONS = new Set([
@@ -30,8 +35,8 @@ function isFailing(check: HeadCheckRun): boolean {
   return check.conclusion !== null && FAILING_CONCLUSIONS.has(check.conclusion);
 }
 
-function isRollupFailing(pr: PullRequest): boolean {
-  return pr.statusCheckRollup === 'FAILURE' || pr.statusCheckRollup === 'ERROR';
+function isRollupFailing(rollup: PullRequest['statusCheckRollup']): boolean {
+  return rollup === 'FAILURE' || rollup === 'ERROR';
 }
 
 // Require at least one failing check (guards against empty-array edge case)
@@ -142,7 +147,7 @@ function summaryOfNames(checks: HeadCheckRun[]): string {
 
 function ciFailingOfRollup(pr: PullRequest): BaseFactValue {
   const rollup = pr.statusCheckRollup;
-  if (!isRollupFailing(pr)) {
+  if (!isRollupFailing(rollup)) {
     return {
       holds: false,
       summary: rollup ? `CI status rollup is ${rollup}` : 'No CI status checks reported',
@@ -176,6 +181,28 @@ export function ciFailingPredicate(pr: PullRequest, context: PredicateContext): 
 
 export function labelOnlyFailurePredicate(pr: PullRequest, context: PredicateContext): boolean {
   const requiredChecks = decidingRequiredChecks(pr, context);
-  if (requiredChecks === undefined) return isRollupFailing(pr) && isLabelOnlyFailureOfRollup(pr);
+  if (requiredChecks === undefined)
+    return isRollupFailing(pr.statusCheckRollup) && isLabelOnlyFailureOfRollup(pr);
   return areAllLabelGates(requiredChecks.filter(isFailing));
+}
+
+// `rollup_failing` holds for any failed check, required or not, because it
+// reads only the rollup state, which the list query returns. While checks
+// run again it reads `lastSettledRollup`, the rollup of the run before, so
+// that a new run does not take `stale` away and start its notice period
+// again.
+export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
+  const holds = isRollupFailing(pr.lastSettledRollup ?? pr.statusCheckRollup);
+  return {
+    holds,
+    summary: pr.statusCheckRollup
+      ? `CI status rollup is ${pr.statusCheckRollup}` +
+        (pr.lastSettledRollup ? `, and it was ${pr.lastSettledRollup} before` : '')
+      : 'No CI status checks reported',
+    details: holds ? 'The checks of the latest commit failed.' : undefined,
+  };
+}
+
+export function hasChangelogLabelPredicate(pr: PullRequest): boolean {
+  return pr.labels.some((label) => label.startsWith(CHANGELOG_LABEL_PREFIX));
 }

@@ -15,7 +15,7 @@ import type { PrCache } from '@jaegertracing/maintainer-tools-checks/cache';
 
 import { log } from './log.js';
 import { fetchMergedCounts } from './quota.js';
-import { scanRepos } from './scan.js';
+import { scanRepos, withSettledAnswers } from './scan.js';
 
 // A TriageSnapshot is everything that a triage run takes from GitHub and from
 // the clock, as plain data. A run that loads the snapshot from a file makes no
@@ -81,7 +81,12 @@ export async function gatherSnapshot(
   if (opts.singlePr) {
     const ref = opts.singlePr;
     log(`single PR mode: ${ref.owner}/${ref.repo}#${ref.number} (bypassing list query)`);
-    const fresh = await client.fetchPullRequest(ref.owner, ref.repo, ref.number);
+    // The next scan can serve this entry, so it keeps the settled answers
+    // of the entry that it replaces.
+    const fresh = withSettledAnswers(
+      await client.fetchPullRequest(ref.owner, ref.repo, ref.number),
+      cache?.get(ref.owner, ref.repo, ref.number)?.pr,
+    );
     cache?.put(fresh);
     pullRequests = [fresh];
   } else {

@@ -271,7 +271,18 @@ its head commit, costs one more request for each further page of 100.
 Each check context carries whether the rules of the base branch require it
 for the PR. `ci_failing` holds when a required check fails, and
 `label_only_failure` holds when every failing required check is a label
-gate, so a failing optional job does not hide a PR.
+gate, so a failing optional job does not hide a PR. The triage report and
+the weekly digest read these two facts.
+
+The reconciler reads a different fact, `rollup_failing`, which holds when
+the status rollup of the head commit is `FAILURE` or `ERROR`. It reads no
+single check, so it also holds for a failing optional job. It is a fact of
+its own because the list query returns the rollup state: a PR that the scan
+serves from the cache has its current value, while the single checks of
+that PR can be old (see "The cache"). The reconciler cannot tell a
+failure of the label gate from another, so it ignores a failing rollup on a
+PR without a `changelog:` label. The fact `has_changelog_label` reads the
+labels of the PR for that.
 
 A check that ran more than once on the head commit counts by its latest
 run:
@@ -357,8 +368,24 @@ of the scan sees `UNKNOWN` only for a head commit whose state none of the
 three holds,
 and `merge_conflict` reads that as no conflict. The cost is that a conflict
 which a push to the base branch creates is not seen until a scan gets an
-answer other than `UNKNOWN`. The fetch of a single PR with `--pr` does not
-go through the scan and stores the state as GitHub reports it.
+answer other than `UNKNOWN`.
+
+The rollup state is settled in the same way for `rollup_failing`. While
+checks of a head commit run again, its rollup is `PENDING` or `EXPECTED`.
+That change of the rollup is one of the two cases in which the scan
+fetches a PR again for its checks; the other is the 30-minute bound of the
+triage report. The scan then stores the last rollup of finished checks of
+that head commit in the field `lastSettledRollup` of the PR. It takes that
+rollup from the list query, then from the cached PR. `rollup_failing`
+reads the field in place of a rollup that has not finished.
+`statusCheckRollup` stays what GitHub reported, so the triage report shows
+the checks as they are. A run with `--no-cache` has the rollup of its own
+list query and none of an earlier run.
+
+The fetch of a single PR with `--pr` and the fetch before a closing do not
+go through the scan. Each keeps the last settled mergeable state and
+rollup of the PR: the `--pr` fetch takes them from the cache entry, and
+the fetch before a closing from the PR of the scan.
 
 ### Who uses what
 
@@ -635,6 +662,11 @@ with `reconcile --write`.
   which a run in write mode would make them: labels added, labels removed,
   the comment, the closing. `reconcile()` in `reconciler/reconcile.ts` does
   both steps for every open PR.
+- **Resolved comment.** When the plan has no comment, `changesOf()` posts
+  the comment that nothing blocks the PR, unless `author_owes_push` holds,
+  which the `Plan` carries as `authorOwesPush`. In that case it posts
+  nothing and minimizes the comments of the reconciler, whatever the last
+  notice reported.
 - **Apply.** `applyChanges()` in `reconciler/apply.ts` makes the changes
   through a `ChangeWriter`, one PR after the other, with a pause after each
   change. A change that GitHub refuses ends the run, and the next run

@@ -111,6 +111,10 @@ function commentChanges(pr: PullRequest, plan: Plan): Change[] {
     // pull request that has no comment of the reconciler was never told
     // otherwise by it, and the comment of a replaced action is left as it is.
     if (!commentsOfBot.some((comment) => comment.isOfReconciler)) return [];
+    // A pull request without a comment of the plan can still owe a push, for
+    // example when a person commented on a stale pull request and nobody
+    // pushed. Something blocks it then, so nothing is posted.
+    if (plan.authorOwesPush) return minimizeChangesExcept(undefined, visibleComments);
     return isPosted(RESOLVED_COMMENT_BODY)
       ? minimizeChangesExcept(newestCommentOfBot, visibleComments)
       : newCommentInPlaceOf(RESOLVED_COMMENT_BODY, visibleComments);

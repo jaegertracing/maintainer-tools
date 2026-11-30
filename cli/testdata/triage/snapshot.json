@@ -978,6 +978,116 @@
         }
       ],
       "reviewThreads": []
+    },
+    {
+      "repo": {
+        "owner": "example",
+        "name": "repo"
+      },
+      "number": 18,
+      "title": "Retry the flush of the exporter",
+      "url": "https://github.com/example/repo/pull/18",
+      "author": {
+        "login": "nina",
+        "typename": "User"
+      },
+      "authorAssociation": "CONTRIBUTOR",
+      "isDraft": false,
+      "mergeable": "MERGEABLE",
+      "createdAt": "2026-05-01T10:00:00Z",
+      "updatedAt": "2026-05-02T10:00:00Z",
+      "labels": ["changelog:bugfix-or-minor-feature"],
+      "additions": 30,
+      "deletions": 2,
+      "changedFiles": 2,
+      "files": ["src/flush.go", "src/flush_test.go"],
+      "statusCheckRollup": "FAILURE",
+      "headCheckRuns": [
+        {
+          "name": "unit",
+          "conclusion": "failure",
+          "isRequired": true
+        }
+      ],
+      "commits": [
+        {
+          "sha": "a000018",
+          "messageHeadline": "Retry the flush of the exporter",
+          "messageBody": "Signed-off-by: Nina <nina@example.com>",
+          "authorEmail": "nina@example.com",
+          "committedDate": "2026-05-01T10:00:00Z",
+          "parents": 1
+        }
+      ],
+      "reviewRequests": [],
+      "reviews": [],
+      "comments": [],
+      "body": "The exporter gave up after one failed flush. This change retries the flush.\n\nFixes #110",
+      "linkedIssues": [
+        {
+          "owner": "example",
+          "repo": "repo",
+          "number": 110,
+          "state": "OPEN",
+          "labels": ["help wanted"]
+        }
+      ],
+      "reviewThreads": []
+    },
+    {
+      "repo": {
+        "owner": "example",
+        "name": "repo"
+      },
+      "number": 19,
+      "title": "Sort the services in the dropdown",
+      "url": "https://github.com/example/repo/pull/19",
+      "author": {
+        "login": "oscar",
+        "typename": "User"
+      },
+      "authorAssociation": "CONTRIBUTOR",
+      "isDraft": false,
+      "mergeable": "CONFLICTING",
+      "createdAt": "2026-05-03T10:00:00Z",
+      "updatedAt": "2026-05-04T10:00:00Z",
+      "labels": [],
+      "additions": 12,
+      "deletions": 4,
+      "changedFiles": 2,
+      "files": ["src/dropdown.go", "src/dropdown_test.go"],
+      "statusCheckRollup": "SUCCESS",
+      "headCheckRuns": [
+        {
+          "name": "unit",
+          "conclusion": "success",
+          "isRequired": true
+        }
+      ],
+      "commits": [
+        {
+          "sha": "a000019",
+          "messageHeadline": "Sort the services in the dropdown",
+          "messageBody": "Signed-off-by: Oscar <oscar@example.com>",
+          "authorEmail": "oscar@example.com",
+          "committedDate": "2026-05-03T10:00:00Z",
+          "parents": 1
+        }
+      ],
+      "reviewRequests": [],
+      "reviews": [],
+      "comments": [],
+      "body": "The dropdown listed the services in the order of their first span. This change sorts them by name.\n\nFixes #111",
+      "linkedIssues": [
+        {
+          "owner": "example",
+          "repo": "repo",
+          "number": 111,
+          "state": "OPEN",
+          "labels": ["help wanted"]
+        }
+      ],
+      "reviewThreads": []
     }
   ],
   "mergedCounts": {

@@ -458,6 +458,269 @@ for (const { name, pr, others, mergedCounts, changes: expected } of idleCases) {
   });
 }
 
+// A pull request that meets the issue policy and on which no maintainer
+// spoke, so that only the rollup of its head commit and its mergeable state
+// can make it idle. Nobody has acted on it for 30 days.
+const CHANGELOG_LABEL = 'changelog:bugfix-or-minor-feature';
+const withRedRollup: Partial<PullRequest> = {
+  ...quietFor(30),
+  statusCheckRollup: 'FAILURE',
+  labels: [CHANGELOG_LABEL],
+};
+const withConflict: Partial<PullRequest> = { ...quietFor(30), mergeable: 'CONFLICTING' };
+const dependencyBot: PullRequest['author'] = { login: 'renovate', typename: 'Bot' };
+const LABEL_AND_NOTICE_OF_STALE = ['add label stale', 'create comment'];
+
+const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[] = [
+  {
+    name: 'a quiet pull request with a red rollup and a changelog label is labelled stale',
+    pr: pullRequest(withRedRollup),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
+    name: 'a quiet pull request whose rollup is ERROR is labelled stale',
+    pr: pullRequest({ ...withRedRollup, statusCheckRollup: 'ERROR' }),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
+    name: 'a quiet pull request with a red rollup and no changelog label is not stale',
+    pr: pullRequest({ ...withRedRollup, labels: [] }),
+    changes: [],
+  },
+  {
+    name: 'a label that only contains the changelog prefix is no changelog label',
+    pr: pullRequest({ ...withRedRollup, labels: ['needs-changelog:review'] }),
+    changes: [],
+  },
+  {
+    name: 'a quiet pull request with a pending rollup is not stale',
+    pr: pullRequest({ ...withRedRollup, statusCheckRollup: 'PENDING' }),
+    changes: [],
+  },
+  {
+    name: 'a quiet pull request with a conflict is labelled stale',
+    pr: pullRequest(withConflict),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
+    name: 'a quiet pull request of a dependency bot with a red rollup is not stale',
+    pr: pullRequest({ ...withRedRollup, author: dependencyBot }),
+    changes: [],
+  },
+  {
+    name: 'a quiet pull request of a dependency bot with a conflict is not stale',
+    pr: pullRequest({ ...withConflict, author: dependencyBot }),
+    changes: [],
+  },
+  {
+    name: 'a quiet draft with a red rollup is labelled stale',
+    pr: pullRequest({ ...withRedRollup, isDraft: true }),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
+    name: 'a quiet pull request with a red rollup that a maintainer approved is labelled stale',
+    pr: pullRequest({
+      ...withRedRollup,
+      reviews: [
+        {
+          author: 'maintainer',
+          authorIsBot: false,
+          state: 'APPROVED',
+          submittedAt: daysAgo(20),
+        },
+      ],
+    }),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
+    name: 'a quiet pull request of a maintainer with a red rollup is labelled stale',
+    pr: pullRequest({ ...withRedRollup, author: { login: 'maintainer', typename: 'User' } }),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
+    name: 'a pull request with a red rollup on which a person commented 5 days ago is not stale',
+    pr: pullRequest({
+      ...withRedRollup,
+      comments: [
+        {
+          id: 'a1',
+          author: 'contributor',
+          authorIsBot: false,
+          createdAt: daysAgo(5),
+          body: 'Ping.',
+        },
+      ],
+    }),
+    changes: [],
+  },
+  {
+    name: 'a quiet pull request with a red rollup that carries do-not-expire is not stale',
+    pr: pullRequest({ ...withRedRollup, labels: [CHANGELOG_LABEL, 'do-not-expire'] }),
+    changes: [],
+  },
+  {
+    name: 'a pull request that has carried stale for 8 days and still has a red rollup is closed',
+    pr: pullRequest({
+      ...withRedRollup,
+      labels: [CHANGELOG_LABEL, 'stale'],
+      labelEvents: carrying(8, 'stale').labelEvents,
+    }),
+    changes: ['create comment', 'close'],
+  },
+  {
+    name: 'a pull request whose checks run again after a red rollup is closed when its notice period ends',
+    pr: pullRequest({
+      ...withRedRollup,
+      statusCheckRollup: 'PENDING',
+      lastSettledRollup: 'FAILURE',
+      labels: [CHANGELOG_LABEL, 'stale'],
+      labelEvents: carrying(8, 'stale').labelEvents,
+    }),
+    changes: ['create comment', 'close'],
+  },
+  {
+    name: 'a quiet pull request whose checks run again after a green rollup is not stale',
+    pr: pullRequest({
+      ...withRedRollup,
+      statusCheckRollup: 'EXPECTED',
+      lastSettledRollup: 'SUCCESS',
+    }),
+    changes: [],
+  },
+];
+
+for (const { name, pr, changes: expected } of authorOwesPushCases) {
+  test(name, () => {
+    assert.deepEqual(changes(pr), expected);
+  });
+}
+
+const CLOSING_NOTICE_OF_STALE =
+  'This pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.';
+const commentsOfAuthorOwesPush: [reason: string, pr: PullRequest, expectedDetails: string][] = [
+  ['a red rollup', pullRequest(withRedRollup), '- The checks of the latest commit failed.'],
+  [
+    'a conflict',
+    pullRequest(withConflict),
+    '- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.',
+  ],
+];
+
+for (const [reason, pr, expectedDetails] of commentsOfAuthorOwesPush) {
+  test(`the comment of a quiet pull request with ${reason} lists the silence and the reason, and says when it is closed`, () => {
+    assert.equal(
+      plan(pr).comment,
+      [
+        LIFECYCLE_COMMENT_MARKER,
+        '@contributor, this pull request needs attention.',
+        '',
+        '- No person has commented on this pull request or pushed to it for 14 days.',
+        expectedDetails,
+        '',
+        CLOSING_NOTICE_OF_STALE,
+      ].join('\n'),
+    );
+  });
+}
+
+// A pull request that got `stale` and its notice 3 days ago, for a red
+// rollup or for a conflict. Each case changes what happened since.
+function staleFor(reason: Partial<PullRequest>): Partial<PullRequest> {
+  return {
+    ...reason,
+    labels: [...(reason.labels ?? []), 'stale'],
+    labelEvents: carrying(3, 'stale').labelEvents,
+    comments: [reconcilerComment('c1', 3, plan(pullRequest(reason)).comment!)],
+  };
+}
+const commentOfPersonYesterday: Comment = {
+  id: 'a1',
+  author: 'contributor',
+  authorIsBot: false,
+  createdAt: daysAgo(1),
+  body: 'Ping.',
+  isMinimized: false,
+};
+const NOTICE_IS_MINIMIZED_AND_NOTHING_IS_POSTED = ['remove label stale', 'minimize comment c1'];
+
+const casesOfStaleThatGoesWhileThePushIsOwed: { name: string; pr: PullRequest }[] = [
+  {
+    name: 'a person commented and the rollup is still red',
+    pr: pullRequest({
+      ...staleFor(withRedRollup),
+      comments: [...staleFor(withRedRollup).comments!, commentOfPersonYesterday],
+    }),
+  },
+  {
+    name: 'a person commented and the conflict is still there',
+    pr: pullRequest({
+      ...staleFor(withConflict),
+      comments: [...staleFor(withConflict).comments!, commentOfPersonYesterday],
+    }),
+  },
+];
+
+for (const { name, pr } of casesOfStaleThatGoesWhileThePushIsOwed) {
+  test(`a stale pull request is not told that nothing blocks it when ${name}`, () => {
+    assert.deepEqual(changes(pr), NOTICE_IS_MINIMIZED_AND_NOTHING_IS_POSTED);
+  });
+}
+
+test('a stale pull request is told that nothing blocks it when its author pushed and the rollup is green', () => {
+  const pushedYesterday = pullRequest().commits;
+  const pr = pullRequest({
+    ...staleFor(withRedRollup),
+    statusCheckRollup: 'SUCCESS',
+    commits: pushedYesterday,
+  });
+  const planned = changesOf(pr, plan(pr));
+
+  assert.deepEqual(planned.map(print), [
+    'remove label stale',
+    'create comment',
+    'minimize comment c1',
+  ]);
+  assert.deepEqual(planned[1], { kind: 'create comment', body: RESOLVED_COMMENT_BODY });
+});
+
+test('a pull request whose minimized notice reported a red rollup is told that nothing blocks it when the rollup turns green', () => {
+  const noticeOfRedRollup = staleFor(withRedRollup).comments![0]!;
+  const afterStaleWent = {
+    labels: [CHANGELOG_LABEL],
+    comments: [{ ...noticeOfRedRollup, isMinimized: true }, commentOfPersonYesterday],
+  };
+
+  assert.deepEqual(changes(pullRequest({ ...afterStaleWent, statusCheckRollup: 'FAILURE' })), []);
+  assert.deepEqual(changes(pullRequest({ ...afterStaleWent, statusCheckRollup: 'SUCCESS' })), [
+    'create comment',
+  ]);
+});
+
+test('a pull request that owes a push is not told that nothing blocks it, although its notice reported something else', () => {
+  // The notice reported a missing issue, which the author has linked since.
+  // The rollup is red on a pull request with a changelog label.
+  const pr = pullRequest({
+    statusCheckRollup: 'FAILURE',
+    labels: [CHANGELOG_LABEL, 'missing-issue', 'waiting-for-author'],
+    labelEvents: carrying(3, 'missing-issue', 'waiting-for-author').labelEvents,
+    comments: [reconcilerComment('c1', 3, EARLIER_NOTICE)],
+  });
+
+  assert.deepEqual(changes(pr), [
+    'remove label missing-issue',
+    'remove label waiting-for-author',
+    'minimize comment c1',
+  ]);
+});
+
+test('a stale pull request whose changelog label a maintainer removed owes no push and is told that nothing blocks it', () => {
+  // The rules ignore a red rollup on a pull request without a changelog
+  // label, so `author_owes_push` does not hold although the rollup is red.
+  const pr = pullRequest({ ...staleFor(withRedRollup), labels: ['stale'] });
+
+  assert.deepEqual(changes(pr), ['remove label stale', 'create comment', 'minimize comment c1']);
+});
+
 test('the comment of a quiet pull request without an issue lists both reasons and one deadline', () => {
   assert.equal(
     plan(pullRequest({ ...withoutIssue, ...quietFor(30) })).comment,
