@@ -96,6 +96,7 @@ runs:
         IDLE_CLOSE_DAYS: ${{ inputs.idle-close-days }}
         CACHE_DIRECTORY: ${{ runner.temp }}/lifecycle-reconciler-cache
         CONFIG_PATH: ${{ runner.temp }}/lifecycle-reconciler-config.json
+        PLAN_PATH: ${{ runner.temp }}/lifecycle-reconciler-plan/plan.json
       run: |
         # The command validates the ages of its config, so a value that is
         # not a number goes into the config as text and the command rejects
@@ -104,7 +105,8 @@ runs:
           --arg idleNoticeDays "$IDLE_NOTICE_DAYS" --arg idleCloseDays "$IDLE_CLOSE_DAYS" \
           '{repos: [$repo], cachePath: $cache,
             ages: ({$idleNoticeDays, $idleCloseDays} | map_values(tonumber? // .))}' > "$CONFIG_PATH"
-        arguments=(--config "$CONFIG_PATH" --format md --output "$GITHUB_STEP_SUMMARY")
+        arguments=(--config "$CONFIG_PATH" --format md --output "$GITHUB_STEP_SUMMARY"
+          --json-output "$PLAN_PATH")
         if [ "$WRITE" = "true" ]; then
           arguments+=(--write)
         fi
@@ -117,4 +119,21 @@ runs:
         path: ${{ runner.temp }}/lifecycle-reconciler-cache
         # Only the newest cache is ever restored.
         retention-days: 3
+        if-no-files-found: ignore
+
+    # A shadow run writes no label, so only the reports of several runs show
+    # a label that the rules plan, drop and plan again.
+    - name: Keep the plan of the run
+      # The step also runs after a failed step, because a run in write mode
+      # writes its report before its first change. A cancelled run uploads
+      # nothing.
+      if: ${{ !cancelled() }}
+      # The next run restores the cache only from a run that succeeded, so
+      # a plan that cannot be uploaded must not fail this one.
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: lifecycle-reconciler-plan
+        path: ${{ runner.temp }}/lifecycle-reconciler-plan
+        retention-days: 30
         if-no-files-found: ignore

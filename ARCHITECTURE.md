@@ -451,7 +451,8 @@ inputs, so the action and the CLI share the gathering, the cache, the plan
 and the write path. Its committed bundle therefore holds the code of the
 CLI and of `packages/checks`. The action is composite and not a JavaScript
 action because the steps that restore and save the cache call the `gh` CLI
-and `actions/upload-artifact`.
+and `actions/upload-artifact`. One more step uploads the JSON report of the
+run as an artifact, so that the plans of many runs can be compared.
 
 The workflow that a repository copies to use the action is the one that
 this repository runs.

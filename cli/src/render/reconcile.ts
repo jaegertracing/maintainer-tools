@@ -10,6 +10,8 @@ import {
 } from '@jaegertracing/maintainer-tools-checks';
 import type { Change, PullRequest, Reconciliation } from '@jaegertracing/maintainer-tools-checks';
 
+import { headShaOf } from '../scan.js';
+
 const CHANGE_KINDS: readonly Change['kind'][] = [
   'add label',
   'remove label',
@@ -125,15 +127,27 @@ export function renderReconcileMarkdown(
   return lines.join('\n');
 }
 
-// The JSON report holds what was decided for every pull request and has no
-// time of the run in it, so two runs over one snapshot can be compared byte
-// for byte.
-export function renderReconcileJson(reconciliations: readonly Reconciliation[]): string {
+// The JSON report reads no clock: `observedAt` is the time at which the
+// gathering ended, so two runs over one snapshot can be compared byte for
+// byte. `updatedAt`, `headSha`, `lastActivityByPersonAt`, `mergeable` and
+// `statusCheckRollup` let a reader of two reports tell why a plan changed:
+// with the pull request, after an act of a person, or while GitHub had not
+// settled the mergeable state or the rollup.
+export function renderReconcileJson(
+  reconciliations: readonly Reconciliation[],
+  now: string,
+): string {
   return (
     JSON.stringify(
       reconciliations.map(({ pr, plan, changes }) => ({
         repo: repoOf(pr),
         number: pr.number,
+        observedAt: now,
+        updatedAt: pr.updatedAt,
+        headSha: headShaOf(pr),
+        lastActivityByPersonAt: new Date(lastActivityByPersonAt(pr)).toISOString(),
+        mergeable: pr.mergeable,
+        statusCheckRollup: pr.statusCheckRollup,
         labelsNow: ownedLabelsOf(pr),
         plan,
         changes,

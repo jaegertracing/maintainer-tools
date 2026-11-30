@@ -115,7 +115,7 @@ export async function scanRepos(
   return { prs: all, cacheMisses: misses, cacheHits: hits };
 }
 
-function headShaOf(pr: PullRequest): string | null {
+export function headShaOf(pr: PullRequest): string | null {
   return pr.commits[pr.commits.length - 1]?.sha ?? null;
 }
 
