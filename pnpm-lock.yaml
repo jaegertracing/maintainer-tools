@@ -225,12 +225,6 @@ importers:
         specifier: 6.7.1
         version: 6.7.1
 
-  lifecycle-reconciler:
-    dependencies:
-      '@jaegertracing/maintainer-tools-checks':
-        specifier: workspace:*
-        version: link:../packages/checks
-
   packages/checks:
     dependencies:
       '@octokit/graphql':
@@ -239,6 +233,12 @@ importers:
       '@octokit/graphql-schema':
         specifier: 15.26.0
         version: 15.26.0
+
+  pr-lifecycle:
+    dependencies:
+      '@jaegertracing/maintainer-tools-checks':
+        specifier: workspace:*
+        version: link:../packages/checks
 
   pr-weekly-digest:
     dependencies:

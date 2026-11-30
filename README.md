@@ -15,12 +15,12 @@ event-reactive logic, no surprises on re-runs.
 
 ## What's shipped
 
-| Component                                                                | Lives in                | Who runs it                                               | Output                                                                                      |
-| ------------------------------------------------------------------------ | ----------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| **[Triage report (CLI)](#triage-report-cli)**                            | `cli/`                  | A maintainer, locally on demand                           | Self-contained HTML file grouping open PRs by attention category                            |
-| **[Reconciler shadow run (CLI)](#reconciler-shadow-run-cli)**            | `cli/`                  | A maintainer, locally on demand                           | Report of the labels, comments and closings that the lifecycle reconciler would apply       |
-| **[`lifecycle-reconciler` action](#lifecycle-reconciler-github-action)** | `lifecycle-reconciler/` | GitHub Actions, on PR, issue and comment events and daily | The same report in the job summary, and in write mode the changes themselves                |
-| **[`pr-weekly-digest` action](#pr-weekly-digest-github-action)**         | `pr-weekly-digest/`     | GitHub Actions, daily cron                                | One PR comment per `waiting-for-author` PR per ISO week, edited in place when state changes |
+| Component                                                        | Lives in            | Who runs it                                               | Output                                                                                      |
+| ---------------------------------------------------------------- | ------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **[Triage report (CLI)](#triage-report-cli)**                    | `cli/`              | A maintainer, locally on demand                           | Self-contained HTML file grouping open PRs by attention category                            |
+| **[Reconciler shadow run (CLI)](#reconciler-shadow-run-cli)**    | `cli/`              | A maintainer, locally on demand                           | Report of the labels, comments and closings that the lifecycle reconciler would apply       |
+| **[`pr-lifecycle` action](#pr-lifecycle-github-action)**         | `pr-lifecycle/`     | GitHub Actions, on PR, issue and comment events and daily | The same report in the job summary, and in write mode the changes themselves                |
+| **[`pr-weekly-digest` action](#pr-weekly-digest-github-action)** | `pr-weekly-digest/` | GitHub Actions, daily cron                                | One PR comment per `waiting-for-author` PR per ISO week, edited in place when state changes |
 
 All of them read the facts of the same [predicate catalog](#predicate-catalog).
 
@@ -416,7 +416,7 @@ each, and the points left are those of the budget that has the fewest.
 
 ---
 
-## `lifecycle-reconciler` GitHub Action
+## `pr-lifecycle` GitHub Action
 
 The action runs the [reconciler](#reconciler-shadow-run-cli) on the open
 PRs of the repository that calls it. It writes the report of the run to the
@@ -426,20 +426,20 @@ job summary. A run is a shadow run unless the `write` input is `true`.
 
 A repository needs one workflow file, which is copied from the workflow of
 this repository,
-[`.github/workflows/lifecycle-reconciler.yml`](.github/workflows/lifecycle-reconciler.yml),
+[`.github/workflows/pr-lifecycle.yml`](.github/workflows/pr-lifecycle.yml),
 with one change. This repository checks out and runs the action of its own
 default branch. Another repository replaces those two steps with the action
 pinned to a commit:
 
 ```yaml
 steps:
-  - uses: jaegertracing/maintainer-tools/lifecycle-reconciler@COMMIT_SHA
+  - uses: jaegertracing/maintainer-tools/pr-lifecycle@COMMIT_SHA
     with:
       idle-notice-days: 14
       idle-close-days: 7
 ```
 
-The file keeps its name, `lifecycle-reconciler.yml`, because the dispatch
+The file keeps its name, `pr-lifecycle.yml`, because the dispatch
 step names it.
 
 The workflow has two jobs. On a PR, issue or comment event the first job only
@@ -465,7 +465,7 @@ run reconciles all open PRs, so the next run for any reason sees the review.
 
 A run fetches in full only the PRs that changed since the previous run. It
 keeps the rest in the SQLite cache of the CLI, which each run uploads as
-the workflow artifact `lifecycle-reconciler-cache` and the next run
+the workflow artifact `pr-lifecycle-cache` and the next run
 downloads. A run takes the cache only from a run of the default branch that
 a dispatch or the schedule started, which excludes the runs of a PR or of a
 branch that changes the workflow file. A workflow that runs the action on
@@ -483,9 +483,9 @@ which a run with the cache differs.
 
 The job summary shows one run. A run also uploads its
 [JSON report](#reconciler-shadow-run-cli) as the workflow artifact
-`lifecycle-reconciler-plan`, which GitHub keeps for up to 30 days. The
-upload step is skipped when the run is already cancelled at that step. A
-run that failed before it wrote the report uploads nothing. The reports
+`pr-lifecycle-plan`, which GitHub keeps for up to 30 days. The upload step
+is skipped when the run is already cancelled at that step. A run that
+failed before it wrote the report uploads nothing. The reports
 of many runs show how the plan of a PR changes over time. That matters
 most for a shadow run: it writes no label, so a label that the rules plan,
 drop and plan again leaves no trace on the PR.
@@ -503,7 +503,7 @@ pnpm exec tsx cli/src/index.ts plan-history plans > plan-history.md
 
 The target takes three more variables. `PLANS_DIR` is the directory that
 it writes. `PLANS_WORKFLOW` is the workflow file whose runs it lists,
-`lifecycle-reconciler.yml` by default. `PLANS_BRANCH` is the branch whose
+`pr-lifecycle.yml` by default. `PLANS_BRANCH` is the branch whose
 runs it downloads, `main` by default, and a repository with another
 default branch sets it to that branch. A manual run of another branch
 uploads a report too, and the target leaves it out, because that run used
@@ -890,11 +890,11 @@ identity, e.g. a fine-grained PAT stored in `secrets.MY_PAT`.
 
 Required scopes / permissions:
 
-| Component                       | Required permissions                                                                                                                      |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Triage CLI                      | `repo` (read), `read:user`                                                                                                                |
-| `pr-weekly-digest` workflow     | `contents: read`, `pull-requests: write`, `issues: write`                                                                                 |
-| `lifecycle-reconciler` workflow | `actions`, `checks`, `contents` and `statuses`: `read`, and `pull-requests` and `issues`: `read` for a shadow run, `write` for write mode |
+| Component                   | Required permissions                                                                                                                      |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Triage CLI                  | `repo` (read), `read:user`                                                                                                                |
+| `pr-weekly-digest` workflow | `contents: read`, `pull-requests: write`, `issues: write`                                                                                 |
+| `pr-lifecycle` workflow     | `actions`, `checks`, `contents` and `statuses`: `read`, and `pull-requests` and `issues`: `read` for a shadow run, `write` for write mode |
 
 ---
 
@@ -904,7 +904,7 @@ The CLI's local cache uses Node's built-in `node:sqlite` module, which
 landed in **Node 22.5**. Older Node versions will run the CLI with the
 cache disabled (a warning is logged, every PR is re-fetched). The
 `pr-weekly-digest` action runs on the `node20` runtime and does not touch
-the cache. The `lifecycle-reconciler` action sets up Node.js 24 itself.
+the cache. The `pr-lifecycle` action sets up Node.js 24 itself.
 
 ---
 
