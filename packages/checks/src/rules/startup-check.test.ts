@@ -25,13 +25,20 @@ function validPolicy() {
   const blocked = policy.derivedFact('blocked').when(dcoMissing).when(ciFailingNotLabelOnly);
   policy.triageHidden.when(blocked).when(quiet, monthOld);
   policy.weeklyDigest.when(blocked);
-  const staleLabel = policy.label('stale').when(quiet);
-  const staleLabelOld = policy.labelAge('stale_label_old', { of: [staleLabel], days: () => 14 });
+  const staleLabelOutput = policy.label('stale').when(quiet);
+  const staleLabelOld = policy.labelAge('stale_label_old', {
+    of: [staleLabelOutput],
+    days: () => 14,
+  });
   const quietExpired = policy.derivedFact('quiet_expired').when(quiet, staleLabelOld);
   policy.close.when(quietExpired);
   const missingIssueLabel = policy.label('missing-issue').when(dcoMissing).unless(ciFailing);
   const unapprovedIssueLabel = policy.label('unapproved-issue').when(dcoMissing, ciFailing);
   policy.exclusive(missingIssueLabel, unapprovedIssueLabel);
+  const staleLabel = policy.labelCarried('stale_label', { of: staleLabelOutput });
+  const mergeableUnknown = policy.baseFact('mergeable_unknown', () => true, { changedBy: 'time' });
+  const staleKept = policy.derivedFact('stale_kept').when(dcoMissing, staleLabel, mergeableUnknown);
+  staleLabelOutput.when(staleKept);
   return {
     policy,
     dcoMissing,
@@ -40,8 +47,12 @@ function validPolicy() {
     quiet,
     ciFailingNotLabelOnly,
     blocked,
+    staleLabelOutput,
     staleLabelOld,
     quietExpired,
+    staleLabel,
+    mergeableUnknown,
+    staleKept,
   };
 }
 
@@ -104,6 +115,52 @@ const SEEDED_VIOLATIONS: readonly SeededViolation[] = [
     kind: 'plan that does not converge',
     addBadRule: ({ policy, quietExpired }) => policy.label('stale').unless(quietExpired),
     ruleInError: 'quiet ∧ stale_label_old ⇒ quiet_expired',
+  },
+  {
+    name: 'a deadline that holds after another rule took away the label whose age it reads',
+    kind: 'plan that does not converge',
+    addBadRule: ({ staleLabelOutput, labelOnlyFailure }) =>
+      staleLabelOutput.unless(labelOnlyFailure),
+    ruleInError: 'quiet ∧ stale_label_old ⇒ quiet_expired',
+  },
+  {
+    name: 'a veto that names the carried label of its own conclusion',
+    kind: 'rule that reads an output',
+    addBadRule: ({ staleLabelOutput, staleLabel, mergeableUnknown }) =>
+      staleLabelOutput.unless(staleLabel, mergeableUnknown),
+    ruleInError: 'stale_label ∧ mergeable_unknown ⇒ not label:stale',
+  },
+  {
+    name: 'a label that its rules add to a quiet pull request and take away once the pull request carries it',
+    kind: 'rule that reads an output',
+    addBadRule: ({ staleLabelOutput, staleLabel }) => staleLabelOutput.unless(staleLabel),
+    ruleInError: 'stale_label ⇒ not label:stale',
+  },
+  {
+    name: 'a reason that reads a carried label alone',
+    kind: 'rule that reads an output',
+    addBadRule: ({ staleLabelOutput, staleLabel }) => staleLabelOutput.when(staleLabel),
+    ruleInError: 'stale_label ⇒ label:stale',
+  },
+  {
+    name: 'a reason that reads a carried label and the age of the same label, and no other fact',
+    kind: 'rule that reads an output',
+    addBadRule: ({ staleLabelOutput, staleLabel, staleLabelOld }) =>
+      staleLabelOutput.when(staleLabel, staleLabelOld),
+    ruleInError: 'stale_label ∧ stale_label_old ⇒ label:stale',
+  },
+  {
+    name: 'a reason for another output that reads a carried label',
+    kind: 'rule that reads an output',
+    addBadRule: ({ policy, staleLabel, mergeableUnknown }) =>
+      policy.label('duplicate').when(staleLabel, mergeableUnknown),
+    ruleInError: 'stale_label ∧ mergeable_unknown ⇒ label:duplicate',
+  },
+  {
+    name: 'a label that a rule takes away in the run after the one that added it',
+    kind: 'plan that does not converge',
+    addBadRule: ({ staleLabelOutput, staleKept }) => staleLabelOutput.unless(staleKept),
+    ruleInError: 'dco_missing ∧ stale_label ∧ mergeable_unknown ⇒ stale_kept',
   },
   {
     name: 'a rule that holds for no values of the base facts',

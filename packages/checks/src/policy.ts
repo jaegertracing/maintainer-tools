@@ -19,11 +19,12 @@ import {
   hasChangelogLabelPredicate,
   labelOnlyFailurePredicate,
   rollupFailingPredicate,
+  rollupPendingPredicate,
 } from './predicates/ci_failing.js';
 import { dcoMissingPredicate } from './predicates/dco_missing.js';
 import { descriptionEmptyPredicate } from './predicates/description_empty.js';
 import { doNotExpirePredicate, quietPredicate } from './predicates/idle.js';
-import { mergeConflictPredicate } from './predicates/merge_conflict.js';
+import { mergeableUnknownPredicate, mergeConflictPredicate } from './predicates/merge_conflict.js';
 import {
   authorCanWritePredicate,
   authorIsDependencyBotPredicate,
@@ -111,6 +112,15 @@ const quiet = policy.baseFact('quiet', quietPredicate, {
 });
 const doNotExpire = policy.baseFact('do_not_expire', doNotExpirePredicate, {
   changedBy: 'maintainer',
+});
+// GitHub has not settled an input of a run while one of these two facts
+// holds. Each stops holding without an act of a person, when GitHub has
+// computed the mergeable state or the running checks have finished.
+const mergeableUnknown = policy.baseFact('mergeable_unknown', mergeableUnknownPredicate, {
+  changedBy: 'time',
+});
+const rollupPending = policy.baseFact('rollup_pending', rollupPendingPredicate, {
+  changedBy: 'time',
 });
 const missingIssueLabel = policy.baseFact('missing_issue_label', missingIssueLabelPredicate, {
   changedBy: 'author',
@@ -213,7 +223,21 @@ export const idle = policy
   .when(quiet, needsIssue)
   .when(quiet, authorOwesPush)
   .unless(doNotExpire);
+
+// While GitHub computes the mergeable state or the checks run, a run cannot
+// tell whether the author still owes a push. Without these rules such a run
+// would take `stale` away, and the days before the closing would start
+// again with the next run. The rules only keep a label that the pull
+// request carries, and an act of a person or `do-not-expire` still takes
+// `stale` away.
 const staleLabelOutput = policy.label('stale').when(idle);
+const staleLabel = policy.labelCarried('stale_label', { of: staleLabelOutput });
+const staleKeptWhileUnsettled = policy
+  .derivedFact('stale_kept_while_unsettled')
+  .when(quiet, staleLabel, mergeableUnknown)
+  .when(quiet, staleLabel, rollupPending)
+  .unless(doNotExpire);
+staleLabelOutput.when(staleKeptWhileUnsettled);
 
 // The deadline is a notice form: the fact that put the label on the pull
 // request still holds, and the label is old enough.
@@ -241,7 +265,27 @@ export const authorsTurn = policy
   .when(authorOwesReply)
   .when(blocked)
   .when(authorOwesConflictResolution);
-policy.label('waiting-for-author').when(authorsTurn);
+const waitingForAuthorLabelOutput = policy.label('waiting-for-author').when(authorsTurn);
+const waitingForAuthorLabel = policy.labelCarried('waiting_for_author_label', {
+  of: waitingForAuthorLabelOutput,
+});
+// A conflict is the one reason of the label that GitHub can leave unsettled.
+// The rule has no veto, so the label also stays when its author has replied
+// in the meantime, until GitHub reports the mergeable state.
+const waitingForAuthorKeptWhileUnsettled = policy
+  .derivedFact('waiting_for_author_kept_while_unsettled')
+  .when(waitingForAuthorLabel, mergeableUnknown);
+waitingForAuthorLabelOutput.when(waitingForAuthorKeptWhileUnsettled);
+
+// The "resolved comment" tells the author that nothing blocks the pull
+// request. A run that keeps a label or sees a pending rollup cannot tell
+// whether the author still owes a push, and a rollup that settles as red
+// would bring `stale` back after the author was told so.
+export const resolvedCommentWithheld = policy
+  .derivedFact('resolved_comment_withheld')
+  .when(staleKeptWhileUnsettled)
+  .when(waitingForAuthorKeptWhileUnsettled)
+  .when(rollupPending);
 
 // The comment tells the author why the pull request is blocked. An idle
 // pull request is closed after a notice, so the notice has to exist.

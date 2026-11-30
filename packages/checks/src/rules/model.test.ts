@@ -146,6 +146,22 @@ test('a label age holds from the day on which the label is old enough', () => {
   );
 });
 
+test('a carried label holds while the pull request carries the label of its output', () => {
+  const policy = new Policy();
+  const staleLabelOutput = policy.label('stale');
+  const staleLabel = policy.labelCarried('stale_label', { of: staleLabelOutput });
+  const holds = (labels: string[]): boolean =>
+    staleLabel.predicate({ labels } as PullRequest, { now: NOW } as PredicateContext) === true;
+
+  assert.deepEqual([holds(['duplicate']), holds(['duplicate', 'stale'])], [false, true]);
+  assert.equal(staleLabel.carriedLabelOutput, staleLabelOutput.name);
+  assert.deepEqual(policy.baseFacts, [staleLabel]);
+  assert.throws(
+    () => policy.labelCarried('close_carried', { of: policy.close }),
+    /the carried label close_carried reads an output that is not a label/,
+  );
+});
+
 // The types of the policy reject the mistakes below, so no runtime check
 // looks for them. Each `@ts-expect-error` fails the type check of this file if the compiler
 // stops reporting the mistake. The compiler checks the function, and no test

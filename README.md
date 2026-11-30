@@ -298,13 +298,53 @@ and from the closing. `idleNoticeDays` and `idleCloseDays` are
 [`ages`](#configuration) of the config.
 
 GitHub does not always have an answer. It reports the mergeable state as
-unknown while it computes it, and the rollup as pending or expected while
-checks of the latest commit run again. A run reads the first as "no
-conflict" and the second as "not red", because it decides only from what
-GitHub answers at the time of the run and remembers no earlier answer. The
-cost is that such a run takes `stale` away from a PR that has it for a
-conflict or a red CI, and the notice period starts again with the next
-answer.
+unknown while it computes it, and the rollup as pending while checks of the
+latest commit run again. A run decides only from what GitHub answers at the
+time of the run and remembers no earlier answer, so in such a run it cannot
+tell whether the author still owes a push. It then neither adds nor removes
+the labels that depend on the answer:
+
+- A quiet PR that carries `stale` keeps it while the mergeable state is
+  unknown or the rollup is pending.
+- A PR that carries `waiting-for-author` keeps it while the mergeable state
+  is unknown.
+- An unknown mergeable state and a pending rollup are no reason to add
+  `stale` or `waiting-for-author`, or to close a PR. A reason that GitHub
+  has settled, such as a missing issue, adds the labels and closes the PR
+  in such a run as in any other.
+- While a run keeps a label or the rollup is pending, it does not tell the
+  author that nothing blocks the PR. The earlier notice stays visible,
+  except on a PR that owes a push for a settled reason, where the run
+  minimizes it (next item). Once GitHub has settled, the usual rules for
+  the comment apply.
+- The other changes to the comments are made in such a run as in any
+  other. A PR that is blocked or idle for a settled reason gets its
+  comment, and the notice of a PR that owes a push for a settled reason,
+  such as a red CI, is minimized.
+
+A person who comments or pushes still takes `stale` away in such a run,
+and so does `do-not-expire`. The cost is that a label whose reason went
+away stays until the first run after GitHub has an answer.
+`waiting-for-author` stays until then also when the author has replied in
+the meantime. GitHub computes the mergeable state when it is asked, so the
+next run usually has it. The rollup stops being pending once no check of
+the latest commit runs.
+
+A rollup that waits for a required check that has not reported is not
+pending. GitHub reports it as expected, and that can last for days, so a
+run reads it as "not red" and keeps no label for it.
+
+A kept `stale` keeps its age, so in one case a PR is closed without a new
+notice period. A run that sees an unknown mergeable state or a pending
+rollup keeps `stale` on a quiet PR also when the reason for the label has
+gone, for example because a maintainer approved the linked issue. The
+first run that sees a settled answer removes the label, and a later `stale`
+starts a new count of `idleCloseDays`. The case is that no run sees a
+settled answer before a new reason makes the PR idle. The label is then
+never removed, and its age counts toward the closing: the PR is closed
+`idleCloseDays` after the label was first applied. The mergeable state
+settles soon after it is queried, and the rollup is pending for as long as
+the checks of the head commit run.
 
 A PR that owes a push is not told that nothing blocks it. When the reason
 of the comment goes away while the CI is red or the branch has a conflict,

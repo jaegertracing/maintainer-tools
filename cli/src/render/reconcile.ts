@@ -127,11 +127,12 @@ export function renderReconcileMarkdown(
 
 // The JSON report holds what was decided for every pull request and has no
 // time of the run in it, so two runs over one snapshot can be compared byte
-// for byte.
+// for byte. It leaves out `isResolvedCommentWithheld`, because the changes
+// of the pull request already show whether a comment was posted.
 export function renderReconcileJson(reconciliations: readonly Reconciliation[]): string {
   return (
     JSON.stringify(
-      reconciliations.map(({ pr, plan, changes }) => ({
+      reconciliations.map(({ pr, plan: { isResolvedCommentWithheld, ...plan }, changes }) => ({
         repo: repoOf(pr),
         number: pr.number,
         labelsNow: ownedLabelsOf(pr),
