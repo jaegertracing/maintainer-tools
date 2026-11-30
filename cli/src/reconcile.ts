@@ -13,7 +13,6 @@ import {
   applyChanges,
   createChangeWriter,
   type GraphqlClient,
-  type PullRequest,
   reconcileBeforeWrite,
   reconcile,
 } from '@jaegertracing/maintainer-tools-checks';
@@ -22,7 +21,7 @@ import { log } from './log.js';
 import { openCacheIfEnabled } from './open-cache.js';
 import { renderReconcileHtml } from './render/reconcile-html.js';
 import { renderReconcileJson, renderReconcileMarkdown } from './render/reconcile.js';
-import { makeClient, withSettledAnswers } from './scan.js';
+import { makeClient } from './scan.js';
 import { gatherSnapshot, readSnapshot, type TriageSnapshot, writeSnapshot } from './snapshot.js';
 import { resolveToken } from './token.js';
 
@@ -67,20 +66,6 @@ function parseReconcileFormat(raw: string | undefined): ReconcileFormat {
   if (raw === 'md') return 'md';
   if (raw === 'json') return 'json';
   throw new Error(`--format must be \`html\`, \`md\` or \`json\` (got "${raw}")`);
-}
-
-// The fetch before a closing does not go through the scan. Without the
-// settled answers of the scanned pull request, an UNKNOWN or PENDING answer
-// would take `stale` away from the pull request in place of the closing.
-export async function fetchBeforeClosing(
-  client: Pick<GraphqlClient, 'fetchPullRequest'>,
-  pr: PullRequest,
-): Promise<PullRequest> {
-  log(`write: fetching ${pr.repo.owner}/${pr.repo.name}#${pr.number} again before it is closed`);
-  return withSettledAnswers(
-    await client.fetchPullRequest(pr.repo.owner, pr.repo.name, pr.number),
-    pr,
-  );
 }
 
 export async function runReconcile(argv: string[]): Promise<void> {
@@ -207,9 +192,12 @@ export async function runReconcile(argv: string[]): Promise<void> {
   const client = gitHub?.client;
   const reconciliations =
     values.write && client
-      ? await reconcileBeforeWrite(openPullRequests, now, cfg.ages, (pr) =>
-          fetchBeforeClosing(client, pr),
-        )
+      ? await reconcileBeforeWrite(openPullRequests, now, cfg.ages, (pr) => {
+          log(
+            `write: fetching ${pr.repo.owner}/${pr.repo.name}#${pr.number} again before it is closed`,
+          );
+          return client.fetchPullRequest(pr.repo.owner, pr.repo.name, pr.number);
+        })
       : reconcile(openPullRequests, now, cfg.ages);
   const changed = reconciliations.filter(({ changes }) => changes.length > 0);
   log(`reconcile: ${reconciliations.length} open PR(s), ${changed.length} differ from the plan`);

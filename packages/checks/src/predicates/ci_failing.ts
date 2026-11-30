@@ -187,17 +187,13 @@ export function labelOnlyFailurePredicate(pr: PullRequest, context: PredicateCon
 }
 
 // `rollup_failing` holds for any failed check, required or not, because it
-// reads only the rollup state, which the list query returns. While checks
-// run again it reads `lastSettledRollup`, the rollup of the run before, so
-// that a new run does not take `stale` away and start its notice period
-// again.
+// reads only the rollup state, which the list query returns.
 export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
-  const holds = isRollupFailing(pr.lastSettledRollup ?? pr.statusCheckRollup);
+  const holds = isRollupFailing(pr.statusCheckRollup);
   return {
     holds,
     summary: pr.statusCheckRollup
-      ? `CI status rollup is ${pr.statusCheckRollup}` +
-        (pr.lastSettledRollup ? `, and it was ${pr.lastSettledRollup} before` : '')
+      ? `CI status rollup is ${pr.statusCheckRollup}`
       : 'No CI status checks reported',
     details: holds ? 'The checks of the latest commit failed.' : undefined,
   };

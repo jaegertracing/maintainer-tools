@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { GraphqlClient, PullRequest } from '@jaegertracing/maintainer-tools-checks';
-import { openCache } from '@jaegertracing/maintainer-tools-checks/cache';
 
 import { type GatherOptions, gatherSnapshot, readSnapshot, writeSnapshot } from './snapshot.js';
 
@@ -15,8 +14,6 @@ function pullRequest(number: number, login: string, body: string): PullRequest {
     number,
     author: { login, typename: 'User' },
     body,
-    commits: [{ sha: 'abc' }],
-    mergeable: 'MERGEABLE',
   } as PullRequest;
 }
 
@@ -88,35 +85,6 @@ test('the snapshot has no collaborators of a repository when GitHub refuses the 
     'example/last': { 'maintainer-of-last': 'WRITE' },
   });
   assert.equal(snapshot.pullRequests.length, 3 * pullRequests.length);
-});
-
-test('the fetch of a single pull request keeps the settled answers of the cache', async () => {
-  const cache = openCache(':memory:');
-  const cachedPr = {
-    ...pullRequest(1, 'alice', ''),
-    updatedAt: '2026-05-01T00:00:00Z',
-    statusCheckRollup: 'FAILURE',
-  } as PullRequest;
-  cache.put({ ...cachedPr, mergeable: 'CONFLICTING' });
-  const fetchedPr: PullRequest = {
-    ...cachedPr,
-    mergeable: 'UNKNOWN',
-    statusCheckRollup: 'PENDING',
-  };
-
-  const snapshot = await gatherSnapshot(
-    { ...github, fetchPullRequest: async () => fetchedPr },
-    cache,
-    {
-      ...options,
-      skipQuota: true,
-      singlePr: { owner: 'example', repo: 'repo', number: 1 },
-    },
-  );
-
-  const settledPr = { ...fetchedPr, mergeable: 'CONFLICTING', lastSettledRollup: 'FAILURE' };
-  assert.deepEqual(snapshot.pullRequests, [settledPr]);
-  assert.deepEqual(cache.get('example', 'repo', 1)!.pr, settledPr);
 });
 
 test('the snapshot has no merged counts when the run skips the quota', async () => {

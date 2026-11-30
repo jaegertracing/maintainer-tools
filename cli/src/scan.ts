@@ -13,7 +13,7 @@
 //
 // GitHub does not advance `updatedAt` either when the base branch advances
 // under the PR, so the mergeable state of a cached PR comes from the list
-// query (see `lastSettledMergeable`).
+// query.
 //
 // Logs each phase so the user can see what's happening — long fetch loops
 // against large repos would otherwise look hung.
@@ -85,29 +85,26 @@ export async function scanRepos(
 
     // Split into cache-check + fetch passes so the fetch counter reads
     // 1/N out of the number that actually need fetching, not 1/total.
-    const toFetch: { summary: PrSummary; cachedPr: PullRequest | undefined }[] = [];
+    const toFetch: PrSummary[] = [];
     for (const s of summaries) {
       const cached = cache?.get(owner, name, s.number);
       if (cached && isFresh(cached, s, opts.needsCurrentChecks)) {
-        const mergeable = lastSettledMergeable(s.headSha, [s, mergeableAnswerOf(cached.pr)]);
-        const pr = mergeable === cached.pr.mergeable ? cached.pr : { ...cached.pr, mergeable };
-        // The entry keeps the time of its fetch, which bounds the age of
-        // its checks.
-        if (pr !== cached.pr) cache?.put(pr, cached.fetchedAt);
-        all.push(pr);
+        // The mergeable state is the one that GitHub reports now, also when
+        // that is UNKNOWN, because a pull request must not be decided from
+        // a state that only the cache holds.
+        all.push(s.mergeable === undefined ? cached.pr : { ...cached.pr, mergeable: s.mergeable });
         hits++;
         continue;
       }
-      toFetch.push({ summary: s, cachedPr: cached?.pr });
+      toFetch.push(s);
     }
     const repoHits = summaries.length - toFetch.length;
     log(`  ${slug}: ${repoHits} cached, ${toFetch.length} to fetch`);
 
     for (let i = 0; i < toFetch.length; i++) {
-      const { summary, cachedPr } = toFetch[i]!;
+      const summary = toFetch[i]!;
       log(`  ${slug}#${summary.number}: fetching (${i + 1}/${toFetch.length})`);
-      const fetchedPr = await client.fetchPullRequest(owner, name, summary.number);
-      const fresh = withSettledAnswers(fetchedPr, cachedPr, summary);
+      const fresh = await client.fetchPullRequest(owner, name, summary.number);
       cache?.put(fresh);
       all.push(fresh);
       misses++;
@@ -120,98 +117,6 @@ export async function scanRepos(
 
 function headShaOf(pr: PullRequest): string | null {
   return pr.commits[pr.commits.length - 1]?.sha ?? null;
-}
-
-// The mergeable state that one source holds for a head commit. The sources
-// are the list query, the full query and the cached pull request.
-interface MergeableAnswer {
-  headSha: string | null;
-  mergeable?: PullRequest['mergeable'];
-}
-
-function mergeableAnswerOf(pr: PullRequest): MergeableAnswer {
-  return { headSha: headShaOf(pr), mergeable: pr.mergeable };
-}
-
-// GitHub reports the mergeable state as UNKNOWN while it computes it, which
-// after a push to the base branch is its answer for many pull requests at
-// once. `merge_conflict` reads UNKNOWN as no conflict, so a pull request
-// with a conflict would look free of one until the next scan. The scan
-// therefore takes the first of `answers`, ordered newest first, that is
-// about `headSha` and is not UNKNOWN.
-function lastSettledMergeable(
-  headSha: string | null,
-  answers: readonly MergeableAnswer[],
-): PullRequest['mergeable'] {
-  const settledAnswer = answers.find(
-    (answer) =>
-      answer.headSha === headSha &&
-      answer.mergeable !== undefined &&
-      answer.mergeable !== 'UNKNOWN',
-  );
-  return settledAnswer?.mergeable ?? 'UNKNOWN';
-}
-
-function isRollupOfUnfinishedChecks(
-  rollup: PullRequest['statusCheckRollup'],
-): rollup is 'PENDING' | 'EXPECTED' {
-  return rollup === 'PENDING' || rollup === 'EXPECTED';
-}
-
-// The rollup that one source holds for a head commit. The sources are the
-// list query and the pull request of an earlier fetch.
-interface RollupAnswer {
-  headSha: string | null;
-  rollup: PullRequest['statusCheckRollup'] | undefined;
-}
-
-function rollupAnswerOf(pr: PullRequest): RollupAnswer {
-  return {
-    headSha: headShaOf(pr),
-    rollup: isRollupOfUnfinishedChecks(pr.statusCheckRollup)
-      ? pr.lastSettledRollup
-      : pr.statusCheckRollup,
-  };
-}
-
-// The rollup of a head commit is PENDING or EXPECTED while its checks run
-// again, which says nothing about their result. The scan then takes the
-// first of `earlierAnswers`, ordered newest first, that is about the same
-// head commit and is the rollup of finished checks.
-function lastSettledRollup(
-  fetchedPr: PullRequest,
-  earlierAnswers: readonly RollupAnswer[],
-): PullRequest['lastSettledRollup'] {
-  if (!isRollupOfUnfinishedChecks(fetchedPr.statusCheckRollup)) return undefined;
-  const headSha = headShaOf(fetchedPr);
-  for (const { headSha: answeredHeadSha, rollup } of earlierAnswers) {
-    if (answeredHeadSha === headSha && rollup && !isRollupOfUnfinishedChecks(rollup)) return rollup;
-  }
-  return undefined;
-}
-
-// A pull request as the full query returned it, with the answers that
-// GitHub has not settled taken from earlier answers about the same head
-// commit. Those are the list query of the scan, when the fetch is part of
-// one, and the pull request of an earlier fetch.
-export function withSettledAnswers(
-  fetchedPr: PullRequest,
-  earlierPr: PullRequest | undefined,
-  summary?: PrSummary,
-): PullRequest {
-  const settledRollup = lastSettledRollup(fetchedPr, [
-    ...(summary ? [{ headSha: summary.headSha, rollup: summary.headRollup }] : []),
-    ...(earlierPr ? [rollupAnswerOf(earlierPr)] : []),
-  ]);
-  return {
-    ...fetchedPr,
-    mergeable: lastSettledMergeable(headShaOf(fetchedPr), [
-      mergeableAnswerOf(fetchedPr),
-      ...(summary ? [summary] : []),
-      ...(earlierPr ? [mergeableAnswerOf(earlierPr)] : []),
-    ]),
-    ...(settledRollup ? { lastSettledRollup: settledRollup } : {}),
-  };
 }
 
 // Four-part freshness check. If updatedAt drifted, the PR moved (push,
