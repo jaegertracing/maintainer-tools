@@ -67,6 +67,152 @@ test('a cached pull request is fetched again when a linked issue changes', async
 
 const MILLISECONDS_PER_MINUTE = 60 * 1000;
 
+// Each step is one scan over the cache that the steps before it left.
+// `listedMergeable` is the mergeable state of the list query and
+// `fetchedMergeable` the one of the full query. `fetchedHeadSha` is set
+// when a push lands between the two queries.
+const MERGEABLE_STEPS: readonly {
+  name: string;
+  updatedAt: string;
+  headSha: string;
+  fetchedHeadSha?: string;
+  listedMergeable: PullRequest['mergeable'];
+  fetchedMergeable: PullRequest['mergeable'];
+  expected: { cacheHits: number; mergeable: PullRequest['mergeable'] };
+}[] = [
+  {
+    name: 'the first fetch has no earlier state to keep',
+    updatedAt: '2026-05-01T00:00:00Z',
+    headSha: 'abc',
+    listedMergeable: 'UNKNOWN',
+    fetchedMergeable: 'UNKNOWN',
+    expected: { cacheHits: 0, mergeable: 'UNKNOWN' },
+  },
+  {
+    name: 'a state of the list query replaces the cached one',
+    updatedAt: '2026-05-01T00:00:00Z',
+    headSha: 'abc',
+    listedMergeable: 'CONFLICTING',
+    fetchedMergeable: 'UNKNOWN',
+    expected: { cacheHits: 1, mergeable: 'CONFLICTING' },
+  },
+  {
+    name: 'UNKNOWN in the list query keeps the state of the scan before',
+    updatedAt: '2026-05-01T00:00:00Z',
+    headSha: 'abc',
+    listedMergeable: 'UNKNOWN',
+    fetchedMergeable: 'UNKNOWN',
+    expected: { cacheHits: 1, mergeable: 'CONFLICTING' },
+  },
+  {
+    name: 'UNKNOWN in a fetch of the same head commit keeps the cached state',
+    updatedAt: '2026-05-02T00:00:00Z',
+    headSha: 'abc',
+    listedMergeable: 'UNKNOWN',
+    fetchedMergeable: 'UNKNOWN',
+    expected: { cacheHits: 0, mergeable: 'CONFLICTING' },
+  },
+  {
+    name: 'UNKNOWN in a fetch of a new head commit stays UNKNOWN',
+    updatedAt: '2026-05-03T00:00:00Z',
+    headSha: 'def',
+    listedMergeable: 'UNKNOWN',
+    fetchedMergeable: 'UNKNOWN',
+    expected: { cacheHits: 0, mergeable: 'UNKNOWN' },
+  },
+  {
+    name: 'a state of the full query replaces the cached one',
+    updatedAt: '2026-05-04T00:00:00Z',
+    headSha: 'def',
+    listedMergeable: 'UNKNOWN',
+    fetchedMergeable: 'MERGEABLE',
+    expected: { cacheHits: 0, mergeable: 'MERGEABLE' },
+  },
+  {
+    name: 'the scan takes the state of the list query before the cached one when the full query reports UNKNOWN',
+    updatedAt: '2026-05-05T00:00:00Z',
+    headSha: 'def',
+    listedMergeable: 'CONFLICTING',
+    fetchedMergeable: 'UNKNOWN',
+    expected: { cacheHits: 0, mergeable: 'CONFLICTING' },
+  },
+  {
+    name: 'the scan takes the state of the list query for a new head commit when the full query reports UNKNOWN',
+    updatedAt: '2026-05-06T00:00:00Z',
+    headSha: 'ghi',
+    listedMergeable: 'MERGEABLE',
+    fetchedMergeable: 'UNKNOWN',
+    expected: { cacheHits: 0, mergeable: 'MERGEABLE' },
+  },
+  {
+    name: 'a state of the full query replaces the one of the list query',
+    updatedAt: '2026-05-07T00:00:00Z',
+    headSha: 'ghi',
+    listedMergeable: 'MERGEABLE',
+    fetchedMergeable: 'CONFLICTING',
+    expected: { cacheHits: 0, mergeable: 'CONFLICTING' },
+  },
+  {
+    name: 'the scan takes no state of the list query for a head commit that the full query does not report',
+    updatedAt: '2026-05-08T00:00:00Z',
+    headSha: 'ghi',
+    fetchedHeadSha: 'jkl',
+    listedMergeable: 'MERGEABLE',
+    fetchedMergeable: 'UNKNOWN',
+    expected: { cacheHits: 0, mergeable: 'UNKNOWN' },
+  },
+];
+
+test('the scan keeps the last mergeable state that GitHub reported for the head commit', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const cache = openCache(':memory:');
+  for (const {
+    name,
+    updatedAt,
+    headSha,
+    fetchedHeadSha = headSha,
+    listedMergeable,
+    fetchedMergeable,
+    expected,
+  } of MERGEABLE_STEPS) {
+    const github = {
+      listOpenPRs: async () => [
+        {
+          number: 1,
+          updatedAt,
+          mergeable: listedMergeable,
+          headSha,
+          headRollup: 'SUCCESS',
+          linkedIssues: [],
+        },
+      ],
+      fetchPullRequest: async () =>
+        ({
+          repo: { owner: 'example', name: 'repo' },
+          number: 1,
+          updatedAt,
+          commits: [{ sha: fetchedHeadSha }],
+          statusCheckRollup: 'SUCCESS',
+          linkedIssues: [],
+          mergeable: fetchedMergeable,
+        }) as unknown as PullRequest,
+    } as unknown as GraphqlClient;
+    const fetchedAtBefore = cache.get('example', 'repo', 1)?.fetchedAt;
+    t.mock.timers.tick(MILLISECONDS_PER_MINUTE);
+
+    const { prs, cacheHits } = await scanRepos(['example/repo'], github, cache, {
+      needsCurrentChecks: false,
+    });
+
+    assert.deepEqual({ cacheHits, mergeable: prs[0]!.mergeable }, expected, name);
+    // A scan that serves the cached pull request keeps the time of its
+    // fetch, whether or not it changes the mergeable state of the entry.
+    if (expected.cacheHits === 1) {
+      assert.deepEqual(cache.get('example', 'repo', 1)!.fetchedAt, fetchedAtBefore, name);
+    }
+  }
+});
+
 // Each case caches one pull request and scans again after the given time.
 // GitHub reports the same summary both times, as it does when a check
 // concludes under an unchanged rollup state.

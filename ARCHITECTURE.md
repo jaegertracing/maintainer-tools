@@ -339,9 +339,26 @@ while its rollup state is the current one, and a snapshot that
 `reconcile --save-snapshot` writes carries those checks, so
 `triage --snapshot` of such a file can decide `ci_failing` from checks of
 any age. The fetch that the bound forces also refreshes every other field
-of the PR that the list query does not return, such as the mergeable
-state, and a PR whose rollup is not green keeps the cached value of those
-fields for as long as `reconcile` serves it.
+of the PR that the list query does not return, and a PR whose rollup is
+not green keeps the cached value of those fields for as long as
+`reconcile` serves it.
+
+The list query also returns the mergeable state of each PR, which step 3
+does not compare. The state changes when the base branch advances, for
+every open PR at once and without a change of `updated_at`, so a comparison
+would fetch every PR again after each merge. A cached PR is served with the
+state of the list query instead, and the cache entry is updated with it.
+
+GitHub reports the state as `UNKNOWN` while it computes it. The scan then
+keeps the last state that GitHub reported for the same head commit, in a
+cached PR and in one that it fetches again. It takes that state from the
+full query, then from the list query, then from the cached PR. A consumer
+of the scan sees `UNKNOWN` only for a head commit whose state none of the
+three holds,
+and `merge_conflict` reads that as no conflict. The cost is that a conflict
+which a push to the base branch creates is not seen until a scan gets an
+answer other than `UNKNOWN`. The fetch of a single PR with `--pr` does not
+go through the scan and stores the state as GitHub reports it.
 
 ### Who uses what
 

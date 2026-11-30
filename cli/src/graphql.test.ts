@@ -606,3 +606,34 @@ test('a head commit that GitHub does not return for a further page of check cont
     /no head commit for the check contexts of example\/repo#7/,
   );
 });
+
+test('the list of open pull requests carries the mergeable state of each', async (t) => {
+  const node = (number: number, mergeable: PullRequest['mergeable']) => ({
+    number,
+    updatedAt: '2026-05-01T00:00:00Z',
+    mergeable,
+    closingIssuesReferences: { nodes: [] },
+    commits: { nodes: [{ commit: { oid: 'abc', statusCheckRollup: null } }] },
+  });
+  const requests = mockGraphqlResponses(t, [
+    {
+      repository: {
+        pullRequests: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [node(1, 'CONFLICTING'), node(2, 'UNKNOWN')],
+        },
+      },
+    },
+  ]);
+
+  const summaries = await createGraphqlClient('test-token').listOpenPRs('example', 'repo');
+
+  assert.deepEqual(
+    summaries.map(({ number, mergeable }) => [number, mergeable]),
+    [
+      [1, 'CONFLICTING'],
+      [2, 'UNKNOWN'],
+    ],
+  );
+  assert.match(requests[0]!.query, /updatedAt\s+mergeable/);
+});

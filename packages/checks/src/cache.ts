@@ -42,7 +42,9 @@ export interface CachedPullRequest {
 
 export interface PrCache {
   get(owner: string, repo: string, number: number): CachedPullRequest | null;
-  put(pr: PullRequest): void;
+  // `fetchedAt` defaults to now. A caller that changes a field of a cached
+  // pull request without fetching it passes the time of the original fetch.
+  put(pr: PullRequest, fetchedAt?: Date): void;
   // Merged-PR-count cache for quota enrichment (cli/src/quota.ts). Unlike
   // pr_cache, there's no cheap "has this changed" signal (it's a property
   // of (repo, author), not of one PR), so freshness is TTL-based: the
@@ -133,7 +135,7 @@ export function openCache(path: string): PrCache {
       if (parsed.v !== SCHEMA_VERSION || !parsed.pr) return null;
       return { pr: parsed.pr, fetchedAt: new Date(row.fetched_at) };
     },
-    put(pr) {
+    put(pr, fetchedAt = new Date()) {
       const payload: CachePayload = { v: SCHEMA_VERSION, pr };
       putStmt.run(
         pr.repo.owner,
@@ -141,7 +143,7 @@ export function openCache(path: string): PrCache {
         pr.number,
         pr.updatedAt,
         JSON.stringify(payload),
-        new Date().toISOString(),
+        fetchedAt.toISOString(),
       );
     },
     getMergedCount(owner, repo, author, maxAgeMs) {

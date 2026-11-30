@@ -14,6 +14,8 @@ function pullRequest(number: number, login: string, body: string): PullRequest {
     number,
     author: { login, typename: 'User' },
     body,
+    commits: [{ sha: 'abc' }],
+    mergeable: 'MERGEABLE',
   } as PullRequest;
 }
 

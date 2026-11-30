@@ -105,9 +105,9 @@ function openCache(path) {
                 return null;
             return { pr: parsed.pr, fetchedAt: new Date(row.fetched_at) };
         },
-        put(pr) {
+        put(pr, fetchedAt = new Date()) {
             const payload = { v: SCHEMA_VERSION, pr };
-            putStmt.run(pr.repo.owner, pr.repo.name, pr.number, pr.updatedAt, JSON.stringify(payload), new Date().toISOString());
+            putStmt.run(pr.repo.owner, pr.repo.name, pr.number, pr.updatedAt, JSON.stringify(payload), fetchedAt.toISOString());
         },
         getMergedCount(owner, repo, author, maxAgeMs) {
             const row = getMergedStmt.get(owner, repo, author);
