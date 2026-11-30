@@ -568,7 +568,7 @@ GitHub, cache, clock ──▶ gatherSnapshot() ──▶ TriageSnapshot ──�
 and the `over_quota` check decides the quota from them in
 `packages/checks/src/quota.ts`. A consumer that does not gather the open PRs
 as a set, such as the weekly digest, evaluates a PR without
-`openPullRequests`, so for it `over_quota` and `is_duplicate` never hold, and `authors_turn` holds only for an unanswered review thread. The `over_quota` check does not
+`openPullRequests`, so for it `over_quota` and `is_duplicate` never hold, and `authors_turn` holds only for an unanswered review thread and for a conflict. The `over_quota` check does not
 read the `pr-quota-reached` label, because the label is the output of a
 separate evaluation of the quota policy by the pr-quota-manager workflow.
 

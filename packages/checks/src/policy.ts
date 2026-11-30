@@ -185,13 +185,20 @@ const authorOwesReply = policy
   .when(maintainerSpokeLast)
   .when(unresolvedFromReviewer);
 
+// A dependency bot rebases and retries by itself, so it owes neither the
+// resolution of a conflict nor a push for a failing rollup.
+const authorOwesConflictResolution = policy
+  .derivedFact('author_owes_conflict_resolution')
+  .when(mergeConflict)
+  .unless(authorIsDependencyBot);
+
 // A failing rollup does not count on a pull request without a `changelog:`
 // label, because the label gate fails without the label and only a
-// maintainer can add it. A dependency bot rebases and retries by itself.
+// maintainer can add it.
 export const authorOwesPush = policy
   .derivedFact('author_owes_push')
   .when(rollupFailing, hasChangelogLabel)
-  .when(mergeConflict)
+  .when(authorOwesConflictResolution)
   .unless(authorIsDependencyBot);
 
 // Silence makes a pull request idle only while the next step is one that
@@ -224,10 +231,16 @@ export const blocked = policy
   .when(overQuota);
 
 // The next step is the author's when the author owes a reply, and also
-// while the pull request is blocked, because no review helps until the
-// author has dealt with what blocks it. The triage report flags such a PR
-// as AUTHORS-TURN.
-export const authorsTurn = policy.derivedFact('authors_turn').when(authorOwesReply).when(blocked);
+// while the pull request is blocked or has a conflict, because no review
+// helps until the author has dealt with either. The triage report flags a
+// pull request on which it is the author's turn as AUTHORS-TURN. A failing
+// rollup does not make it the author's turn, because a new run of the CI
+// can change it without the author, and the label would come and go.
+export const authorsTurn = policy
+  .derivedFact('authors_turn')
+  .when(authorOwesReply)
+  .when(blocked)
+  .when(authorOwesConflictResolution);
 policy.label('waiting-for-author').when(authorsTurn);
 
 // The comment tells the author why the pull request is blocked. An idle

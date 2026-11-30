@@ -5,7 +5,7 @@ Generated from the rules by `pnpm run decision-tables`. Each column but the last
 | dco_missing | ci_failing | label_only_failure | merge_conflict | over_quota | description_empty | no_approved_issue | no_issue_needed | author_can_write | author_is_dependency_bot | collaborators_not_gathered | is_duplicate | maintainer_spoke_last | unresolved_from_reviewer | `triage_hidden` | reasons that held | vetoes that held |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | yes | - | - | - | - | - | - | - | - | - | - | - | - | - | **yes** | dco_missing |  |
-| no | - | - | yes | - | - | - | - | - | - | - | - | - | - | **yes** | merge_conflict |  |
+| no | - | - | yes | - | - | - | - | - | - | - | - | - | - | **yes** | merge_conflict<br>authors_turn |  |
 | no | - | - | no | yes | - | - | - | - | - | - | - | - | - | **yes** | over_quota<br>authors_turn |  |
 | no | - | - | no | no | yes | - | - | - | - | - | - | - | - | **yes** | description_empty |  |
 | no | - | - | no | no | no | - | - | - | - | - | yes | - | - | **yes** | is_duplicate<br>authors_turn |  |
@@ -36,8 +36,11 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `collaborators_not_gathered ⇒ not needs_issue`
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
+- `merge_conflict ⇒ author_owes_conflict_resolution`
+- `author_is_dependency_bot ⇒ not author_owes_conflict_resolution`
 - `needs_issue ⇒ blocked`
 - `is_duplicate ⇒ blocked`
 - `over_quota ⇒ blocked`
 - `author_owes_reply ⇒ authors_turn`
 - `blocked ⇒ authors_turn`
+- `author_owes_conflict_resolution ⇒ authors_turn`

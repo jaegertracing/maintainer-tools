@@ -20,7 +20,8 @@ export type Change =
 
 // The labels that the comment explains. The labels of one group show one
 // reason, so the author is told once for the group. `waiting-for-author`
-// has no group, because the comment of the maintainer told the author.
+// has no group: a reviewer, or the reconciler for a blocking policy, told
+// the author, and the weekly digest reports a conflict.
 const NOTICE_LABEL_GROUPS: readonly (readonly OwnedLabel[])[] = [
   ['missing-issue', 'unapproved-issue'],
   ['duplicate'],

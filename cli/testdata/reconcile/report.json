@@ -74,13 +74,24 @@
     "number": 4,
     "labelsNow": [],
     "plan": {
-      "labels": [],
+      "labels": [
+        "waiting-for-author"
+      ],
       "comment": null,
       "shouldClose": false,
       "authorOwesPush": true,
-      "reasons": {}
+      "reasons": {
+        "label:waiting-for-author": [
+          "authors_turn"
+        ]
+      }
     },
-    "changes": []
+    "changes": [
+      {
+        "kind": "add label",
+        "label": "waiting-for-author"
+      }
+    ]
   },
   {
     "repo": "example/repo",
@@ -425,7 +436,8 @@
     "labelsNow": [],
     "plan": {
       "labels": [
-        "stale"
+        "stale",
+        "waiting-for-author"
       ],
       "comment": "<!-- jaeger-pr-lifecycle -->\n@oscar, this pull request needs attention.\n\n- No person has commented on this pull request or pushed to it for 14 days.\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.",
       "shouldClose": false,
@@ -433,6 +445,9 @@
       "reasons": {
         "label:stale": [
           "idle"
+        ],
+        "label:waiting-for-author": [
+          "authors_turn"
         ]
       }
     },
@@ -440,6 +455,10 @@
       {
         "kind": "add label",
         "label": "stale"
+      },
+      {
+        "kind": "add label",
+        "label": "waiting-for-author"
       },
       {
         "kind": "create comment",
