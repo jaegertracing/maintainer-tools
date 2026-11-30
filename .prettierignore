@@ -15,3 +15,9 @@ pr-weekly-digest/dist/
 # CLI writes.
 cli/testdata/triage/report.json
 cli/testdata/reconcile/report.json
+cli/testdata/plan-history/history.md
+
+# `make download-plans` and the `plan-history` command of the README write
+# these at the root of the repository.
+/plans/
+/plan-history.md

@@ -49,7 +49,7 @@ function ownedLabelsOf(pr: PullRequest): OwnedLabel[] {
   return OWNED_LABELS.filter((label) => pr.labels.includes(label));
 }
 
-function labelList(labels: readonly string[]): string {
+export function labelList(labels: readonly string[]): string {
   return labels.map((label) => `\`${label}\``).join(', ') || 'none';
 }
 

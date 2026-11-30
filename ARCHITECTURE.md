@@ -738,6 +738,16 @@ quota workflow or of `actions/stale`.
 `cli/src/render/reconcile-html.ts` and `cli/src/render/reconcile.ts` write
 its reports.
 
+`cli/src/plan-history.ts` is the `plan-history` command. It reads the JSON
+reports of many runs as `ReconcileReportEntry` values, the type that
+`render/reconcile.ts` writes them from. For each run of a PR it calls
+`planGivenLabels()` with the base facts of the report and the labels of
+the plan of the run before, so the plans of a run in write mode come from the rule
+set and the command holds no rule and no label name. `findingsOf()`
+derives the findings of one PR from those plans as data, and it takes the
+rule set as an argument. `cli/src/render/plan-history.ts` turns the
+findings into the sentences of the Markdown report.
+
 ## Repository conventions
 
 - ES modules everywhere (`"type": "module"`, NodeNext resolution). Relative

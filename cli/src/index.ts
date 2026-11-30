@@ -24,6 +24,7 @@ import { resolveToken } from './token.js';
 import { buildTriagePolicy, classifySnapshot } from './triage-policy.js';
 import { runNudge } from './nudge.js';
 import { openCacheIfEnabled } from './open-cache.js';
+import { runPlanHistory } from './plan-history.js';
 import { runReconcile } from './reconcile.js';
 
 const HELP = `Usage: maintainer-tools <command> [options]
@@ -32,6 +33,8 @@ Commands:
   triage    Scan configured repos and emit a triage report.
   nudge     Dry-run the weekly digest nudge (HTML report).
   reconcile Run the lifecycle reconciler in shadow mode (report only).
+  plan-history
+            Report how the plans of the reconciler changed between runs.
 
 Run \`maintainer-tools <command> --help\` for command-specific flags.
 `;
@@ -103,6 +106,10 @@ async function main(): Promise<void> {
   }
   if (cmd === 'reconcile') {
     await runReconcile(process.argv.slice(3));
+    return;
+  }
+  if (cmd === 'plan-history') {
+    runPlanHistory(process.argv.slice(3));
     return;
   }
   process.stderr.write(`unknown command: ${cmd}\n${HELP}`);

@@ -1,0 +1,641 @@
+import assert from 'node:assert/strict';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import {
+  DEFAULT_POLICY_AGES,
+  OutputName,
+  reconcile,
+  ruleSet,
+} from '@jaegertracing/maintainer-tools-checks';
+import type { PolicyAges, PullRequest } from '@jaegertracing/maintainer-tools-checks';
+import {
+  daysAgo,
+  NOW,
+  pullRequest,
+  quietFor,
+} from '../../packages/checks/src/reconciler/pull-request-fixture.js';
+import { loadRuleSet } from '../../packages/checks/src/rules/evaluate.js';
+import { BaseFact } from '../../packages/checks/src/rules/model.js';
+import {
+  DEFAULT_FLAP_HOURS,
+  type Finding,
+  findingsOf,
+  MILLISECONDS_PER_HOUR,
+  planHistoriesOf,
+} from './plan-history.js';
+import { renderPlanHistoryMarkdown } from './render/plan-history.js';
+import { renderReconcileJson } from './render/reconcile.js';
+import type { ReconcileReportEntry } from './render/reconcile.js';
+
+const HISTORY_SNAPSHOT_PATH = fileURLToPath(
+  new URL('../testdata/plan-history/history.md', import.meta.url),
+);
+
+// The time of a run, counted from the first run.
+function runAt(days: number, hours = 0): string {
+  return new Date(NOW.getTime() + (days * 24 + hours) * MILLISECONDS_PER_HOUR).toISOString();
+}
+
+// The entry that a shadow run at `observedAt` writes for `pr`.
+function entryOf(
+  observedAt: string,
+  pr: PullRequest,
+  { otherOpenPullRequests = [], ages = DEFAULT_POLICY_AGES }: EntryOptions = {},
+): ReconcileReportEntry {
+  const openPullRequests = {
+    pullRequests: [pr, ...otherOpenPullRequests],
+    quotaExemptLogins: new Set<string>(),
+    collaborators: { 'example/repo': { maintainer: 'ADMIN' as const } },
+  };
+  const report = renderReconcileJson(
+    reconcile(openPullRequests, new Date(observedAt), ages),
+    observedAt,
+    ages,
+  );
+  return (JSON.parse(report) as ReconcileReportEntry[])[0]!;
+}
+
+interface EntryOptions {
+  otherOpenPullRequests?: PullRequest[];
+  ages?: PolicyAges;
+}
+
+// No person has acted on the pull requests of the next four states for
+// `idleNoticeDays` at any run of the tests. The `changelog:` label makes a
+// red rollup count as a push that the author owes.
+const QUIET_FIELDS: Partial<PullRequest> = { ...quietFor(30), labels: ['changelog:bug-fix'] };
+const NOTHING_OWED = pullRequest(QUIET_FIELDS);
+const RED_ROLLUP = pullRequest({ ...QUIET_FIELDS, statusCheckRollup: 'FAILURE' });
+const PENDING_ROLLUP = pullRequest({ ...QUIET_FIELDS, statusCheckRollup: 'PENDING' });
+// A maintainer spoke last on this pull request 20 days ago.
+const WAITING_FOR_REPLY = pullRequest({
+  ...QUIET_FIELDS,
+  comments: [{ author: 'maintainer', createdAt: daysAgo(20) }],
+});
+// An older open pull request that closes the issue of the pull request of
+// the tests, which makes the latter a duplicate.
+const OLDER_PULL_REQUEST_OF_ISSUE = {
+  otherOpenPullRequests: [
+    pullRequest({
+      number: 99,
+      url: 'https://github.com/example/repo/pull/99',
+      author: { login: 'another-contributor', typename: 'User' },
+      createdAt: daysAgo(60),
+    }),
+  ],
+};
+// The author of the pull requests of the states below pushed a day before
+// the first run, so they are not quiet in a run of the first day.
+const NO_CONFLICT = pullRequest();
+const CONFLICT = pullRequest({ mergeable: 'CONFLICTING' });
+const UNKNOWN_MERGEABLE_STATE = pullRequest({ mergeable: 'UNKNOWN' });
+const MAINTAINER_SPOKE_LAST = pullRequest({
+  comments: [{ author: 'maintainer', createdAt: daysAgo(0.5) }],
+  updatedAt: daysAgo(0.5),
+});
+
+// `pr` with one more comment, which also moves its `updatedAt`.
+function withComment(pr: PullRequest, author: string, createdAt: string): PullRequest {
+  return { ...pr, comments: [...pr.comments, { author, createdAt }], updatedAt: createdAt };
+}
+
+const AUTHOR_REPLIED = withComment(MAINTAINER_SPOKE_LAST, 'contributor', runAt(0, 0.5));
+
+// `pr` with another head commit, which nobody dated later than the old one.
+function withNewHeadCommit(pr: PullRequest): PullRequest {
+  return { ...pr, commits: [...pr.commits, { ...pr.commits[0]!, sha: 'def5678' }] };
+}
+
+// `pr` as it is when it really carries `stale` since `labeledAt`, as after a
+// run in write mode or under the label of a replaced action.
+function withStaleLabel(pr: PullRequest, labeledAt: string): PullRequest {
+  return {
+    ...pr,
+    labels: [...pr.labels, 'stale'],
+    labelEvents: [{ label: 'stale', event: 'labeled', at: labeledAt }],
+  };
+}
+
+const casesOfFindings: {
+  name: string;
+  entries: ReconcileReportEntry[];
+  flapHours?: number;
+  findings: Finding[];
+}[] = [
+  {
+    name: 'a plan that stays the same gives no finding',
+    entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(1), RED_ROLLUP)],
+    findings: [],
+  },
+  {
+    name: 'a plan that gains labels on an unchanged pull request is a finding, also while the rollup is pending',
+    entries: [
+      entryOf(runAt(0), PENDING_ROLLUP),
+      entryOf(runAt(0, 1), PENDING_ROLLUP, OLDER_PULL_REQUEST_OF_ISSUE),
+    ],
+    findings: [{ kind: 'plan changed', changedAt: runAt(0, 1) }],
+  },
+  {
+    name: 'a plan that changes after a comment gives no finding',
+    entries: [entryOf(runAt(0), MAINTAINER_SPOKE_LAST), entryOf(runAt(0, 1), AUTHOR_REPLIED)],
+    findings: [],
+  },
+  {
+    name: 'a plan that changes with the head commit gives no finding',
+    entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), withNewHeadCommit(NOTHING_OWED))],
+    findings: [],
+  },
+  {
+    name: 'a comment whose text alone changes on an unchanged pull request is a finding',
+    entries: [
+      entryOf(runAt(0), WAITING_FOR_REPLY),
+      entryOf(runAt(0, 1), { ...WAITING_FOR_REPLY, statusCheckRollup: 'FAILURE' }),
+    ],
+    findings: [{ kind: 'plan changed', changedAt: runAt(0, 1) }],
+  },
+  {
+    name: 'the comment of a report that closes for a label of a replaced action is not compared',
+    entries: [
+      entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(6.5))),
+      entryOf(runAt(1), withStaleLabel(RED_ROLLUP, daysAgo(6.5))),
+    ],
+    findings: [],
+  },
+  {
+    name: 'a label that a run only keeps stays in the plan of an unchanged pull request',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(0, 1), PENDING_ROLLUP),
+      entryOf(runAt(0, 2), RED_ROLLUP),
+    ],
+    findings: [],
+  },
+  {
+    name: 'a label that is gone after the run that kept it was dropped at the run without it',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(0, 1), PENDING_ROLLUP),
+      entryOf(runAt(0, 2), NOTHING_OWED),
+      entryOf(runAt(0, 3), RED_ROLLUP),
+    ],
+    findings: [
+      { kind: 'plan changed', changedAt: runAt(0, 2) },
+      { kind: 'plan changed', changedAt: runAt(0, 3) },
+      {
+        kind: 'label age restarted',
+        label: 'stale',
+        droppedAt: runAt(0, 2),
+        plannedAgainAt: runAt(0, 3),
+      },
+    ],
+  },
+  {
+    name: 'a pull request that really carries the label gives the same findings',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(0, 1), withStaleLabel(PENDING_ROLLUP, runAt(0))),
+      entryOf(runAt(0, 2), withStaleLabel(NOTHING_OWED, runAt(0))),
+      entryOf(runAt(0, 3), withStaleLabel(RED_ROLLUP, runAt(0))),
+    ],
+    findings: [
+      { kind: 'plan changed', changedAt: runAt(0, 2) },
+      { kind: 'plan changed', changedAt: runAt(0, 3) },
+      {
+        kind: 'label age restarted',
+        label: 'stale',
+        droppedAt: runAt(0, 2),
+        plannedAgainAt: runAt(0, 3),
+      },
+    ],
+  },
+  {
+    name: 'stale that is planned in every run for idleCloseDays closes the pull request once',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(3), RED_ROLLUP),
+      entryOf(runAt(7), RED_ROLLUP),
+      entryOf(runAt(8), RED_ROLLUP),
+    ],
+    findings: [{ kind: 'closing due', label: 'stale', plannedSince: runAt(0), dueAt: runAt(7) }],
+  },
+  {
+    name: 'stale that a run only keeps on day 7, and that is gone an hour later, closes nothing',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(7), withStaleLabel(PENDING_ROLLUP, runAt(0))),
+      entryOf(runAt(7, 1), withStaleLabel(NOTHING_OWED, runAt(0))),
+    ],
+    findings: [{ kind: 'plan changed', changedAt: runAt(7, 1) }],
+  },
+  {
+    name: 'a run that keeps stale does not restart the days, and the closing waits for the next run with a reason for stale',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(7), PENDING_ROLLUP),
+      entryOf(runAt(7, 1), RED_ROLLUP),
+    ],
+    findings: [{ kind: 'closing due', label: 'stale', plannedSince: runAt(0), dueAt: runAt(7, 1) }],
+  },
+  {
+    name: 'stale that the pull request carries in the first report is not planned from that run',
+    entries: [
+      entryOf(runAt(0), withStaleLabel(PENDING_ROLLUP, runAt(0))),
+      entryOf(runAt(7), withStaleLabel(RED_ROLLUP, runAt(0))),
+    ],
+    findings: [{ kind: 'plan changed', changedAt: runAt(7) }],
+  },
+  {
+    name: 'the closing is due after the idleCloseDays of the entries',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP, { ages: { ...DEFAULT_POLICY_AGES, idleCloseDays: 10 } }),
+      entryOf(runAt(7), RED_ROLLUP, { ages: { ...DEFAULT_POLICY_AGES, idleCloseDays: 10 } }),
+    ],
+    findings: [],
+  },
+  {
+    name: 'stale that is dropped and planned again restarts the days',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(1), withNewHeadCommit(NOTHING_OWED)),
+      entryOf(runAt(5), withNewHeadCommit(RED_ROLLUP)),
+      entryOf(runAt(8), withNewHeadCommit(RED_ROLLUP)),
+    ],
+    findings: [
+      { kind: 'plan changed', changedAt: runAt(5) },
+      {
+        kind: 'label age restarted',
+        label: 'stale',
+        droppedAt: runAt(1),
+        plannedAgainAt: runAt(5),
+      },
+    ],
+  },
+  {
+    name: 'a label that is dropped and planned again within flapHours flaps',
+    entries: [
+      entryOf(runAt(0), MAINTAINER_SPOKE_LAST),
+      entryOf(runAt(0, 1), AUTHOR_REPLIED),
+      entryOf(runAt(0, 2), withComment(AUTHOR_REPLIED, 'maintainer', runAt(0, 1.5))),
+    ],
+    flapHours: 1,
+    findings: [
+      {
+        kind: 'label flapped',
+        label: 'waiting-for-author',
+        droppedAt: runAt(0, 1),
+        plannedAgainAt: runAt(0, 2),
+      },
+    ],
+  },
+  {
+    name: 'a label that is planned again after more than flapHours does not flap',
+    entries: [
+      entryOf(runAt(0), MAINTAINER_SPOKE_LAST),
+      entryOf(runAt(0, 1), AUTHOR_REPLIED),
+      entryOf(runAt(0, 3), withComment(AUTHOR_REPLIED, 'maintainer', runAt(0, 2.5))),
+    ],
+    flapHours: 1,
+    findings: [],
+  },
+  {
+    name: 'a label that a run kept flaps from the run without it',
+    entries: [
+      entryOf(runAt(0), CONFLICT),
+      entryOf(runAt(0, 1), UNKNOWN_MERGEABLE_STATE),
+      entryOf(runAt(0, 2), NO_CONFLICT),
+      entryOf(runAt(0, 3.5), CONFLICT),
+    ],
+    flapHours: 2,
+    findings: [
+      { kind: 'plan changed', changedAt: runAt(0, 2) },
+      { kind: 'plan changed', changedAt: runAt(0, 3.5) },
+      {
+        kind: 'label flapped',
+        label: 'waiting-for-author',
+        droppedAt: runAt(0, 2),
+        plannedAgainAt: runAt(0, 3.5),
+      },
+    ],
+  },
+];
+
+for (const { name, entries, flapHours = DEFAULT_FLAP_HOURS, findings } of casesOfFindings) {
+  test(name, () => {
+    assert.deepEqual(findingsOf(entries, { flapHours }), findings);
+  });
+}
+
+test('the findings follow the rule set that plan-history is given', () => {
+  const entries = [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(7), RED_ROLLUP)];
+  const ruleSetWithoutClosingUnderChangelogLabel = loadRuleSet({
+    ...ruleSet,
+    rules: [
+      ...ruleSet.rules,
+      {
+        conclusion: { kind: 'output', name: OutputName.Close },
+        premises: ['has_changelog_label'],
+        isVeto: true,
+      },
+    ],
+  });
+
+  assert.deepEqual(findingsOf(entries, { flapHours: DEFAULT_FLAP_HOURS }), [
+    { kind: 'closing due', label: 'stale', plannedSince: runAt(0), dueAt: runAt(7) },
+  ]);
+  assert.deepEqual(
+    findingsOf(
+      entries,
+      { flapHours: DEFAULT_FLAP_HOURS },
+      ruleSetWithoutClosingUnderChangelogLabel,
+    ),
+    [],
+  );
+});
+
+test('a label age is old after the days that its fact declares', () => {
+  const entries = [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(3), RED_ROLLUP)];
+  const ruleSetWithLabelAgeOfThreeDays = loadRuleSet({
+    ...ruleSet,
+    baseFacts: ruleSet.baseFacts.map((baseFact) =>
+      baseFact.ageOf.length > 0
+        ? new BaseFact(
+            baseFact.name,
+            baseFact.predicate,
+            baseFact.changedBy,
+            baseFact.ageOf,
+            undefined,
+            () => 3,
+          )
+        : baseFact,
+    ),
+  });
+
+  assert.deepEqual(findingsOf(entries, { flapHours: DEFAULT_FLAP_HOURS }), []);
+  assert.deepEqual(
+    findingsOf(entries, { flapHours: DEFAULT_FLAP_HOURS }, ruleSetWithLabelAgeOfThreeDays),
+    [{ kind: 'closing due', label: 'stale', plannedSince: runAt(0), dueAt: runAt(3) }],
+  );
+});
+
+test('a closing for a reason that reads no label age is a finding, and a line of the report, without a label', () => {
+  const entries = [
+    entryOf(runAt(0), NO_CONFLICT),
+    entryOf(runAt(0, 1), NO_CONFLICT, OLDER_PULL_REQUEST_OF_ISSUE),
+  ];
+  const ruleSetThatClosesDuplicate = loadRuleSet({
+    ...ruleSet,
+    rules: [
+      ...ruleSet.rules,
+      {
+        conclusion: { kind: 'output', name: OutputName.Close },
+        premises: ['is_duplicate'],
+        isVeto: false,
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    findingsOf(entries, { flapHours: DEFAULT_FLAP_HOURS }, ruleSetThatClosesDuplicate),
+    [
+      { kind: 'plan changed', changedAt: runAt(0, 1) },
+      { kind: 'closing due', dueAt: runAt(0, 1) },
+    ],
+  );
+  const report = renderPlanHistoryMarkdown(
+    planHistoriesOf(entries, { flapHours: DEFAULT_FLAP_HOURS }, ruleSetThatClosesDuplicate),
+  );
+  assert.ok(
+    report.includes(
+      `\n- A run in write mode would have closed the pull request at ${runAt(0, 1)}.\n`,
+    ),
+    report,
+  );
+});
+
+test('the histories are in the order of the repositories and the numbers, and their entries in the order of the runs', () => {
+  const entryOfPullRequest = (
+    repo: string,
+    number: number,
+    hours: number,
+  ): ReconcileReportEntry => ({
+    ...entryOf(runAt(0, hours), NOTHING_OWED),
+    repo,
+    number,
+  });
+
+  const histories = planHistoriesOf(
+    [
+      entryOfPullRequest('example/b', 2, 2),
+      entryOfPullRequest('example/a', 10, 1),
+      entryOfPullRequest('example/b', 2, 0),
+      entryOfPullRequest('example/a', 9, 2),
+      entryOfPullRequest('example/a', 10, 0),
+      entryOfPullRequest('example/a', 9, 1),
+      entryOfPullRequest('example/b', 2, 1),
+    ],
+    { flapHours: DEFAULT_FLAP_HOURS },
+  );
+
+  assert.deepEqual(
+    histories.map(({ entries }) =>
+      entries.map(({ repo, number, observedAt }) => `${repo}#${number} ${observedAt}`),
+    ),
+    [
+      [`example/a#9 ${runAt(0, 1)}`, `example/a#9 ${runAt(0, 2)}`],
+      [`example/a#10 ${runAt(0)}`, `example/a#10 ${runAt(0, 1)}`],
+      [`example/b#2 ${runAt(0)}`, `example/b#2 ${runAt(0, 1)}`, `example/b#2 ${runAt(0, 2)}`],
+    ],
+  );
+});
+
+function planHistory(...args: string[]): SpawnSyncReturns<string> {
+  return spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      fileURLToPath(new URL('./index.ts', import.meta.url)),
+      'plan-history',
+      ...args,
+    ],
+    { encoding: 'utf8' },
+  );
+}
+
+function temporaryDirectory(t: { after: (cleanUp: () => void) => void }): string {
+  const directory = mkdtempSync(join(tmpdir(), 'plan-history-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  return directory;
+}
+
+const SPOKE_AGAIN_IN_HOUR_2 = withComment(AUTHOR_REPLIED, 'maintainer', runAt(0, 1.5));
+const SPOKE_AGAIN_IN_HOUR_6 = withComment(AUTHOR_REPLIED, 'maintainer', runAt(0, 5.5));
+const WAITING_FOR_REPLY_WITH_RED_ROLLUP: PullRequest = {
+  ...WAITING_FOR_REPLY,
+  statusCheckRollup: 'FAILURE',
+};
+
+// The five runs of the snapshot test and, for each of its eight pull
+// requests, the state of the pull request in each run.
+const RUNS_OF_SNAPSHOT = [runAt(0), runAt(0, 1), runAt(0, 2), runAt(0, 6), runAt(7)];
+const PULL_REQUESTS_OF_SNAPSHOT: { states: PullRequest[]; options?: EntryOptions[] }[] = [
+  // 1: the plan never changes.
+  { states: [NOTHING_OWED, NOTHING_OWED, NOTHING_OWED, NOTHING_OWED, NOTHING_OWED] },
+  // 2: `waiting-for-author` flaps within an hour.
+  {
+    states: [
+      MAINTAINER_SPOKE_LAST,
+      AUTHOR_REPLIED,
+      SPOKE_AGAIN_IN_HOUR_2,
+      SPOKE_AGAIN_IN_HOUR_2,
+      SPOKE_AGAIN_IN_HOUR_2,
+    ],
+  },
+  // 3: `waiting-for-author` comes back after five hours, which is more
+  // than the `--flap-hours` of the test.
+  {
+    states: [
+      MAINTAINER_SPOKE_LAST,
+      AUTHOR_REPLIED,
+      AUTHOR_REPLIED,
+      SPOKE_AGAIN_IN_HOUR_6,
+      SPOKE_AGAIN_IN_HOUR_6,
+    ],
+  },
+  // 4: a run with a pending rollup keeps `stale`, and the closing is due on
+  // day 7.
+  { states: [RED_ROLLUP, PENDING_ROLLUP, RED_ROLLUP, RED_ROLLUP, RED_ROLLUP] },
+  // 5: the run of day 7 only keeps `stale`.
+  { states: [RED_ROLLUP, RED_ROLLUP, RED_ROLLUP, RED_ROLLUP, PENDING_ROLLUP] },
+  // 6: the plan gains labels while the rollup is pending.
+  {
+    states: [PENDING_ROLLUP, PENDING_ROLLUP, PENDING_ROLLUP, PENDING_ROLLUP, PENDING_ROLLUP],
+    options: [
+      {},
+      OLDER_PULL_REQUEST_OF_ISSUE,
+      OLDER_PULL_REQUEST_OF_ISSUE,
+      OLDER_PULL_REQUEST_OF_ISSUE,
+      OLDER_PULL_REQUEST_OF_ISSUE,
+    ],
+  },
+  // 7: `stale` is gone after the run that kept it and is planned again.
+  { states: [RED_ROLLUP, PENDING_ROLLUP, NOTHING_OWED, RED_ROLLUP, RED_ROLLUP] },
+  // 8: the rollup turns red, which changes only the text of the comment.
+  {
+    states: [
+      WAITING_FOR_REPLY,
+      WAITING_FOR_REPLY,
+      WAITING_FOR_REPLY_WITH_RED_ROLLUP,
+      WAITING_FOR_REPLY_WITH_RED_ROLLUP,
+      WAITING_FOR_REPLY_WITH_RED_ROLLUP,
+    ],
+  },
+];
+
+// The test writes the reports of the runs from reconciliations, so that
+// their base facts are the ones that the rules give today. After an
+// intended change of the output, regenerate `history.md`:
+//
+//   UPDATE_PLAN_HISTORY=1 pnpm exec tsx --test cli/src/plan-history.test.ts
+test('plan-history prints the plan changes and the findings of the kept reports', (t) => {
+  const directory = temporaryDirectory(t);
+  RUNS_OF_SNAPSHOT.forEach((observedAt, run) => {
+    const entries = PULL_REQUESTS_OF_SNAPSHOT.map(({ states, options }, index) =>
+      entryOf(observedAt, { ...states[run]!, number: index + 1 }, options?.[run]),
+    );
+    mkdirSync(join(directory, `run-${run}`));
+    writeFileSync(join(directory, `run-${run}`, 'plan.json'), JSON.stringify(entries));
+  });
+
+  const run = planHistory(directory, '--flap-hours', '2');
+
+  assert.equal(run.status, 0, run.stderr);
+  if (process.env.UPDATE_PLAN_HISTORY) writeFileSync(HISTORY_SNAPSHOT_PATH, run.stdout);
+  assert.equal(run.stdout, readFileSync(HISTORY_SNAPSHOT_PATH, 'utf8'));
+});
+
+const ENTRY_WITHOUT_ONE_BASE_FACT = entryOf(runAt(0), RED_ROLLUP);
+delete ENTRY_WITHOUT_ONE_BASE_FACT.baseFacts.is_duplicate;
+
+const refusedEntries: { name: string; entry: Partial<ReconcileReportEntry>; error: RegExp }[] = [
+  {
+    name: 'none of the fields of a run',
+    entry: { repo: 'example/repo', number: 1 },
+    error: /plan\.json is not a JSON report of `reconcile`: an entry has no `observedAt`\.\n$/,
+  },
+  {
+    name: 'no ages',
+    entry: { ...entryOf(runAt(0), RED_ROLLUP), ages: undefined },
+    error: /plan\.json is not a JSON report of `reconcile`: an entry has no `ages`\.\n$/,
+  },
+  {
+    name: 'ages without the age that a label age reads',
+    entry: { ...entryOf(runAt(0), RED_ROLLUP), ages: {} as PolicyAges },
+    error:
+      /plan\.json is a report of another rule set: the label age stale_label_old has no finite number of days in the ages \{\}\.\n$/,
+  },
+  {
+    name: 'no baseFacts, as a report of an older version has it',
+    entry: { ...entryOf(runAt(0), RED_ROLLUP), baseFacts: undefined },
+    error: /plan\.json is not a JSON report of `reconcile`: an entry has no `baseFacts`\.\n$/,
+  },
+  {
+    name: 'baseFacts without a base fact of the rule set',
+    entry: ENTRY_WITHOUT_ONE_BASE_FACT,
+    error:
+      /plan\.json is a report of another rule set: the `baseFacts` of an entry have no `is_duplicate`\.\n$/,
+  },
+];
+
+for (const { name, entry: refusedEntry, error } of refusedEntries) {
+  test(`plan-history refuses a JSON file whose entry has ${name}`, (t) => {
+    const directory = temporaryDirectory(t);
+    writeFileSync(join(directory, 'plan.json'), JSON.stringify([refusedEntry]));
+
+    const run = planHistory(directory);
+
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, error);
+  });
+}
+
+test('plan-history names a file that is not valid JSON', (t) => {
+  const directory = temporaryDirectory(t);
+  writeFileSync(join(directory, 'plan.json'), '[{');
+
+  const run = planHistory(directory);
+
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /plan\.json is not valid JSON/);
+});
+
+test('plan-history without a directory prints the usage on stderr and exits with 2', () => {
+  const run = planHistory();
+  const runWithHelp = planHistory('--help');
+
+  assert.equal(run.status, 2);
+  assert.equal(run.stdout, '');
+  assert.match(run.stderr, /^plan-history needs a directory of JSON reports\.\nUsage: /);
+  assert.equal(runWithHelp.status, 0);
+  assert.match(runWithHelp.stdout, /^Usage: /);
+});
+
+test('plan-history says that a directory is missing or holds no report', (t) => {
+  const directory = temporaryDirectory(t);
+
+  const runOnMissingDirectory = planHistory(join(directory, 'plans'));
+  const runOnEmptyDirectory = planHistory(directory);
+
+  assert.notEqual(runOnMissingDirectory.status, 0);
+  assert.match(
+    runOnMissingDirectory.stderr,
+    /plans cannot be read as a directory of JSON reports \(ENOENT\)\.\n$/,
+  );
+  assert.notEqual(runOnEmptyDirectory.status, 0);
+  assert.match(runOnEmptyDirectory.stderr, /holds no JSON report\.\n$/);
+});
