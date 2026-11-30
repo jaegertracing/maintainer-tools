@@ -1,7 +1,7 @@
 // `maintainer-tools reconcile` subcommand: a run of the reconciler of RFC
 // 0003. It derives the plan of every open pull request and
 // reports the changes that bring each one to its plan. It makes them only
-// with `--write`; without it the run is in shadow mode.
+// with `--write`; without it the run is a dry run.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

@@ -1,6 +1,6 @@
 // `maintainer-tools plan-history` subcommand. It reads the JSON reports that
 // runs of the reconciler kept and prints, for each pull request, how its
-// plan changed from run to run. A shadow run writes no label, so this
+// plan changed from run to run. A dry run writes no label, so this
 // history is the only place where a label that would come and go in write
 // mode can be seen.
 
@@ -110,7 +110,7 @@ function historyOfPullRequest(
     }
     // The two conditions repeat the rules `stale_kept_while_unsettled` and
     // `waiting_for_author_kept_while_unsettled`, which keep a label that the
-    // pull request carries. A shadow run writes no label, so its plan drops
+    // pull request carries. A dry run writes no label, so its plan drops
     // the label, and that drop counts for no finding.
     const isKeptInWriteMode = (label: string): boolean =>
       label === 'stale'

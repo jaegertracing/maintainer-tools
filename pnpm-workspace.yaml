@@ -1,7 +1,7 @@
 packages:
   - packages/*
   - pr-weekly-digest
-  - lifecycle-reconciler
+  - pr-lifecycle
   - cli
 
 allowBuilds:

@@ -1,8 +1,10 @@
-# The lifecycle reconciler of this repository, in shadow mode: every run of
-# the `reconcile` job reports in its job summary what a run in write mode
-# would change, and changes nothing.
+# This workflow runs the `pr-lifecycle` action on this repository as a dry
+# run: every run of the `reconcile` job reports in its job summary the
+# labels, the comments and the closings that a run in write mode would
+# change, and changes nothing.
 
-name: 'Lifecycle Reconciler'
+# A copy of this file that sets `write: true` drops "(dry run)".
+name: 'PR Lifecycle (dry run)'
 
 on:
   # Every event below runs the workflow file of the default branch. The
@@ -57,7 +59,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         # The file name is the name of this file.
-        run: gh workflow run lifecycle-reconciler.yml --ref "$DEFAULT_BRANCH"
+        run: gh workflow run pr-lifecycle.yml --ref "$DEFAULT_BRANCH"
 
   reconcile:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
@@ -66,10 +68,10 @@ jobs:
     # nothing. A skipped job does not enter the group, so a run that only
     # dispatches cancels no pending run.
     concurrency:
-      group: lifecycle-reconciler
+      group: pr-lifecycle
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    # The permissions of a shadow run. A run with `write: true` needs
+    # The permissions of a dry run. A run with `write: true` needs
     # `issues: write` and `pull-requests: write`.
     permissions:
       actions: read # to restore the cache of the previous run
@@ -86,8 +88,8 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: lifecycle-reconciler
-      - uses: ./lifecycle-reconciler
+          sparse-checkout: pr-lifecycle
+      - uses: ./pr-lifecycle
         with:
           # Both values are the defaults of the action. They are written out
           # because other repositories copy this file.

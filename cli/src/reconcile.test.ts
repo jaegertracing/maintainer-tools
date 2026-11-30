@@ -73,7 +73,7 @@ test('the HTML report links each changed pull request and shows its comment', ()
 test('the Markdown report lists the changes of each changed pull request', () => {
   const run = reconcile('--format', 'md');
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /^# Shadow run of the reconciler/);
+  assert.match(run.stdout, /^# Dry run of the reconciler/);
   assert.match(run.stdout, /- Changes: add label `/);
 });
 
@@ -85,7 +85,7 @@ test('reconcile --json-output writes the JSON report beside a report of another 
   const run = reconcile('--format', 'md', '--json-output', jsonOutput);
 
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /^# Shadow run of the reconciler/);
+  assert.match(run.stdout, /^# Dry run of the reconciler/);
   assert.equal(readFileSync(jsonOutput, 'utf8'), readFileSync(REPORT, 'utf8'));
 });
 
