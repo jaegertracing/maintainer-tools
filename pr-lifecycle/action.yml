@@ -1,8 +1,10 @@
-name: 'Jaeger maintainer-tools Lifecycle Reconciler'
+name: 'Jaeger maintainer-tools PR Lifecycle'
 description: >
-  Derives the labels, the comment and the closing of every open pull request
-  of the repository from its state on GitHub, and reports what differs. It
-  changes the repository only when `write` is `true`.
+  Derives, for every open pull request of the repository, the labels that
+  say what it waits for, the comment that tells its author why, and the
+  closing of a pull request that stays idle. A run reports what differs
+  from the pull request on GitHub, and makes those changes only when
+  `write` is `true`.
 author: 'Jaeger maintainers'
 inputs:
   github-token:
@@ -12,7 +14,7 @@ inputs:
   write:
     description: >
       If `true`, the run makes the changes that it reports. If `false` (the
-      default), the run is a shadow run and changes nothing.
+      default), the run is a dry run and changes nothing.
     required: false
     default: 'false'
   # The two defaults below repeat `DEFAULT_POLICY_AGES` of
@@ -49,7 +51,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-        CACHE_DIRECTORY: ${{ runner.temp }}/lifecycle-reconciler-cache
+        CACHE_DIRECTORY: ${{ runner.temp }}/pr-lifecycle-cache
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
         workflow_file="${GITHUB_WORKFLOW_REF%@*}"
@@ -70,7 +72,7 @@ runs:
         elif [ -z "$previous_run" ]; then
           echo "No previous run found."
         elif gh run download "$previous_run" --repo "$GITHUB_REPOSITORY" \
-          --name lifecycle-reconciler-cache --dir "$CACHE_DIRECTORY"; then
+          --name pr-lifecycle-cache --dir "$CACHE_DIRECTORY"; then
           echo "Restored the cache of run $previous_run."
         else
           echo "Run $previous_run has no cache."
@@ -94,9 +96,9 @@ runs:
         WRITE: ${{ inputs.write }}
         IDLE_NOTICE_DAYS: ${{ inputs.idle-notice-days }}
         IDLE_CLOSE_DAYS: ${{ inputs.idle-close-days }}
-        CACHE_DIRECTORY: ${{ runner.temp }}/lifecycle-reconciler-cache
-        CONFIG_PATH: ${{ runner.temp }}/lifecycle-reconciler-config.json
-        PLAN_PATH: ${{ runner.temp }}/lifecycle-reconciler-plan/plan.json
+        CACHE_DIRECTORY: ${{ runner.temp }}/pr-lifecycle-cache
+        CONFIG_PATH: ${{ runner.temp }}/pr-lifecycle-config.json
+        PLAN_PATH: ${{ runner.temp }}/pr-lifecycle-plan/plan.json
       run: |
         # The command validates the ages of its config, so a value that is
         # not a number goes into the config as text and the command rejects
@@ -115,13 +117,13 @@ runs:
     - name: Save the cache for the next run
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: lifecycle-reconciler-cache
-        path: ${{ runner.temp }}/lifecycle-reconciler-cache
+        name: pr-lifecycle-cache
+        path: ${{ runner.temp }}/pr-lifecycle-cache
         # Only the newest cache is ever restored.
         retention-days: 3
         if-no-files-found: ignore
 
-    # A shadow run writes no label, so only the reports of several runs show
+    # A dry run writes no label, so only the reports of several runs show
     # a label that the rules plan, drop and plan again.
     - name: Keep the plan of the run
       # The step also runs after a failed step, because a run in write mode
@@ -133,7 +135,7 @@ runs:
       continue-on-error: true
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: lifecycle-reconciler-plan
-        path: ${{ runner.temp }}/lifecycle-reconciler-plan
+        name: pr-lifecycle-plan
+        path: ${{ runner.temp }}/pr-lifecycle-plan
         retention-days: 30
         if-no-files-found: ignore

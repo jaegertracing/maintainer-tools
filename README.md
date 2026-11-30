@@ -15,12 +15,12 @@ event-reactive logic, no surprises on re-runs.
 
 ## What's shipped
 
-| Component                                                                | Lives in                | Who runs it                                               | Output                                                                                      |
-| ------------------------------------------------------------------------ | ----------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| **[Triage report (CLI)](#triage-report-cli)**                            | `cli/`                  | A maintainer, locally on demand                           | Self-contained HTML file grouping open PRs by attention category                            |
-| **[Reconciler shadow run (CLI)](#reconciler-shadow-run-cli)**            | `cli/`                  | A maintainer, locally on demand                           | Report of the labels, comments and closings that the lifecycle reconciler would apply       |
-| **[`lifecycle-reconciler` action](#lifecycle-reconciler-github-action)** | `lifecycle-reconciler/` | GitHub Actions, on PR, issue and comment events and daily | The same report in the job summary, and in write mode the changes themselves                |
-| **[`pr-weekly-digest` action](#pr-weekly-digest-github-action)**         | `pr-weekly-digest/`     | GitHub Actions, daily cron                                | One PR comment per `waiting-for-author` PR per ISO week, edited in place when state changes |
+| Component                                                        | Lives in            | Who runs it                                               | Output                                                                                      |
+| ---------------------------------------------------------------- | ------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **[Triage report (CLI)](#triage-report-cli)**                    | `cli/`              | A maintainer, locally on demand                           | Self-contained HTML file grouping open PRs by attention category                            |
+| **[Reconciler dry run (CLI)](#reconciler-dry-run-cli)**          | `cli/`              | A maintainer, locally on demand                           | Report of the labels, comments and closings that the lifecycle reconciler would apply       |
+| **[`pr-lifecycle` action](#pr-lifecycle-github-action)**         | `pr-lifecycle/`     | GitHub Actions, on PR, issue and comment events and daily | The same report in the job summary, and in write mode the changes themselves                |
+| **[`pr-weekly-digest` action](#pr-weekly-digest-github-action)** | `pr-weekly-digest/` | GitHub Actions, daily cron                                | One PR comment per `waiting-for-author` PR per ISO week, edited in place when state changes |
 
 All of them read the facts of the same [predicate catalog](#predicate-catalog).
 
@@ -223,11 +223,11 @@ reaches the rules as it is, with the cache and without it. Use
 
 ---
 
-## Reconciler shadow run (CLI)
+## Reconciler dry run (CLI)
 
 `make reconcile` runs the lifecycle reconciler of
-[RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md) in shadow
-mode. It gathers the open PRs of the configured repositories as the triage
+[RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md) as a dry
+run. It gathers the open PRs of the configured repositories as the triage
 report does, derives for each PR the labels that it should carry, the
 comment that tells the author why, and whether it is closed, and reports
 what differs from the PR as it is on GitHub. It changes nothing on GitHub.
@@ -362,31 +362,36 @@ each, and the points left are those of the budget that has the fewest.
 
 ---
 
-## `lifecycle-reconciler` GitHub Action
+## `pr-lifecycle` GitHub Action
 
-The action runs the [reconciler](#reconciler-shadow-run-cli) on the open
-PRs of the repository that calls it. It writes the report of the run to the
-job summary. A run is a shadow run unless the `write` input is `true`.
+The action derives, for every open PR of the repository that calls it, the
+labels that say what the PR waits for, the comment that tells its author
+why, and the closing of a PR that stays idle. A run reports in the job
+summary what differs from the PR on GitHub, and makes those changes only
+when the `write` input is `true`; without it the run is a dry run. The
+action is the [reconciler](#reconciler-dry-run-cli) of the CLI, run on one
+repository.
 
 ### Use it from your workflow
 
 A repository needs one workflow file, which is copied from the workflow of
 this repository,
-[`.github/workflows/lifecycle-reconciler.yml`](.github/workflows/lifecycle-reconciler.yml),
+[`.github/workflows/pr-lifecycle.yml`](.github/workflows/pr-lifecycle.yml),
 with one change. This repository checks out and runs the action of its own
 default branch. Another repository replaces those two steps with the action
 pinned to a commit:
 
 ```yaml
 steps:
-  - uses: jaegertracing/maintainer-tools/lifecycle-reconciler@COMMIT_SHA
+  - uses: jaegertracing/maintainer-tools/pr-lifecycle@COMMIT_SHA
     with:
       idle-notice-days: 14
       idle-close-days: 7
 ```
 
-The file keeps its name, `lifecycle-reconciler.yml`, because the dispatch
-step names it.
+The file keeps its name, `pr-lifecycle.yml`, because the dispatch
+step names it. A copy that sets `write: true` also drops "(dry run)" from
+the name of the workflow.
 
 The workflow has two jobs. On a PR, issue or comment event the first job only
 dispatches the workflow on the default branch. The second job runs the
@@ -402,7 +407,7 @@ run reconciles all open PRs, so the next run for any reason sees the review.
 
 | Input              | Default               | Meaning                                                                                                                                                             |
 | ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).                                                        |
+| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-dry-run-cli).                                                           |
 | `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                                                               |
 | `idle-notice-days` | `14`                  | The days without activity by a person after which a PR gets `stale`, if its author owes a reply or a push, or it has no approved issue. A whole number, at least 1. |
 | `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number, at least 1.                                           |
@@ -411,7 +416,7 @@ run reconciles all open PRs, so the next run for any reason sees the review.
 
 A run fetches in full only the PRs that changed since the previous run. It
 keeps the rest in the SQLite cache of the CLI, which each run uploads as
-the workflow artifact `lifecycle-reconciler-cache` and the next run
+the workflow artifact `pr-lifecycle-cache` and the next run
 downloads. A run takes the cache only from a run of the default branch that
 a dispatch or the schedule started, which excludes the runs of a PR or of a
 branch that changes the workflow file. A workflow that runs the action on
@@ -424,10 +429,10 @@ result.
 
 The job summary shows one run. Each run that gets as far as its report,
 and is not cancelled, also uploads its
-[JSON report](#reconciler-shadow-run-cli) as the workflow artifact
-`lifecycle-reconciler-plan`, which GitHub keeps for up to 30 days. The reports
+[JSON report](#reconciler-dry-run-cli) as the workflow artifact
+`pr-lifecycle-plan`, which GitHub keeps for up to 30 days. The reports
 of many runs show how the plan of a PR changes over time. That matters
-most for a shadow run: it writes no label, so a label that the rules plan,
+most for a dry run: it writes no label, so a label that the rules plan,
 drop and plan again leaves no trace on the PR.
 
 The `plan-history` command of the CLI reads the reports of many runs from
@@ -435,11 +440,11 @@ one directory, with the report of each run in a directory of its own:
 
 ```bash
 repo=jaegertracing/jaeger
-gh run list --repo "$repo" --workflow lifecycle-reconciler.yml --limit 1000 \
+gh run list --repo "$repo" --workflow pr-lifecycle.yml --limit 1000 \
   --json databaseId,event \
   --jq '.[] | select(.event | IN("workflow_dispatch", "schedule")) | .databaseId' |
   while read -r run; do
-    gh run download "$run" --repo "$repo" --name lifecycle-reconciler-plan \
+    gh run download "$run" --repo "$repo" --name pr-lifecycle-plan \
       --dir "plans/$run" || true   # a run that was cancelled has no plan
   done
 pnpm exec tsx cli/src/index.ts plan-history plans > plan-history.md
@@ -459,14 +464,14 @@ findings:
 - `stale` was dropped and planned again, at any distance. In write mode
   the days before the closing would have started again.
 - `stale` was planned for `--idle-close-days` days, 7 by default. A run in
-  write mode would have closed the PR. A shadow run does not report this
+  write mode would have closed the PR. A dry run does not report this
   closing, because the rule reads the age of the `stale` label on the PR,
-  which the shadow run never adds. The option has to be the
+  which the dry run never adds. The option has to be the
   `idle-close-days` of the runs, which the reports do not hold.
 
 A run in which GitHub had not settled the mergeable state or the checks of
 a PR is marked in the plans. In write mode such a run can keep `stale` and
-`waiting-for-author` on a PR that carries them, and a shadow run drops them
+`waiting-for-author` on a PR that carries them, and a dry run drops them
 from the plan because the PR never got them. The command therefore counts
 a drop for no finding where write mode keeps the label: a drop of `stale`
 in a marked run, if the PR is unchanged since the run before, and a drop of
@@ -477,13 +482,13 @@ The history has limits. It sees a plan only at the time of a run, so a
 plan that changed and changed back between two runs is missed, and so is
 everything before the oldest report that GitHub still keeps. It compares
 the PR by `updatedAt` and the head commit only, and a label that another
-workflow adds also changes `updatedAt`. It reads the plans of shadow runs
+workflow adds also changes `updatedAt`. It reads the plans of dry runs
 as if no label were ever written. In write mode a label that the
 reconciler adds is an update of the PR and can change what the next run
-plans, which no shadow run shows. A label that
+plans, which no dry run shows. A label that
 the plan drops in an unsettled run is read as kept even when its reason
 went away for good, so the label that comes back later gives no finding.
-The findings are written for shadow runs: the reports of runs in write mode
+The findings are written for dry runs: the reports of runs in write mode
 show the plans as well, but the closing that the command derives is then
 one that the runs made themselves.
 
@@ -741,11 +746,11 @@ identity, e.g. a fine-grained PAT stored in `secrets.MY_PAT`.
 
 Required scopes / permissions:
 
-| Component                       | Required permissions                                                                                                                      |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Triage CLI                      | `repo` (read), `read:user`                                                                                                                |
-| `pr-weekly-digest` workflow     | `contents: read`, `pull-requests: write`, `issues: write`                                                                                 |
-| `lifecycle-reconciler` workflow | `actions`, `checks`, `contents` and `statuses`: `read`, and `pull-requests` and `issues`: `read` for a shadow run, `write` for write mode |
+| Component                   | Required permissions                                                                                                                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Triage CLI                  | `repo` (read), `read:user`                                                                                                             |
+| `pr-weekly-digest` workflow | `contents: read`, `pull-requests: write`, `issues: write`                                                                              |
+| `pr-lifecycle` workflow     | `actions`, `checks`, `contents` and `statuses`: `read`, and `pull-requests` and `issues`: `read` for a dry run, `write` for write mode |
 
 ---
 
@@ -755,7 +760,7 @@ The CLI's local cache uses Node's built-in `node:sqlite` module, which
 landed in **Node 22.5**. Older Node versions will run the CLI with the
 cache disabled (a warning is logged, every PR is re-fetched). The
 `pr-weekly-digest` action runs on the `node20` runtime and does not touch
-the cache. The `lifecycle-reconciler` action sets up Node.js 24 itself.
+the cache. The `pr-lifecycle` action sets up Node.js 24 itself.
 
 ---
 

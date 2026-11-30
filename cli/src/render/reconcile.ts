@@ -1,5 +1,5 @@
 // The report of a run of the reconciler: the totals of each repository,
-// then every pull request that differs from its plan. A run in shadow mode
+// then every pull request that differs from its plan. A dry run
 // changes none of them, and a run in write mode changes them after it wrote
 // the report.
 
@@ -64,7 +64,7 @@ export function reportHeading(isWriteRun: boolean): { title: string; status: str
         status:
           'The run makes these changes after it writes this report, except on a pull request that it leaves to the next run or that is no longer open. Its log says how many it made.',
       }
-    : { title: 'Shadow run of the reconciler', status: 'Nothing was changed on GitHub.' };
+    : { title: 'Dry run of the reconciler', status: 'Nothing was changed on GitHub.' };
 }
 
 export function renderReconcileMarkdown(

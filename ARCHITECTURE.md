@@ -384,7 +384,7 @@ run. The scan does not replace either with an earlier answer.
 | `pr-quota` action (P6)        | GitHub-hosted runner, per PR event | No              |
 | `pr-weekly-digest` action     | GitHub-hosted runner, daily cron   | No              |
 | `maintainer-tools triage` CLI | Maintainer's laptop, on demand     | Yes             |
-| `lifecycle-reconciler` action | GitHub-hosted runner, every event  | Yes             |
+| `pr-lifecycle` action         | GitHub-hosted runner, every event  | Yes             |
 
 Two reasons the first two do not use it. (a) Ephemeral filesystem: GitHub-hosted
 runners are wiped after every job, so a SQLite file would never survive to
@@ -393,7 +393,7 @@ action fires on one PR and exits — cache hit rate is approximately zero. The
 cache's value comes from amortizing "fetch 250 PRs across 5 repos" down to
 "fetch the 3 that moved overnight," which is a CLI scenario.
 
-The `lifecycle-reconciler` action has the access pattern of the CLI: every
+The `pr-lifecycle` action has the access pattern of the CLI: every
 run covers all open PRs of the repository, and few of them changed since
 the previous run. It keeps the SQLite file between runs as a workflow
 artifact. Each run uploads the file, and the next run downloads it from the
@@ -408,7 +408,7 @@ scripts, no platform-specific binaries. Repo engines requirement is
 runtime, which lacks the module. To keep the cache out of its ncc bundle,
 the cache is exposed via a **subpath** import
 (`@jaegertracing/maintainer-tools-checks/cache`) rather than from the
-main barrel. `lifecycle-reconciler` is a composite action that sets up
+main barrel. `pr-lifecycle` is a composite action that sets up
 Node.js 24 and runs its bundle with it.
 
 ## Actions: layout and bundling
@@ -443,7 +443,7 @@ An action subfolder is intentionally a _thin_ layer:
 The bulk of the work — fetching, predicate evaluation, summary text —
 lives in `packages/checks`. The action is just plumbing.
 
-### The `lifecycle-reconciler` action
+### The `pr-lifecycle` action
 
 The action is the `reconcile` command of `cli/` with the repository of the
 workflow as its only repo. It writes the config of that command from its

@@ -225,7 +225,7 @@ importers:
         specifier: 6.7.1
         version: 6.7.1
 
-  lifecycle-reconciler:
+  pr-lifecycle:
     dependencies:
       '@jaegertracing/maintainer-tools-checks':
         specifier: workspace:*
