@@ -430,6 +430,63 @@ of many runs show how the plan of a PR changes over time. That matters
 most for a shadow run: it writes no label, so a label that the rules plan,
 drop and plan again leaves no trace on the PR.
 
+The `plan-history` command of the CLI reads the reports of many runs from
+one directory, with the report of each run in a directory of its own:
+
+```bash
+repo=jaegertracing/jaeger
+gh run list --repo "$repo" --workflow lifecycle-reconciler.yml --limit 1000 \
+  --json databaseId,event \
+  --jq '.[] | select(.event | IN("workflow_dispatch", "schedule")) | .databaseId' |
+  while read -r run; do
+    gh run download "$run" --repo "$repo" --name lifecycle-reconciler-plan \
+      --dir "plans/$run" || true   # a run that was cancelled has no plan
+  done
+pnpm exec tsx cli/src/index.ts plan-history plans > plan-history.md
+```
+
+The command prints, for each PR whose plan changed between two runs, each
+plan with the time of the first run that had it: the labels, whether a
+comment is planned, and the closing. Below the plans it lists four
+findings:
+
+- A label flaps: the plan dropped it and had it again within
+  `--flap-hours`, 24 by default.
+- The plan changed while `updatedAt` and the head commit of the PR stayed
+  the same. Nothing on the PR explains such a change. A deadline that
+  expired, a check that finished, a base branch that moved, a linked issue
+  that changed or another PR of the author or of the issue can.
+- `stale` was dropped and planned again, at any distance. In write mode
+  the days before the closing would have started again.
+- `stale` was planned for `--idle-close-days` days, 7 by default. A run in
+  write mode would have closed the PR. A shadow run does not report this
+  closing, because the rule reads the age of the `stale` label on the PR,
+  which the shadow run never adds. The option has to be the
+  `idle-close-days` of the runs, which the reports do not hold.
+
+A run in which GitHub had not settled the mergeable state or the checks of
+a PR is marked in the plans. In write mode such a run can keep `stale` and
+`waiting-for-author` on a PR that carries them, and a shadow run drops them
+from the plan because the PR never got them. The command therefore counts
+a drop for no finding where write mode keeps the label: a drop of `stale`
+in a marked run, if the PR is unchanged since the run before, and a drop of
+`waiting-for-author` in a run with an unknown mergeable state. Such a drop
+of `stale` does not restart the days for which `stale` was planned.
+
+The history has limits. It sees a plan only at the time of a run, so a
+plan that changed and changed back between two runs is missed, and so is
+everything before the oldest report that GitHub still keeps. It compares
+the PR by `updatedAt` and the head commit only, and a label that another
+workflow adds also changes `updatedAt`. It reads the plans of shadow runs
+as if no label were ever written. In write mode a label that the
+reconciler adds is an update of the PR and can change what the next run
+plans, which no shadow run shows. A label that
+the plan drops in an unsettled run is read as kept even when its reason
+went away for good, so the label that comes back later gives no finding.
+The findings are written for shadow runs: the reports of runs in write mode
+show the plans as well, but the closing that the command derives is then
+one that the runs made themselves.
+
 ---
 
 ## `pr-weekly-digest` GitHub Action
