@@ -118,6 +118,10 @@ repeats the definition.
   derive the same plan. For every combination of base facts the startup
   check derives the plan, sets to false every label age none of whose
   labels the plan keeps, derives the plan again, and rejects a difference.
+  The check covers label ages only. A base fact that says whether the PR
+  carries a label, such as `stale_label`, is a base fact like any other to
+  it, so the tests of the reconciler cover that a rule which keeps a
+  carried label gives the same plan in the next run.
 - **Output that no person can clear**: an output that a person cannot stop
   from holding. The output holds for some values of the base facts that time
   changes, and with those values it holds whatever values the other base
@@ -653,6 +657,14 @@ with `reconcile --write`.
   which the `Plan` carries as `authorOwesPush`. In that case it posts
   nothing and minimizes the comments of the reconciler, whatever the last
   notice reported.
+- **Unsettled input.** The base facts `mergeable_unknown` and
+  `rollup_pending` hold while GitHub has not settled an input of the run.
+  Rules of `policy.ts` then keep `stale` and `waiting-for-author` on a PR
+  that carries them. The base facts `stale_label` and
+  `waiting_for_author_label` say that the PR carries the label. The `Plan`
+  carries `label_kept_while_unsettled` as `keepsLabelWhileUnsettled`, and
+  `changesOf()` then makes no change to the comments when the plan has no
+  comment.
 - **Apply.** `applyChanges()` in `reconciler/apply.ts` makes the changes
   through a `ChangeWriter`, one PR after the other, with a pause after each
   change. A change that GitHub refuses ends the run, and the next run

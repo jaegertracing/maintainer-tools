@@ -199,6 +199,12 @@ export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
   };
 }
 
+// The rollup is PENDING or EXPECTED while checks of the head commit run or
+// have not reported, which says neither that they fail nor that they pass.
+export function rollupPendingPredicate(pr: PullRequest): boolean {
+  return pr.statusCheckRollup === 'PENDING' || pr.statusCheckRollup === 'EXPECTED';
+}
+
 export function hasChangelogLabelPredicate(pr: PullRequest): boolean {
   return pr.labels.some((label) => label.startsWith(CHANGELOG_LABEL_PREFIX));
 }

@@ -683,6 +683,88 @@ for (const { name, pr } of casesOfStaleThatGoesWhileThePushIsOwed) {
   });
 }
 
+// Each case is a pull request as one run sees it. GitHub has not settled
+// the mergeable state or the rollup in that run, unless the name says so.
+const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] }[] = [
+  {
+    name: 'a stale pull request with a conflict is left as it is',
+    pr: pullRequest(staleFor(withConflict)),
+    changes: [],
+  },
+  {
+    name: 'a stale pull request whose conflict GitHub computes again keeps both labels and its notice',
+    pr: pullRequest({ ...staleFor(withConflict), mergeable: 'UNKNOWN' }),
+    changes: [],
+  },
+  {
+    name: 'a stale pull request whose checks run again after a red rollup keeps the label and its notice',
+    pr: pullRequest({ ...staleFor(withRedRollup), statusCheckRollup: 'PENDING' }),
+    changes: [],
+  },
+  {
+    name: 'a stale pull request with a required check that has not reported keeps the label and its notice',
+    pr: pullRequest({ ...staleFor(withRedRollup), statusCheckRollup: 'EXPECTED' }),
+    changes: [],
+  },
+  {
+    name: 'a pull request that has carried stale for 8 days is not closed while its conflict is unknown',
+    pr: pullRequest({
+      ...staleFor(withConflict),
+      mergeable: 'UNKNOWN',
+      labelEvents: carrying(8, 'stale').labelEvents,
+    }),
+    changes: [],
+  },
+  {
+    name: 'a quiet pull request without labels gets none while its mergeable state is unknown',
+    pr: pullRequest({ ...withConflict, mergeable: 'UNKNOWN', labels: [] }),
+    changes: [],
+  },
+  {
+    name: 'a comment of a person takes stale away while the mergeable state is unknown, and the notice stays',
+    pr: pullRequest({
+      ...staleFor(withConflict),
+      mergeable: 'UNKNOWN',
+      comments: [...staleFor(withConflict).comments!, commentOfPersonYesterday],
+    }),
+    changes: ['remove label stale'],
+  },
+  {
+    name: 'a comment of a person takes stale away while the checks run again',
+    pr: pullRequest({
+      ...staleFor(withRedRollup),
+      statusCheckRollup: 'PENDING',
+      comments: [...staleFor(withRedRollup).comments!, commentOfPersonYesterday],
+    }),
+    changes: ['remove label stale', 'create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'do-not-expire takes stale away while the mergeable state is unknown',
+    pr: pullRequest({
+      ...staleFor(withConflict),
+      mergeable: 'UNKNOWN',
+      labels: [...staleFor(withConflict).labels!, 'do-not-expire'],
+    }),
+    changes: ['remove label stale'],
+  },
+  {
+    name: 'waiting-for-author goes when GitHub has settled that the conflict is gone',
+    pr: pullRequest({ mergeable: 'MERGEABLE', ...carrying(3, 'waiting-for-author') }),
+    changes: ['remove label waiting-for-author'],
+  },
+  {
+    name: 'waiting-for-author goes while the checks run, because a red rollup is no reason of it',
+    pr: pullRequest({ statusCheckRollup: 'PENDING', ...carrying(3, 'waiting-for-author') }),
+    changes: ['remove label waiting-for-author'],
+  },
+];
+
+for (const { name, pr, changes: expected } of casesOfUnsettledInput) {
+  test(name, () => {
+    assert.deepEqual(changes(pr), expected);
+  });
+}
+
 test('a stale pull request is told that nothing blocks it when its author pushed and the rollup is green', () => {
   const pushedYesterday = pullRequest().commits;
   const pr = pullRequest({

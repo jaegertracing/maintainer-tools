@@ -1,6 +1,12 @@
 import type { BaseFactValue } from '../rules/model.js';
 import type { PullRequest } from '../types.js';
 
+// GitHub reports UNKNOWN while it computes the mergeable state, which says
+// neither that the branch has a conflict nor that it has none.
+export function mergeableUnknownPredicate(pr: PullRequest): boolean {
+  return pr.mergeable === 'UNKNOWN';
+}
+
 export function mergeConflictPredicate(pr: PullRequest): BaseFactValue {
   const triggered = pr.mergeable === 'CONFLICTING';
   return {

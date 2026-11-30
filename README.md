@@ -299,12 +299,26 @@ and from the closing. `idleNoticeDays` and `idleCloseDays` are
 
 GitHub does not always have an answer. It reports the mergeable state as
 unknown while it computes it, and the rollup as pending or expected while
-checks of the latest commit run again. A run reads the first as "no
-conflict" and the second as "not red", because it decides only from what
-GitHub answers at the time of the run and remembers no earlier answer. The
-cost is that such a run takes `stale` away from a PR that has it for a
-conflict or a red CI, and the notice period starts again with the next
-answer.
+checks of the latest commit run again. A run decides only from what GitHub
+answers at the time of the run and remembers no earlier answer, so in such
+a run it cannot tell whether the author still owes a push. It then neither
+adds nor removes the labels that depend on the answer:
+
+- A quiet PR that carries `stale` keeps it while the mergeable state is
+  unknown or the rollup is pending or expected.
+- A PR that carries `waiting-for-author` keeps it while the mergeable state
+  is unknown.
+- A run adds neither label and closes no PR for an answer that GitHub has
+  not given. It still does both for a settled reason, such as a missing
+  issue.
+- The run leaves the comments of a PR whose label it keeps as they are,
+  unless the PR gets a comment for another reason.
+
+A person who comments or pushes still takes `stale` away in such a run,
+and so does `do-not-expire`. The cost is that a label whose reason went
+away stays for as long as GitHub gives no answer. GitHub computes the
+mergeable state when it is asked, so the next run usually has it, and the
+rollup settles when the checks finish.
 
 A PR that owes a push is not told that nothing blocks it. When the reason
 of the comment goes away while the CI is red or the branch has a conflict,
