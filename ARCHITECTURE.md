@@ -322,12 +322,26 @@ for as long as the four match, because a check that fails or starts
 changes the rollup state.
 
 Under any other rollup state a check can conclude, fail or run again while
-the state stays the same, and `ci_failing` reads the single checks. A
-cached PR with such a rollup is therefore served for 30 minutes only. The
-cost is one request for each of those PRs in every run that starts more
-than 30 minutes after the previous one: a daily `maintainer-tools triage`
-run fetches again every PR whose rollup is not green, and only the PRs
-with a green rollup or without CI cost nothing while they do not move.
+the state stays the same, and `ci_failing` and `label_only_failure` read
+the single checks. A consumer that reads them sets `needsCurrentChecks` of
+the scan, and a cached PR with such a rollup is then served for 30 minutes
+only. The cost is one request for each of those PRs in every run that
+starts more than 30 minutes after the previous one: a daily
+`maintainer-tools triage` run fetches again every PR whose rollup is not
+green, and only the PRs with a green rollup or without CI cost nothing
+while they do not move.
+
+The `triage` command turns the option on. The `reconcile` command turns it
+off, because no rule of the reconciler reads the single checks and the
+action runs on every event. That has two costs. A PR that `reconcile`
+serves from the cache can carry checks that are older than 30 minutes,
+while its rollup state is the current one, and a snapshot that
+`reconcile --save-snapshot` writes carries those checks, so
+`triage --snapshot` of such a file can decide `ci_failing` from checks of
+any age. The fetch that the bound forces also refreshes every other field
+of the PR that the list query does not return, such as the mergeable
+state, and a PR whose rollup is not green keeps the cached value of those
+fields for as long as `reconcile` serves it.
 
 ### Who uses what
 

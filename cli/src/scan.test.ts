@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import type {
   GraphqlClient,
@@ -42,7 +47,9 @@ test('a cached pull request is fetched again when a linked issue changes', async
   } as unknown as GraphqlClient;
   const cache = openCache(':memory:');
   const scan = async () => {
-    const { prs, cacheHits } = await scanRepos(['example/repo'], github, cache);
+    const { prs, cacheHits } = await scanRepos(['example/repo'], github, cache, {
+      needsCurrentChecks: true,
+    });
     return { cacheHits, linkedIssues: prs[0]!.linkedIssues };
   };
 
@@ -64,21 +71,69 @@ const MILLISECONDS_PER_MINUTE = 60 * 1000;
 // GitHub reports the same summary both times, as it does when a check
 // concludes under an unchanged rollup state.
 const ROLLUP_CASES: readonly {
+  needsCurrentChecks: boolean;
   statusCheckRollup: PullRequest['statusCheckRollup'];
   minutesAfterFetch: number;
   expectedCacheHits: number;
 }[] = [
-  { statusCheckRollup: 'SUCCESS', minutesAfterFetch: 31, expectedCacheHits: 1 },
-  { statusCheckRollup: null, minutesAfterFetch: 31, expectedCacheHits: 1 },
-  { statusCheckRollup: 'FAILURE', minutesAfterFetch: 30, expectedCacheHits: 1 },
-  { statusCheckRollup: 'FAILURE', minutesAfterFetch: 31, expectedCacheHits: 0 },
-  { statusCheckRollup: 'PENDING', minutesAfterFetch: 30, expectedCacheHits: 1 },
-  { statusCheckRollup: 'PENDING', minutesAfterFetch: 31, expectedCacheHits: 0 },
+  {
+    needsCurrentChecks: true,
+    statusCheckRollup: 'SUCCESS',
+    minutesAfterFetch: 31,
+    expectedCacheHits: 1,
+  },
+  {
+    needsCurrentChecks: true,
+    statusCheckRollup: null,
+    minutesAfterFetch: 31,
+    expectedCacheHits: 1,
+  },
+  {
+    needsCurrentChecks: true,
+    statusCheckRollup: 'FAILURE',
+    minutesAfterFetch: 30,
+    expectedCacheHits: 1,
+  },
+  {
+    needsCurrentChecks: true,
+    statusCheckRollup: 'FAILURE',
+    minutesAfterFetch: 31,
+    expectedCacheHits: 0,
+  },
+  {
+    needsCurrentChecks: true,
+    statusCheckRollup: 'PENDING',
+    minutesAfterFetch: 30,
+    expectedCacheHits: 1,
+  },
+  {
+    needsCurrentChecks: true,
+    statusCheckRollup: 'PENDING',
+    minutesAfterFetch: 31,
+    expectedCacheHits: 0,
+  },
+  {
+    needsCurrentChecks: false,
+    statusCheckRollup: 'FAILURE',
+    minutesAfterFetch: 31,
+    expectedCacheHits: 1,
+  },
+  {
+    needsCurrentChecks: false,
+    statusCheckRollup: 'PENDING',
+    minutesAfterFetch: 31,
+    expectedCacheHits: 1,
+  },
 ];
 
-for (const { statusCheckRollup, minutesAfterFetch, expectedCacheHits } of ROLLUP_CASES) {
+for (const {
+  needsCurrentChecks,
+  statusCheckRollup,
+  minutesAfterFetch,
+  expectedCacheHits,
+} of ROLLUP_CASES) {
   const pr = { statusCheckRollup };
-  test(`a cached pull request with the rollup ${statusCheckRollup} has ${expectedCacheHits} cache hit(s) after ${minutesAfterFetch} minutes`, async (t) => {
+  test(`a scan with needsCurrentChecks ${needsCurrentChecks} has ${expectedCacheHits} cache hit(s) for a pull request with the rollup ${statusCheckRollup} that was cached ${minutesAfterFetch} minutes ago`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-05-01T00:00:00Z') });
     const github = {
       listOpenPRs: async () => [
@@ -102,10 +157,81 @@ for (const { statusCheckRollup, minutesAfterFetch, expectedCacheHits } of ROLLUP
     } as unknown as GraphqlClient;
     const cache = openCache(':memory:');
 
-    await scanRepos(['example/repo'], github, cache);
+    const options = { needsCurrentChecks };
+
+    await scanRepos(['example/repo'], github, cache, options);
     t.mock.timers.tick(minutesAfterFetch * MILLISECONDS_PER_MINUTE);
-    const { cacheHits } = await scanRepos(['example/repo'], github, cache);
+    const { cacheHits } = await scanRepos(['example/repo'], github, cache, options);
 
     assert.equal(cacheHits, expectedCacheHits);
+  });
+}
+
+const COMMAND_CASES: readonly {
+  command: 'reconcile' | 'triage';
+  expectedScanLog: string;
+}[] = [
+  { command: 'reconcile', expectedScanLog: 'example/repo: 1 cached, 0 to fetch' },
+  { command: 'triage', expectedScanLog: 'example/repo: 0 cached, 1 to fetch' },
+];
+
+for (const { command, expectedScanLog } of COMMAND_CASES) {
+  test(`${command} scans a pull request that was cached 31 minutes ago with the rollup FAILURE as "${expectedScanLog}"`, (t) => {
+    const directory = mkdtempSync(join(tmpdir(), 'scan-'));
+    t.after(() => rmSync(directory, { recursive: true }));
+    const cachePath = join(directory, 'pr-cache.sqlite');
+    const configPath = join(directory, 'config.json');
+    writeFileSync(configPath, JSON.stringify({ repos: ['example/repo'], cachePath }));
+    const { pullRequests } = JSON.parse(
+      readFileSync(new URL('../testdata/triage/snapshot.json', import.meta.url), 'utf8'),
+    ) as { pullRequests: PullRequest[] };
+    const pr = {
+      ...pullRequests.find(({ statusCheckRollup }) => statusCheckRollup === 'FAILURE')!,
+      linkedIssues: [],
+    };
+    t.mock.timers.enable({
+      apis: ['Date'],
+      now: Date.now() - 31 * MILLISECONDS_PER_MINUTE,
+    });
+    const cache = openCache(cachePath);
+    cache.put(pr);
+    cache.close();
+    t.mock.timers.reset();
+
+    const run = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--import',
+        fileURLToPath(
+          new URL('../testdata/scan/github-with-one-open-pull-request.mjs', import.meta.url),
+        ),
+        fileURLToPath(new URL('./index.ts', import.meta.url)),
+        command,
+        '--config',
+        configPath,
+        '--format',
+        'json',
+        '--output',
+        '-',
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GH_TOKEN: 'token-of-the-test',
+          LISTED_PULL_REQUEST: JSON.stringify({
+            number: pr.number,
+            updatedAt: pr.updatedAt,
+            headSha: pr.commits.at(-1)!.sha,
+            headRollup: pr.statusCheckRollup,
+          }),
+        },
+      },
+    );
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stderr.includes(expectedScanLog), run.stderr);
   });
 }

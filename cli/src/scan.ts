@@ -31,8 +31,9 @@ import { log } from './log.js';
 // the only thing the list query says about CI is the rollup of all checks.
 // While the rollup is failing or pending, one check can pass or fail
 // without changing it: a required check is rerun and passes while an
-// optional job still fails. The cache would then report the old result
-// forever, so such an entry is reused for 30 minutes only.
+// optional job still fails. The cache would then report the old checks
+// forever, so a scan with the `needsCurrentChecks` option reuses such an
+// entry for 30 minutes only.
 const UNSETTLED_CI_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export interface ScanResult {
@@ -46,13 +47,21 @@ export interface ScanOptions {
   // this undefined to scan everything. The list query returns PRs
   // updated-desc, so this samples the most recently active.
   limit?: number;
+  // The single checks (`headCheckRuns`) of a returned pull request whose
+  // rollup is neither SUCCESS nor absent are at most 30 minutes old. A
+  // rollup that is SUCCESS or absent changes when a check fails or starts,
+  // so such a pull request is served at any age. Only `ci_failing` and
+  // `label_only_failure` read the single checks, so a consumer that reads
+  // neither sets the option to false and saves one request for each pull
+  // request whose rollup is not green.
+  needsCurrentChecks: boolean;
 }
 
 export async function scanRepos(
   repos: string[],
   client: GraphqlClient,
   cache: PrCache | null,
-  opts: ScanOptions = {},
+  opts: ScanOptions,
 ): Promise<ScanResult> {
   const all: PullRequest[] = [];
   let misses = 0;
@@ -76,7 +85,7 @@ export async function scanRepos(
     const toFetch: PrSummary[] = [];
     for (const s of summaries) {
       const cached = cache?.get(owner, name, s.number);
-      if (cached && isFresh(cached, s)) {
+      if (cached && isFresh(cached, s, opts.needsCurrentChecks)) {
         all.push(cached.pr);
         hits++;
         continue;
@@ -109,16 +118,22 @@ export async function scanRepos(
 // The comparison of the rollup state covers the checks of a pull request
 // whose rollup is SUCCESS or absent, because a check that fails or starts
 // then changes the state. Under any other state a check can conclude, fail
-// or run again while the state stays the same, so such a pull request is
-// fresh for a bounded time only.
-function isFresh({ pr, fetchedAt }: CachedPullRequest, s: PrSummary): boolean {
+// or run again while the state stays the same, so for a scan with the
+// `needsCurrentChecks` option such a pull request is fresh for a bounded
+// time only.
+function isFresh(
+  { pr, fetchedAt }: CachedPullRequest,
+  s: PrSummary,
+  needsCurrentChecks: boolean,
+): boolean {
   const cachedHead = pr.commits[pr.commits.length - 1];
   return (
     pr.updatedAt === s.updatedAt &&
     (cachedHead?.sha ?? null) === s.headSha &&
     pr.statusCheckRollup === s.headRollup &&
     isDeepStrictEqual(pr.linkedIssues, s.linkedIssues) &&
-    (pr.statusCheckRollup === 'SUCCESS' ||
+    (!needsCurrentChecks ||
+      pr.statusCheckRollup === 'SUCCESS' ||
       pr.statusCheckRollup === null ||
       Date.now() - fetchedAt.getTime() <= UNSETTLED_CI_CACHE_TTL_MS)
   );

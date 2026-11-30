@@ -47,6 +47,7 @@ const options: GatherOptions = {
   repos: ['example/repo'],
   quotaExemptLogins: new Set(['maintainer-b']),
   skipQuota: false,
+  needsCurrentChecks: false,
 };
 
 test('the snapshot holds everything that the run takes from GitHub', async () => {

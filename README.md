@@ -209,7 +209,11 @@ linked issue being closed or relabelled, even when GitHub doesn't bump
 `updatedAt`. A check can conclude or run again while the rollup state stays
 the same, unless that state is `SUCCESS`. A PR that was cached with any
 other rollup state is therefore re-fetched once the entry is 30 minutes
-old. Use `--no-cache` to force a full refresh.
+old. Only `triage` re-fetches for that reason: `reconcile` shares the cache
+and reads no single check, so it serves such an entry while the rollup
+state is the same. A snapshot that `reconcile --save-snapshot` writes
+therefore carries checks of any age, and `triage --snapshot` of that file
+decides from them. Use `--no-cache` to force a full refresh.
 
 ---
 

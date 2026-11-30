@@ -165,6 +165,8 @@ async function runTriage(argv: string[]): Promise<void> {
       limit,
       quotaExemptLogins: policy.priorityAuthors,
       skipQuota: values['no-quota'],
+      // The report hides a pull request for `ci_failing`.
+      needsCurrentChecks: true,
     });
     cache?.close();
   }
