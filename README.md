@@ -216,9 +216,10 @@ therefore carries checks of any age, and `triage --snapshot` of that file
 decides from them. The mergeable state of a PR changes when the base branch
 advances, which does not change `updatedAt` either. A cached PR is
 therefore served with the mergeable state that the list of open PRs
-returns, without a re-fetch. While GitHub computes that state it reports
-`UNKNOWN`, and the scan then keeps the last state that GitHub reported for
-the same head commit. Use `--no-cache` to force a full refresh.
+returns, without a re-fetch. While GitHub reports the mergeable state as
+`UNKNOWN`, or the rollup as `PENDING` or `EXPECTED`, a run reads that
+value, with the cache and without it. Use `--no-cache` to force a full
+refresh.
 
 ---
 
@@ -298,14 +299,12 @@ and from the closing. `idleNoticeDays` and `idleCloseDays` are
 
 GitHub does not always have an answer. It reports the mergeable state as
 unknown while it computes it, and the rollup as pending or expected while
-checks of the latest commit run again. A run that read either as "no
-conflict" or "not red" would take `stale` away, and the notice period
-would start again with the next answer. The run therefore decides from the
-last answer that GitHub gave for the same commit, which the
-[cache](#the-cache-between-runs) holds. A PR whose latest commit has had no
-answer yet has no conflict and no red CI. The cost is that a PR can be
-closed while a new run of its checks is in progress, when the end of its
-notice period falls in those minutes.
+checks of the latest commit run again. A run reads the first as "no
+conflict" and the second as "not red", because it decides only from what
+GitHub answers at the time of the run and remembers no earlier answer. The
+cost is that such a run takes `stale` away from a PR that has it for a
+conflict or a red CI, and the notice period starts again with the next
+answer.
 
 A PR that owes a push is not told that nothing blocks it. When the reason
 of the comment goes away while the CI is red or the branch has a conflict,
@@ -397,8 +396,13 @@ a dispatch or the schedule started, which excludes the runs of a PR or of a
 branch that changes the workflow file. A workflow that runs the action on
 another event, unlike that workflow, therefore never finds a cache. A cache
 is used for one day, and the next run then starts from an
-empty one. A cache that is missing or expired costs requests and changes no
-result.
+empty one. A cache that is missing or expired costs requests. No mergeable
+state and no rollup of a PR comes from the cache, so a run reads both as
+GitHub reports them, with the cache and without it. Besides the
+PRs, the cache also keeps the number of merged PRs of an author for 24
+hours, so a run with the cache can decide `pr-quota-reached` from a count
+that is up to 24 hours old. `ARCHITECTURE.md` lists the other cases in
+which a run with the cache differs.
 
 ---
 

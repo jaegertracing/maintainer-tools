@@ -32,9 +32,8 @@ export interface PrSummary {
   updatedAt: string;
   // The mergeable state is not part of the key, because it changes for
   // every open PR when the base branch advances. The scan takes it from
-  // here for a cached PR, and for a fetched PR whose full query reports
-  // UNKNOWN. Only `listOpenPRs` returns it.
-  mergeable?: PullRequest['mergeable'];
+  // here for a cached PR.
+  mergeable: PullRequest['mergeable'];
   headSha: string | null;
   headRollup: PullRequest['statusCheckRollup'];
   linkedIssues: LinkedIssue[];
@@ -406,6 +405,7 @@ const LIST_BY_LABEL_QUERY = `
         nodes {
           number
           updatedAt
+          mergeable
           ${LINKED_ISSUES_FIELD}
           commits(last: 1) {
             nodes {
@@ -457,7 +457,7 @@ async function paginateListQuery(
   type ListNode = {
     number: number;
     updatedAt: string;
-    mergeable?: PullRequest['mergeable'];
+    mergeable: PullRequest['mergeable'];
     closingIssuesReferences: LinkedIssuesConnection;
     commits: {
       nodes: Array<{

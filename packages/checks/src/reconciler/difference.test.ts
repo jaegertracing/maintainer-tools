@@ -573,26 +573,6 @@ const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[
     }),
     changes: ['create comment', 'close'],
   },
-  {
-    name: 'a pull request whose checks run again after a red rollup is closed when its notice period ends',
-    pr: pullRequest({
-      ...withRedRollup,
-      statusCheckRollup: 'PENDING',
-      lastSettledRollup: 'FAILURE',
-      labels: [CHANGELOG_LABEL, 'stale'],
-      labelEvents: carrying(8, 'stale').labelEvents,
-    }),
-    changes: ['create comment', 'close'],
-  },
-  {
-    name: 'a quiet pull request whose checks run again after a green rollup is not stale',
-    pr: pullRequest({
-      ...withRedRollup,
-      statusCheckRollup: 'EXPECTED',
-      lastSettledRollup: 'SUCCESS',
-    }),
-    changes: [],
-  },
 ];
 
 for (const { name, pr, changes: expected } of authorOwesPushCases) {
