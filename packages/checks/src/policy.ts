@@ -11,7 +11,7 @@ import { loadRuleSet } from './rules/evaluate.js';
 import { Policy } from './rules/model.js';
 import type { BaseFact } from './rules/model.js';
 import { assertRuleSetIsValid } from './rules/startup-check.js';
-import { agesOf, CHECK_IDS } from './types.js';
+import { CHECK_IDS } from './types.js';
 import type { CheckId } from './types.js';
 import { maintainerSpokeLastPredicate } from './predicates/authors_turn.js';
 import {
@@ -243,7 +243,7 @@ staleLabelOutput.when(staleKeptWhileUnsettled);
 // request still holds, and the label is old enough.
 const staleLabelOld = policy.labelAge('stale_label_old', {
   of: [staleLabelOutput],
-  days: (context) => agesOf(context).idleCloseDays,
+  days: (ages) => ages.idleCloseDays,
 });
 const idleExpired = policy.derivedFact('idle_expired').when(idle, staleLabelOld);
 

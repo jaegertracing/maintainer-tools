@@ -249,8 +249,43 @@ says whether it would be posted, which notifies the author, or whether the
 existing comment would be edited, which does not. The buttons at the top
 show only the cards with one kind of change, such as the PRs that would be
 closed. `--format md` and `--format json` write the same decisions as
-Markdown and as JSON; the JSON report has no time in it, so two runs over
-one snapshot can be compared byte for byte.
+Markdown and as JSON. `--json-output <path>` writes the JSON report to a
+second file, whatever the format of the first.
+
+The JSON report has one entry for each open PR, changed or not, with these
+fields:
+
+- `repo` and `number` name the PR.
+- `observedAt` is the time at which the gathering ended. It is the only
+  time of the run in the report, and a snapshot holds it, so two runs over
+  one snapshot write the same bytes.
+- `updatedAt` and `headSha` are the `updatedAt` and the head commit of the
+  PR from which the run decided the plan. That is the PR of the gathering,
+  except for a PR that the plan of a run in write mode closes: the run
+  fetches such a PR again after `observedAt` and decides its plan again
+  from what it fetched. The second plan may no longer close the PR. The two
+  fields are the same in two runs between which nobody changed the PR.
+- `ages` holds the value that each age of the setting
+  [`ages`](#configuration) had in the run. An age that the config leaves
+  out has its default.
+- `labelsNow` lists the labels of the reconciler that the PR carries.
+- `baseFacts` maps the name of every base fact to its value. The run
+  decided the plan from these values. A shadow run applies no label, so
+  the PR does not carry a label that an earlier run planned, and the plan
+  drops a label that the rules keep only on a PR that carries it; those
+  rules are below. The function `planGivenLabels()` of `packages/checks`
+  takes the base facts, a list of labels (`carriedLabels`) and a function
+  that returns the value of each fact that reads the age of a label, and
+  it returns what the rules plan once those labels are on the PR: the
+  labels, whether the PR has a comment, and whether it is closed. A
+  program that compares reports calls it to learn what a run in write
+  mode would have planned. The function evaluates the rules of the
+  program that calls it, which can differ from the rules of the run that
+  wrote the report, and it does not give the text of the comment.
+- `plan` holds the labels that the PR should carry, the text of its
+  comment, whether it is closed, whether the author owes a push
+  (`authorOwesPush`), and the reasons.
+- `changes` lists the changes that bring the PR to its plan.
 
 The reconciler owns six labels: `missing-issue`, `unapproved-issue`,
 `duplicate`, `pr-quota-reached`, `waiting-for-author` and `stale`. The
@@ -443,6 +478,17 @@ PRs, the cache also keeps the number of merged PRs of an author for 24
 hours, so a run with the cache can decide `pr-quota-reached` from a count
 that is up to 24 hours old. `ARCHITECTURE.md` lists the other cases in
 which a run with the cache differs.
+
+### The plan of each run
+
+The job summary shows one run. A run also uploads its
+[JSON report](#reconciler-shadow-run-cli) as the workflow artifact
+`lifecycle-reconciler-plan`, which GitHub keeps for up to 30 days. The
+upload step is skipped when the run is already cancelled at that step. A
+run that failed before it wrote the report uploads nothing. The reports
+of many runs show how the plan of a PR changes over time. That matters
+most for a shadow run: it writes no label, so a label that the rules plan,
+drop and plan again leaves no trace on the PR.
 
 ---
 

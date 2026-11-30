@@ -4,9 +4,9 @@
 
 import { authorOwesPush, resolvedCommentWithheld } from '../policy.js';
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
-import { supportingFacts } from '../rules/evaluate.js';
+import { plannedOutputsOf, supportingFacts } from '../rules/evaluate.js';
 import type { Verdict } from '../rules/evaluate.js';
-import { labelOutputName, OutputName, OWNED_LABELS } from '../rules/model.js';
+import { labelOutputName, OutputName } from '../rules/model.js';
 import type { OwnedLabel } from '../rules/model.js';
 import { doNotExpirePredicate } from '../predicates/idle.js';
 import type { PolicyAges, PullRequest } from '../types.js';
@@ -95,16 +95,15 @@ function commentBody(
 // `ages` are the ages that the verdict was decided with, for the deadlines
 // that the comment states.
 export function planOf(pr: PullRequest, verdict: Verdict, ages: PolicyAges): Plan {
-  const holds = (name: OutputName): boolean => verdict.outputsThatHold.includes(name);
-  const labels = OWNED_LABELS.filter((label) => holds(labelOutputName(label)));
+  const { labels, hasComment, shouldClose } = plannedOutputsOf(verdict);
   const reasons: Record<string, string[]> = {};
-  for (const name of [...labels.map(labelOutputName), OutputName.Close].filter(holds)) {
+  for (const name of [...labels.map(labelOutputName), ...(shouldClose ? [OutputName.Close] : [])]) {
     reasons[name] = verdict.reasons({ kind: 'output', name });
   }
   return {
     labels,
-    comment: holds(OutputName.Comment) ? commentBody(pr, verdict, labels, ages) : null,
-    shouldClose: holds(OutputName.Close),
+    comment: hasComment ? commentBody(pr, verdict, labels, ages) : null,
+    shouldClose,
     authorOwesPush: verdict.holds(authorOwesPush),
     isResolvedCommentWithheld: verdict.holds(resolvedCommentWithheld),
     reasons,

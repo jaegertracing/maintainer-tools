@@ -4,11 +4,20 @@
 // the report.
 
 import {
+  headShaOf,
   lastActivityByPersonAt,
   OWNED_LABELS,
   policyCommentsOf,
 } from '@jaegertracing/maintainer-tools-checks';
-import type { Change, PullRequest, Reconciliation } from '@jaegertracing/maintainer-tools-checks';
+import type {
+  BaseFacts,
+  Change,
+  OwnedLabel,
+  Plan,
+  PolicyAges,
+  PullRequest,
+  Reconciliation,
+} from '@jaegertracing/maintainer-tools-checks';
 
 const CHANGE_KINDS: readonly Change['kind'][] = [
   'add label',
@@ -36,7 +45,7 @@ function repoOf(pr: PullRequest): string {
   return `${pr.repo.owner}/${pr.repo.name}`;
 }
 
-function ownedLabelsOf(pr: PullRequest): string[] {
+function ownedLabelsOf(pr: PullRequest): OwnedLabel[] {
   return OWNED_LABELS.filter((label) => pr.labels.includes(label));
 }
 
@@ -125,22 +134,56 @@ export function renderReconcileMarkdown(
   return lines.join('\n');
 }
 
-// The JSON report holds what was decided for every pull request and has no
-// time of the run in it, so two runs over one snapshot can be compared byte
-// for byte. It leaves out `isResolvedCommentWithheld`, because the changes
-// of the pull request already show whether a comment was posted.
-export function renderReconcileJson(reconciliations: readonly Reconciliation[]): string {
-  return (
-    JSON.stringify(
-      reconciliations.map(({ pr, plan: { isResolvedCommentWithheld, ...plan }, changes }) => ({
-        repo: repoOf(pr),
-        number: pr.number,
-        labelsNow: ownedLabelsOf(pr),
-        plan,
-        changes,
-      })),
-      null,
-      2,
-    ) + '\n'
+// One entry of the JSON report: what one run decided for one pull request.
+// A program that compares the reports of several runs reads this shape.
+export interface ReconcileReportEntry {
+  repo: string;
+  number: number;
+  // The time at which the gathering of the run ended.
+  observedAt: string;
+  // `updatedAt` and `headSha` are the same in two runs between which
+  // nobody changed the pull request.
+  updatedAt: string;
+  headSha: string | null;
+  // The ages of the run, from which `daysOfLabelAge()` gives the days of
+  // a label age.
+  ages: PolicyAges;
+  labelsNow: OwnedLabel[];
+  // The value of every base fact of the rule set, by the name of the fact,
+  // as `Reconciliation.baseFacts` defines them.
+  baseFacts: BaseFacts;
+  // The plan without `isResolvedCommentWithheld`, because the changes
+  // already show whether a comment is posted.
+  plan: Pick<Plan, 'labels' | 'comment' | 'shouldClose' | 'authorOwesPush' | 'reasons'>;
+  changes: Change[];
+}
+
+// The JSON report reads no clock, so two runs over one snapshot write the
+// same bytes.
+export function renderReconcileJson(
+  reconciliations: readonly Reconciliation[],
+  now: string,
+  ages: PolicyAges,
+): string {
+  const entries: ReconcileReportEntry[] = reconciliations.map(
+    ({ pr, plan, baseFacts, changes }) => ({
+      repo: repoOf(pr),
+      number: pr.number,
+      observedAt: now,
+      updatedAt: pr.updatedAt,
+      headSha: headShaOf(pr),
+      ages,
+      labelsNow: ownedLabelsOf(pr),
+      baseFacts,
+      plan: {
+        labels: plan.labels,
+        comment: plan.comment,
+        shouldClose: plan.shouldClose,
+        authorOwesPush: plan.authorOwesPush,
+        reasons: plan.reasons,
+      },
+      changes,
+    }),
   );
+  return JSON.stringify(entries, null, 2) + '\n';
 }

@@ -1,7 +1,7 @@
 // Main entry. Predicates + GraphQL only — cache is a sub-path import
 // (`@jaegertracing/maintainer-tools-checks/cache`) so action bundles built
 // with @vercel/ncc do not statically pull in the native SQLite module.
-export { CHECK_IDS, DEFAULT_POLICY_AGES, parsePolicyAges } from './types.js';
+export { CHECK_IDS, DEFAULT_POLICY_AGES, headShaOf, parsePolicyAges } from './types.js';
 export type {
   CheckId,
   FileChange,
@@ -40,9 +40,9 @@ export {
   ruleSet,
   unresolvedFromReviewer,
 } from './policy.js';
-export { supportingFacts } from './rules/evaluate.js';
-export type { Verdict } from './rules/evaluate.js';
-export { OutputName, OWNED_LABELS } from './rules/model.js';
+export { planGivenLabels, supportingFacts } from './rules/evaluate.js';
+export type { BaseFacts, RuleSet, Verdict } from './rules/evaluate.js';
+export { daysOfLabelAge, labelsOfLabelAge, OutputName, OWNED_LABELS } from './rules/model.js';
 export type { OwnedLabel } from './rules/model.js';
 export { policyCommentsOf } from './policy-comments.js';
 export { lastActivityByPersonAt } from './predicates/idle.js';

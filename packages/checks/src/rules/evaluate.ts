@@ -3,13 +3,20 @@
 // fact in one pass over that order, and then it decides every output.
 
 import type { PullRequest, PredicateContext } from '../types.js';
-import { isSameConclusion, premiseText, ruleText } from './model.js';
+import {
+  isSameConclusion,
+  labelOutputName,
+  OutputName,
+  OWNED_LABELS,
+  premiseText,
+  ruleText,
+} from './model.js';
 import type {
   BaseFact,
   BaseFactValue,
   Conclusion,
   Fact,
-  OutputName,
+  OwnedLabel,
   Policy,
   Rule,
 } from './model.js';
@@ -202,6 +209,59 @@ export function loadRuleSet(policy: Policy): RuleSet {
       return deriveVerdict(values, new Verdict(printedValues));
     },
   };
+}
+
+export interface PlannedOutputs {
+  labels: OwnedLabel[];
+  hasComment: boolean;
+  shouldClose: boolean;
+}
+
+export function plannedOutputsOf(verdict: Verdict): PlannedOutputs {
+  const holds = (name: OutputName): boolean => verdict.outputsThatHold.includes(name);
+  return {
+    labels: OWNED_LABELS.filter((label) => holds(labelOutputName(label))),
+    hasComment: holds(OutputName.Comment),
+    shouldClose: holds(OutputName.Close),
+  };
+}
+
+// The base facts of a pull request once the labels `carriedLabels` are on
+// it. A base fact that reads no label keeps its value. `labelAgeHolds`
+// decides each label age, because how long a label has been on the pull
+// request is known to the caller only.
+export function baseFactsGivenLabels(
+  ruleSet: RuleSet,
+  baseFacts: BaseFacts,
+  carriedLabels: readonly OwnedLabel[],
+  labelAgeHolds: (labelAge: BaseFact) => boolean,
+): BaseFacts {
+  const carriedOutputs = carriedLabels.map(labelOutputName);
+  const baseFactsWithLabels = { ...baseFacts };
+  for (const baseFact of ruleSet.baseFacts) {
+    if (baseFact.carriedLabelOutput) {
+      baseFactsWithLabels[baseFact.name] = carriedOutputs.includes(baseFact.carriedLabelOutput);
+    } else if (baseFact.ageOf.length > 0) {
+      baseFactsWithLabels[baseFact.name] = labelAgeHolds(baseFact);
+    }
+  }
+  return baseFactsWithLabels;
+}
+
+// What the rule set plans for a pull request once the labels
+// `carriedLabels` are on it. A run in shadow mode applies no label, so its
+// plan does not show what the rules plan once the labels are on the pull
+// request, and this function derives that.
+export function planGivenLabels(
+  ruleSet: RuleSet,
+  baseFacts: BaseFacts,
+  carriedLabels: readonly OwnedLabel[],
+  labelAgeHolds: (labelAge: BaseFact) => boolean,
+): PlannedOutputs {
+  const [verdict] = ruleSet.evaluateBaseFacts([
+    baseFactsGivenLabels(ruleSet, baseFacts, carriedLabels, labelAgeHolds),
+  ]);
+  return plannedOutputsOf(verdict!);
 }
 
 // Returns the base facts that make `output` hold in a verdict and have a

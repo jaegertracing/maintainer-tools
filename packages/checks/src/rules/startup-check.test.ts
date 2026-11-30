@@ -222,6 +222,40 @@ test('the startup check rejects an output whose one reason reads only base facts
   );
 });
 
+// The check enumerates `label:stale` and `close` as one group and passes
+// every label of the first plan to `planGivenLabels()`. The first plan of a
+// quiet pull request has `waiting-for-author`, so the carried label
+// `waiting_for_author_label`, which is outside the group, becomes true. The
+// expected violation is the one that the same bad rule gives without that
+// carried label.
+test('the startup check reports the same violation for a group when a carried label of another group becomes true', () => {
+  const { policy, quiet, mergeableUnknown, staleLabelOutput, staleKept } = validPolicy();
+  const waitingLabelOutput = policy.label('waiting-for-author').when(quiet);
+  const waitingLabel = policy.labelCarried('waiting_for_author_label', {
+    of: waitingLabelOutput,
+  });
+  waitingLabelOutput.when(waitingLabel, mergeableUnknown);
+  staleLabelOutput.unless(staleKept);
+  assert.throws(
+    () => assertRuleSetIsValid(loadRuleSet(policy)),
+    (error: unknown) => {
+      assert.ok(error instanceof InvalidRuleSetError);
+      assert.deepEqual(
+        error.violations.filter(({ kind }) => kind === 'plan that does not converge'),
+        [
+          {
+            kind: 'plan that does not converge',
+            rules: ['dco_missing ∧ stale_label ∧ mergeable_unknown ⇒ stale_kept'],
+            detail:
+              'quiet=yes dco_missing=yes stale_label=no mergeable_unknown=yes stale_label_old=no gives the plan [label:stale], and after the labels of that plan are applied, which gives stale_label=yes, it gives []',
+          },
+        ],
+      );
+      return true;
+    },
+  );
+});
+
 for (const seeded of SEEDED_VIOLATIONS) {
   test(`the startup check rejects ${seeded.name}`, () => {
     const valid = validPolicy();

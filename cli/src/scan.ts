@@ -22,6 +22,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import {
   createGraphqlClient,
+  headShaOf,
   type GraphqlClient,
   type PrSummary,
   type PullRequest,
@@ -113,10 +114,6 @@ export async function scanRepos(
   }
 
   return { prs: all, cacheMisses: misses, cacheHits: hits };
-}
-
-function headShaOf(pr: PullRequest): string | null {
-  return pr.commits[pr.commits.length - 1]?.sha ?? null;
 }
 
 // Four-part freshness check. If updatedAt drifted, the PR moved (push,
