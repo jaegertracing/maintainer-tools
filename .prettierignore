@@ -15,3 +15,8 @@ pr-weekly-digest/dist/
 # CLI writes.
 cli/testdata/triage/report.json
 cli/testdata/reconcile/report.json
+cli/testdata/plan-history/history.md
+
+# The reports of the runs have one pull request on a line, so that the plans
+# of one run can be read as a table.
+cli/testdata/plan-history/runs/

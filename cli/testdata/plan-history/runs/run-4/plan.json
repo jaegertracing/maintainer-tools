@@ -1,0 +1,11 @@
+[
+{"repo":"example/repo","number":1,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-05-20T00:00:00Z","headSha":"a1","plan":{"labels":[],"comment":null,"shouldClose":false}},
+{"repo":"example/repo","number":2,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-05-20T00:00:00Z","headSha":"a2","plan":{"labels":["waiting-for-author"],"comment":null,"shouldClose":false}},
+{"repo":"example/repo","number":3,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-06-05T08:00:00Z","headSha":"c3","plan":{"labels":["duplicate"],"comment":"Another pull request is for the same issue.","shouldClose":false}},
+{"repo":"example/repo","number":4,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-06-01T07:00:00Z","headSha":"a4","plan":{"labels":["waiting-for-author"],"comment":null,"shouldClose":false}},
+{"repo":"example/repo","number":5,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-05-10T00:00:00Z","headSha":"a5","plan":{"labels":["stale"],"comment":"The checks failed.","shouldClose":false}},
+{"repo":"example/repo","number":6,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-05-18T07:00:00Z","headSha":"a6","plan":{"labels":["stale"],"comment":"The branch has a conflict.","shouldClose":false}},
+{"repo":"example/repo","number":7,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-05-10T00:00:00Z","headSha":"a7","plan":{"labels":["missing-issue","stale"],"comment":"No issue is linked.","shouldClose":false}},
+{"repo":"example/repo","number":8,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-05-10T00:00:00Z","headSha":"a8","mergeable":"CONFLICTING","statusCheckRollup":"SUCCESS","plan":{"labels":["waiting-for-author","stale"],"comment":"The branch has a conflict.","shouldClose":false}},
+{"repo":"example/repo","number":9,"observedAt":"2026-06-05T09:00:00Z","updatedAt":"2026-06-01T07:00:00Z","headSha":"a9","mergeable":"UNKNOWN","statusCheckRollup":"SUCCESS","plan":{"labels":[],"comment":null,"shouldClose":false}}
+]
