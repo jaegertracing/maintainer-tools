@@ -358,34 +358,20 @@ The list query also returns the mergeable state of each PR, which step 3
 does not compare. The state changes when the base branch advances, for
 every open PR at once and without a change of `updated_at`, so a comparison
 would fetch every PR again after each merge. A cached PR is served with the
-state of the list query instead, and the cache entry is updated with it.
+state of the list query instead.
 
-GitHub reports the state as `UNKNOWN` while it computes it. The scan then
-keeps the last state that GitHub reported for the same head commit, in a
-cached PR and in one that it fetches again. It takes that state from the
-full query, then from the list query, then from the cached PR. A consumer
-of the scan sees `UNKNOWN` only for a head commit whose state none of the
-three holds,
-and `merge_conflict` reads that as no conflict. The cost is that a conflict
-which a push to the base branch creates is not seen until a scan gets an
-answer other than `UNKNOWN`.
-
-The rollup state is settled in the same way for `rollup_failing`. While
-checks of a head commit run again, its rollup is `PENDING` or `EXPECTED`.
-That change of the rollup is one of the two cases in which the scan
-fetches a PR again for its checks; the other is the 30-minute bound of the
-triage report. The scan then stores the last rollup of finished checks of
-that head commit in the field `lastSettledRollup` of the PR. It takes that
-rollup from the list query, then from the cached PR. `rollup_failing`
-reads the field in place of a rollup that has not finished.
-`statusCheckRollup` stays what GitHub reported, so the triage report shows
-the checks as they are. A run with `--no-cache` has the rollup of its own
-list query and none of an earlier run.
-
-The fetch of a single PR with `--pr` and the fetch before a closing do not
-go through the scan. Each keeps the last settled mergeable state and
-rollup of the PR: the `--pr` fetch takes them from the cache entry, and
-the fetch before a closing from the PR of the scan.
+The cache holds no state of a PR that GitHub does not also report. An
+entry is a copy of an answer of GitHub, and the scan serves it only while
+the list query shows the same values for the fields of step 3. For those
+fields and for the mergeable state, a scan over a full cache and a scan
+over an empty one return the same PR whenever the list query and the full
+query agree. The two scans can differ in three things: the single checks
+under an unchanged rollup and the other fields that the list query does not
+return, both as described above, and a mergeable state that the two queries
+report differently at one moment. An answer that GitHub has
+not settled is passed on as it is: a mergeable state of `UNKNOWN` while
+GitHub computes it, and a rollup of `PENDING` or `EXPECTED` while checks
+run. The scan does not replace either with an earlier answer.
 
 ### Who uses what
 

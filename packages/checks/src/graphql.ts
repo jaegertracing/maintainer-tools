@@ -32,8 +32,7 @@ export interface PrSummary {
   updatedAt: string;
   // The mergeable state is not part of the key, because it changes for
   // every open PR when the base branch advances. The scan takes it from
-  // here for a cached PR, and for a fetched PR whose full query reports
-  // UNKNOWN. Only `listOpenPRs` returns it.
+  // here for a cached PR. Only `listOpenPRs` returns it.
   mergeable?: PullRequest['mergeable'];
   headSha: string | null;
   headRollup: PullRequest['statusCheckRollup'];
