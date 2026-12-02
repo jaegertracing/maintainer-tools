@@ -63,7 +63,7 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 
 | Policy | Holds when | Effect |
 |---|---|---|
-| Linked issue | The PR "needs an issue": none of the issues that it closes is open and carries `help wanted`. A PR with `no-issue-needed`, of a maintainer or of a dependency bot needs none | `unapproved-issue` when the PR links an open issue in a `jaegertracing` repository, `missing-issue` when it does not. These are the two "flag labels" |
+| Linked issue | The PR "needs an issue": none of the issues that it links is open and carries `help wanted`. A PR with `no-issue-needed`, of a maintainer or of a dependency bot needs none | `unapproved-issue` when the PR links an open issue in a `jaegertracing` repository, `missing-issue` when it does not. These are the two "flag labels" |
 | Stale | The PR is idle | `stale`. The PR is closed when it is still idle and has carried `stale` for `idleCloseDays` |
 | Duplicates | An older open PR of the same repository closes an issue that the PR closes, and that issue does not carry `allow-multiple-prs` | `duplicate` |
 | Author quota | The position of the PR among the author's open PRs of the repository, in creation order, exceeds the quota for the author's merged PR count | `pr-quota-reached` |
@@ -74,7 +74,8 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 - **Who writes which label.** The reconciler owns the six labels of the table, `stale` and `duplicate` on a PR only, and it overwrites a hand edit of any of them on its next run. People own `help wanted`, `no-issue-needed`, `do-not-expire` and `allow-multiple-prs`. A person who wants a different outcome uses an input: a comment, a review, or one of those labels.
 - **Closing.** The reconciler never reopens a PR. A person reopens it, and if the rules still want it closed, the next run closes it.
 - **`do-not-expire`** has two effects. A PR that carries it is not idle, so `stale` always means that the PR will be closed. And no reason closes it.
-- **Duplicates.** Every open PR counts, a flagged or stale one too.
+- **A PR links an issue in two ways.** It closes the issue, through a closing keyword in the description or through the sidebar, or its description names the issue with `Part of #N`, `Towards #N` or `Updates #N`. The second form is for a PR that delivers one part of an issue: GitHub closes an issue that is linked in either of the first two ways when the PR merges, so such a PR has no other correct link. Both forms satisfy the linked-issue policy, because the policy checks that a maintainer approved the work, not that the issue closes.
+- **Duplicates.** Every open PR counts, a flagged or stale one too. Only an issue that a PR closes counts, because several PRs for parts of one issue are legitimate.
 - **Without the list of collaborators** a run knows no maintainer. The triage CLI of `maintainer-tools`, which reports the open PRs to the maintainers, then requires no issue for any PR of that repository. The reconciler ends the run.
 - **No fact of the policy blocks a merge.** A maintainer may review and merge a PR that carries any of these labels. The reconciler therefore publishes no check run.
 
@@ -366,7 +367,6 @@ Reverting the cutover PR is the rollback: the old workflows return and the recon
 - **The freshness rule of the cache misses two known changes and can miss others**: a label that an issue form applies when the issue is created, and the merged count of an author whose PR was opened and merged between two runs.
 - **The API cost is measured for single runs only**, with a maintainer's token. Those runs did not show whether the token of a workflow may list the collaborators of a repository.
 - **The quota is counted for each repository.** Whether it should cover the organization is a question for a follow-up.
-- **The linked-issue policy gives a PR for one part of an issue no correct link.** Such a PR must not use a closing keyword, so it needs `no-issue-needed`. Whether a reference that does not close should satisfy the policy is a question for a follow-up.
 
 ---
 
