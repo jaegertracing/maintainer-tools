@@ -80,8 +80,8 @@ const descriptionEmpty = policy.baseFact('description_empty', descriptionEmptyPr
   changedBy: 'author',
 });
 // The digest reads `no_linked_issue`, which
-// looks for a closing keyword in the PR description. The triage report
-// reads `needs_issue`, which looks at the issues that GitHub links.
+// looks for a closing keyword or a part-of reference in the PR description.
+// The triage report reads `needs_issue`, which looks at the linked issues.
 const noLinkedIssue = policy.baseFact('no_linked_issue', noLinkedIssuePredicate, {
   changedBy: 'author',
 });

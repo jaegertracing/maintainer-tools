@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { createGraphqlClient, type PullRequest } from '@jaegertracing/maintainer-tools-checks';
+import {
+  createGraphqlClient,
+  type LinkedIssue,
+  type PullRequest,
+} from '@jaegertracing/maintainer-tools-checks';
 import { retryRequest } from '../../packages/checks/src/retry.js';
 
 test('GraphQL retries a GOAWAY transport failure and returns the response', async (t) => {
@@ -111,14 +115,16 @@ for (const error of [
 }
 
 // mockGraphqlResponses() replaces `fetch` so that each GraphQL request
-// receives the next entry of `responses`. It returns the query and the
-// variables of the requests, in the order in which they were sent.
-function mockGraphqlResponses(t: TestContext, responses: unknown[]): GraphqlRequest[] {
+// receives the next entry of `responses`. An entry is the whole body of a
+// response, because GitHub returns some errors beside the data. It returns
+// the query and the variables of the requests, in the order in which they
+// were sent.
+function mockGraphqlResponses(t: TestContext, responses: object[]): GraphqlRequest[] {
   const requests: GraphqlRequest[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init: { body: string }) => {
     const response = responses[requests.length];
     requests.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ data: response }), {
+    return new Response(JSON.stringify(response), {
       headers: { 'content-type': 'application/json' },
     });
   });
@@ -145,123 +151,125 @@ test('a pull request carries its linked issues, the text of a comment only when 
   });
   mockGraphqlResponses(t, [
     {
-      repository: {
-        pullRequest: {
-          number: 7,
-          title: 'Fix the thing',
-          url: 'https://github.com/example/repo/pull/7',
-          isDraft: false,
-          mergeable: 'MERGEABLE',
-          createdAt: '2026-09-10T08:00:00Z',
-          updatedAt: '2026-09-18T08:00:00Z',
-          additions: 1,
-          deletions: 0,
-          changedFiles: 1,
-          authorAssociation: 'CONTRIBUTOR',
-          author: { login: 'contributor', __typename: 'User' },
-          body: 'Resolves #3',
-          labels: noNodes,
-          files: noNodes,
-          reviewRequests: noNodes,
-          reviews: {
-            nodes: [
-              {
-                author: { login: 'copilot-pull-request-reviewer', __typename: 'Bot' },
-                state: 'COMMENTED',
-                submittedAt: '2026-09-11T09:00:00Z',
-                url: 'https://github.com/example/repo/pull/7#pullrequestreview-1',
-                body: '',
-                commit: { oid: 'c3' },
-              },
-              {
-                author: { login: 'maintainer', __typename: 'User' },
-                state: 'CHANGES_REQUESTED',
-                submittedAt: '2026-09-11T10:00:00Z',
-                url: 'https://github.com/example/repo/pull/7#pullrequestreview-2',
-                body: '',
-                commit: null,
-              },
-              {
-                author: null,
-                state: 'COMMENTED',
-                submittedAt: '2026-09-11T11:00:00Z',
-                url: 'https://github.com/example/repo/pull/7#pullrequestreview-3',
-                body: '',
-              },
-            ],
+      data: {
+        repository: {
+          pullRequest: {
+            number: 7,
+            title: 'Fix the thing',
+            url: 'https://github.com/example/repo/pull/7',
+            isDraft: false,
+            mergeable: 'MERGEABLE',
+            createdAt: '2026-09-10T08:00:00Z',
+            updatedAt: '2026-09-18T08:00:00Z',
+            additions: 1,
+            deletions: 0,
+            changedFiles: 1,
+            authorAssociation: 'CONTRIBUTOR',
+            author: { login: 'contributor', __typename: 'User' },
+            body: 'Resolves #3',
+            labels: noNodes,
+            files: noNodes,
+            reviewRequests: noNodes,
+            reviews: {
+              nodes: [
+                {
+                  author: { login: 'copilot-pull-request-reviewer', __typename: 'Bot' },
+                  state: 'COMMENTED',
+                  submittedAt: '2026-09-11T09:00:00Z',
+                  url: 'https://github.com/example/repo/pull/7#pullrequestreview-1',
+                  body: '',
+                  commit: { oid: 'c3' },
+                },
+                {
+                  author: { login: 'maintainer', __typename: 'User' },
+                  state: 'CHANGES_REQUESTED',
+                  submittedAt: '2026-09-11T10:00:00Z',
+                  url: 'https://github.com/example/repo/pull/7#pullrequestreview-2',
+                  body: '',
+                  commit: null,
+                },
+                {
+                  author: null,
+                  state: 'COMMENTED',
+                  submittedAt: '2026-09-11T11:00:00Z',
+                  url: 'https://github.com/example/repo/pull/7#pullrequestreview-3',
+                  body: '',
+                },
+              ],
+            },
+            reviewThreads: {
+              totalCount: 0,
+              pageInfo: { hasNextPage: false, endCursor: null },
+              ...noNodes,
+            },
+            comments: {
+              nodes: [
+                {
+                  id: 'IC_1',
+                  author: { login: 'maintainer', __typename: 'User' },
+                  createdAt: '2026-09-11T08:00:00Z',
+                  body: '<!-- jaeger-pr-linked-issue -->\nThis PR links no approved issue.',
+                  isMinimized: true,
+                },
+                {
+                  id: 'IC_2',
+                  author: { login: 'contributor', __typename: 'User' },
+                  createdAt: '2026-09-12T08:00:00Z',
+                  body: 'I linked the issue.',
+                  isMinimized: false,
+                },
+                {
+                  id: 'IC_3',
+                  author: { login: 'github-actions', __typename: 'Bot' },
+                  createdAt: '2026-09-13T08:00:00Z',
+                  body: 'This PR is currently **on hold**.',
+                  isMinimized: false,
+                },
+              ],
+            },
+            timelineItems: {
+              nodes: [
+                {
+                  __typename: 'LabeledEvent',
+                  createdAt: '2026-09-11T08:00:00Z',
+                  label: { name: 'missing-issue' },
+                },
+                {
+                  __typename: 'UnlabeledEvent',
+                  createdAt: '2026-09-12T09:00:00Z',
+                  label: { name: 'missing-issue' },
+                },
+              ],
+            },
+            closingIssuesReferences: {
+              nodes: [
+                {
+                  number: 3,
+                  state: 'OPEN',
+                  title: 'The thing is broken',
+                  author: { login: 'reporter' },
+                  repository: { name: 'repo', owner: { login: 'example' } },
+                  labels: { nodes: [{ name: 'help wanted' }, { name: 'bug' }] },
+                },
+                {
+                  number: 4,
+                  state: 'CLOSED',
+                  title: 'An issue of a deleted account',
+                  author: null,
+                  repository: { name: 'repo', owner: { login: 'example' } },
+                  labels: { nodes: [] },
+                },
+              ],
+            },
+            commits: {
+              nodes: [
+                commitNode('a1', { email: 'c@example.com', user: { login: 'contributor' } }),
+                commitNode('b2', { email: 'unknown@example.com', user: null }),
+                commitNode('c3', null),
+              ],
+            },
+            headCommit: noNodes,
           },
-          reviewThreads: {
-            totalCount: 0,
-            pageInfo: { hasNextPage: false, endCursor: null },
-            ...noNodes,
-          },
-          comments: {
-            nodes: [
-              {
-                id: 'IC_1',
-                author: { login: 'maintainer', __typename: 'User' },
-                createdAt: '2026-09-11T08:00:00Z',
-                body: '<!-- jaeger-pr-linked-issue -->\nThis PR links no approved issue.',
-                isMinimized: true,
-              },
-              {
-                id: 'IC_2',
-                author: { login: 'contributor', __typename: 'User' },
-                createdAt: '2026-09-12T08:00:00Z',
-                body: 'I linked the issue.',
-                isMinimized: false,
-              },
-              {
-                id: 'IC_3',
-                author: { login: 'github-actions', __typename: 'Bot' },
-                createdAt: '2026-09-13T08:00:00Z',
-                body: 'This PR is currently **on hold**.',
-                isMinimized: false,
-              },
-            ],
-          },
-          timelineItems: {
-            nodes: [
-              {
-                __typename: 'LabeledEvent',
-                createdAt: '2026-09-11T08:00:00Z',
-                label: { name: 'missing-issue' },
-              },
-              {
-                __typename: 'UnlabeledEvent',
-                createdAt: '2026-09-12T09:00:00Z',
-                label: { name: 'missing-issue' },
-              },
-            ],
-          },
-          closingIssuesReferences: {
-            nodes: [
-              {
-                number: 3,
-                state: 'OPEN',
-                title: 'The thing is broken',
-                author: { login: 'reporter' },
-                repository: { name: 'repo', owner: { login: 'example' } },
-                labels: { nodes: [{ name: 'help wanted' }, { name: 'bug' }] },
-              },
-              {
-                number: 4,
-                state: 'CLOSED',
-                title: 'An issue of a deleted account',
-                author: null,
-                repository: { name: 'repo', owner: { login: 'example' } },
-                labels: { nodes: [] },
-              },
-            ],
-          },
-          commits: {
-            nodes: [
-              commitNode('a1', { email: 'c@example.com', user: { login: 'contributor' } }),
-              commitNode('b2', { email: 'unknown@example.com', user: null }),
-              commitNode('c3', null),
-            ],
-          },
-          headCommit: noNodes,
         },
       },
     },
@@ -335,10 +343,12 @@ test('a pull request carries its linked issues, the text of a comment only when 
 
 test('the collaborators of a repository are read from every page', async (t) => {
   const page = (login: string, permission: string, endCursor: string | null) => ({
-    repository: {
-      collaborators: {
-        pageInfo: { hasNextPage: endCursor !== null, endCursor },
-        edges: [{ permission, node: { login } }],
+    data: {
+      repository: {
+        collaborators: {
+          pageInfo: { hasNextPage: endCursor !== null, endCursor },
+          edges: [{ permission, node: { login } }],
+        },
       },
     },
   });
@@ -358,7 +368,7 @@ test('the collaborators of a repository are read from every page', async (t) => 
 });
 
 test('a repository without a list of collaborators is an error', async (t) => {
-  mockGraphqlResponses(t, [{ repository: { collaborators: null } }]);
+  mockGraphqlResponses(t, [{ data: { repository: { collaborators: null } } }]);
 
   await assert.rejects(
     createGraphqlClient('test-token').fetchCollaborators('example', 'repo'),
@@ -381,25 +391,27 @@ function checkContextsOf({ nodes, endCursor }: CheckContextsPage): object {
 }
 
 // The response to the query of pull request 7, whose head commit has the
-// check contexts of `page` and nothing else.
-function pullRequestWithCheckContexts(page: CheckContextsPage): object {
+// check contexts of `page`, with the description `body` and nothing else.
+function pullRequestWithCheckContexts(page: CheckContextsPage, body: string | null = null): object {
   const noNodes = { nodes: [] };
   return {
-    repository: {
-      pullRequest: {
-        number: 7,
-        author: null,
-        body: null,
-        labels: noNodes,
-        files: noNodes,
-        reviewRequests: noNodes,
-        reviews: noNodes,
-        reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, ...noNodes },
-        comments: noNodes,
-        timelineItems: noNodes,
-        closingIssuesReferences: noNodes,
-        commits: noNodes,
-        headCommit: { nodes: [{ commit: { id: 'C_head', ...checkContextsOf(page) } }] },
+    data: {
+      repository: {
+        pullRequest: {
+          number: 7,
+          author: null,
+          body,
+          labels: noNodes,
+          files: noNodes,
+          reviewRequests: noNodes,
+          reviews: noNodes,
+          reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, ...noNodes },
+          comments: noNodes,
+          timelineItems: noNodes,
+          closingIssuesReferences: noNodes,
+          commits: noNodes,
+          headCommit: { nodes: [{ commit: { id: 'C_head', ...checkContextsOf(page) } }] },
+        },
       },
     },
   };
@@ -576,7 +588,7 @@ for (const { name, pages, expectedCheckRuns, expectedVariables } of CHECK_CONTEX
     const [firstPage, ...laterPages] = pages;
     const requests = mockGraphqlResponses(t, [
       pullRequestWithCheckContexts(firstPage!),
-      ...laterPages.map((page) => ({ node: checkContextsOf(page) })),
+      ...laterPages.map((page) => ({ data: { node: checkContextsOf(page) } })),
     ]);
 
     const pr = await createGraphqlClient('test-token').fetchPullRequest('example', 'repo', 7);
@@ -598,7 +610,7 @@ for (const { name, pages, expectedCheckRuns, expectedVariables } of CHECK_CONTEX
 test('a head commit that GitHub does not return for a further page of check contexts is an error', async (t) => {
   mockGraphqlResponses(t, [
     pullRequestWithCheckContexts({ nodes: [], endCursor: 'cursor-1' }),
-    { node: null },
+    { data: { node: null } },
   ]);
 
   await assert.rejects(
@@ -607,23 +619,40 @@ test('a head commit that GitHub does not return for a further page of check cont
   );
 });
 
-test('the list of open pull requests carries the mergeable state of each', async (t) => {
-  const node = (number: number, mergeable: PullRequest['mergeable']) => ({
+function openPullRequestsResponse(nodes: object[]): object {
+  return {
+    data: {
+      repository: {
+        pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes },
+      },
+    },
+  };
+}
+
+function openPullRequestNode(
+  number: number,
+  body: string,
+  {
+    closingIssues = [],
+    mergeable = 'MERGEABLE',
+  }: { closingIssues?: object[]; mergeable?: PullRequest['mergeable'] } = {},
+): object {
+  return {
     number,
     updatedAt: '2026-05-01T00:00:00Z',
     mergeable,
-    closingIssuesReferences: { nodes: [] },
+    body,
+    closingIssuesReferences: { nodes: closingIssues },
     commits: { nodes: [{ commit: { oid: 'abc', statusCheckRollup: null } }] },
-  });
+  };
+}
+
+test('the list of open pull requests carries the mergeable state of each', async (t) => {
   const requests = mockGraphqlResponses(t, [
-    {
-      repository: {
-        pullRequests: {
-          pageInfo: { hasNextPage: false, endCursor: null },
-          nodes: [node(1, 'CONFLICTING'), node(2, 'UNKNOWN')],
-        },
-      },
-    },
+    openPullRequestsResponse([
+      openPullRequestNode(1, '', { mergeable: 'CONFLICTING' }),
+      openPullRequestNode(2, '', { mergeable: 'UNKNOWN' }),
+    ]),
   ]);
 
   const summaries = await createGraphqlClient('test-token').listOpenPRs('example', 'repo');
@@ -639,18 +668,352 @@ test('the list of open pull requests carries the mergeable state of each', async
 });
 
 test('the list of open pull requests with a label asks for the mergeable state of each', async (t) => {
-  const requests = mockGraphqlResponses(t, [
-    {
-      repository: {
-        pullRequests: {
-          pageInfo: { hasNextPage: false, endCursor: null },
-          nodes: [],
-        },
-      },
-    },
-  ]);
+  const requests = mockGraphqlResponses(t, [openPullRequestsResponse([])]);
 
   await createGraphqlClient('test-token').listOpenPRsByLabel('example', 'repo', 'stale');
 
   assert.match(requests[0]!.query, /updatedAt\s+mergeable/);
+});
+
+function issueNode(number: number): object {
+  return {
+    __typename: 'Issue',
+    number,
+    state: 'OPEN',
+    title: 'A feature in several steps',
+    author: { login: 'maintainer' },
+    repository: { name: 'repo', owner: { login: 'example' } },
+    labels: { nodes: [{ name: 'help wanted' }] },
+  };
+}
+
+function closingIssue(number: number): LinkedIssue {
+  return {
+    owner: 'example',
+    repo: 'repo',
+    number,
+    state: 'OPEN',
+    title: 'A feature in several steps',
+    author: 'maintainer',
+    labels: ['help wanted'],
+  };
+}
+
+function issueOfPartOfReference(number: number): LinkedIssue {
+  return { ...closingIssue(number), isFromPartOfReference: true };
+}
+
+function issuesResponse(numbers: number[]): object {
+  return {
+    data: Object.fromEntries(
+      numbers.map((number, i) => [`issue${i}`, { issueOrPullRequest: issueNode(number) }]),
+    ),
+  };
+}
+
+function numbersOfRequestedIssues({ variables }: GraphqlRequest): unknown[] {
+  return Object.keys(variables)
+    .filter((name) => name.startsWith('number'))
+    .map((name) => variables[name]);
+}
+
+async function linkedIssueNumbersOfOpenPullRequests(): Promise<number[][]> {
+  const summaries = await createGraphqlClient('test-token').listOpenPRs('example', 'repo');
+  return summaries.map(({ linkedIssues }) => linkedIssues.map((issue) => issue.number));
+}
+
+// GitHub answers the number of a pull request without the fields of an
+// issue, and a number or a repository that does not exist with an error
+// beside the data.
+const ISSUES_RESPONSE_WITH_MISSING_ISSUES = {
+  data: {
+    issue0: { issueOrPullRequest: issueNode(9) },
+    issue1: { issueOrPullRequest: { __typename: 'PullRequest' } },
+    issue2: { issueOrPullRequest: null },
+    issue3: null,
+  },
+  errors: [
+    { type: 'NOT_FOUND', path: ['issue2', 'issueOrPullRequest'], message: 'Not found' },
+    { type: 'NOT_FOUND', path: ['issue3'], message: 'Not found' },
+  ],
+};
+
+test('the list of open pull requests fetches the issues of all part-of references in one request', async (t) => {
+  const requests = mockGraphqlResponses(t, [
+    openPullRequestsResponse([
+      openPullRequestNode(1, 'Fixes #3. Towards #9', { closingIssues: [issueNode(3)] }),
+      openPullRequestNode(2, 'Part of #9, part of #7 and part of #404'),
+      openPullRequestNode(3, 'Part of example/gone#3'),
+      openPullRequestNode(4, 'No reference'),
+    ]),
+    ISSUES_RESPONSE_WITH_MISSING_ISSUES,
+  ]);
+
+  const summaries = await createGraphqlClient('test-token').listOpenPRs('example', 'repo');
+
+  assert.deepEqual(
+    summaries.map(({ linkedIssues }) => linkedIssues),
+    [[closingIssue(3), issueOfPartOfReference(9)], [issueOfPartOfReference(9)], [], []],
+  );
+  assert.equal(requests.length, 2);
+  assert.match(requests[0]!.query, /mergeable\s+body/);
+  assert.deepEqual(requests[1]!.variables, {
+    owner0: 'example',
+    repo0: 'repo',
+    number0: 9,
+    owner1: 'example',
+    repo1: 'repo',
+    number1: 7,
+    owner2: 'example',
+    repo2: 'repo',
+    number2: 404,
+    owner3: 'example',
+    repo3: 'gone',
+    number3: 3,
+  });
+});
+
+const descriptionsWithoutIssueToFetch: [name: string, body: string][] = [
+  ['no part-of reference', 'Fixes #1'],
+  ['a part-of reference to an issue that the pull request closes', 'Part of #1'],
+  ['a part-of reference to an issue of another organization', 'Part of other/repo#2'],
+];
+
+for (const [name, body] of descriptionsWithoutIssueToFetch) {
+  test(`the list of open pull requests sends no request for issues with ${name}`, async (t) => {
+    const requests = mockGraphqlResponses(t, [
+      openPullRequestsResponse([openPullRequestNode(1, body, { closingIssues: [issueNode(1)] })]),
+    ]);
+
+    const summaries = await createGraphqlClient('test-token').listOpenPRs('example', 'repo');
+
+    assert.deepEqual(summaries[0]!.linkedIssues, [closingIssue(1)]);
+    assert.equal(requests.length, 1);
+  });
+}
+
+test('a part-of reference through the old name of a repository links the issue once', async (t) => {
+  const requests = mockGraphqlResponses(t, [
+    openPullRequestsResponse([
+      openPullRequestNode(1, 'Part of example/old-name#5'),
+      openPullRequestNode(2, 'Part of example/old-name#5, part of #5'),
+      openPullRequestNode(3, 'Fixes #5. Part of example/old-name#5', {
+        closingIssues: [issueNode(5)],
+      }),
+    ]),
+    issuesResponse([5, 5]),
+  ]);
+
+  const summaries = await createGraphqlClient('test-token').listOpenPRs('example', 'repo');
+
+  assert.deepEqual(
+    summaries.map(({ linkedIssues }) => linkedIssues),
+    [[issueOfPartOfReference(5)], [issueOfPartOfReference(5)], [closingIssue(5)]],
+  );
+  assert.deepEqual(
+    [requests[1]!.variables.repo0, requests[1]!.variables.repo1],
+    ['old-name', 'repo'],
+  );
+});
+
+function numbersFrom(firstNumber: number, lastNumber: number): number[] {
+  return Array.from({ length: lastNumber - firstNumber + 1 }, (_, i) => firstNumber + i);
+}
+
+function partOfReferences(firstNumber: number, lastNumber: number): string {
+  return numbersFrom(firstNumber, lastNumber)
+    .map((number) => `Part of #${number}`)
+    .join('\n');
+}
+
+test('at most 20 part-of references of a pull request are fetched', async (t) => {
+  const requests = mockGraphqlResponses(t, [
+    openPullRequestsResponse([openPullRequestNode(1, partOfReferences(1, 25))]),
+    issuesResponse(numbersFrom(1, 20)),
+  ]);
+
+  assert.deepEqual(await linkedIssueNumbersOfOpenPullRequests(), [numbersFrom(1, 20)]);
+  const fetchedReferenceCount = numbersOfRequestedIssues(requests[1]!).length;
+  assert.equal(fetchedReferenceCount, 20);
+});
+
+test('the issues of more than 50 part-of references are fetched 50 in a request', async (t) => {
+  const requests = mockGraphqlResponses(t, [
+    openPullRequestsResponse([
+      openPullRequestNode(1, partOfReferences(1, 20)),
+      openPullRequestNode(2, partOfReferences(21, 40)),
+      openPullRequestNode(3, partOfReferences(41, 60)),
+      openPullRequestNode(4, 'Part of #60, part of #1'),
+    ]),
+    issuesResponse(numbersFrom(1, 50)),
+    issuesResponse(numbersFrom(51, 60)),
+  ]);
+
+  assert.deepEqual(await linkedIssueNumbersOfOpenPullRequests(), [
+    numbersFrom(1, 20),
+    numbersFrom(21, 40),
+    numbersFrom(41, 60),
+    [60, 1],
+  ]);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests.slice(1).map(numbersOfRequestedIssues), [
+    numbersFrom(1, 50),
+    numbersFrom(51, 60),
+  ]);
+});
+
+test('a pull request carries the issue of a part-of reference as the list does', async (t) => {
+  const requests = mockGraphqlResponses(t, [
+    pullRequestWithCheckContexts(
+      { nodes: [], endCursor: null },
+      'Towards #9, part of #7, part of #404 and part of example/gone#3',
+    ),
+    ISSUES_RESPONSE_WITH_MISSING_ISSUES,
+  ]);
+
+  const pr = await createGraphqlClient('test-token').fetchPullRequest('example', 'repo', 7);
+
+  assert.deepEqual(pr.linkedIssues, [issueOfPartOfReference(9)]);
+  assert.equal(requests.length, 2);
+});
+
+// A repository that GitHub refuses to show must not read as an issue that
+// does not exist: the pull request would lack an approved issue.
+for (const type of ['FORBIDDEN', 'INTERNAL']) {
+  test(`a ${type} error of GitHub for the issue of a part-of reference fails the list of open pull requests`, async (t) => {
+    mockGraphqlResponses(t, [
+      openPullRequestsResponse([openPullRequestNode(1, 'Towards #9, part of #404')]),
+      {
+        data: { issue0: null, issue1: { issueOrPullRequest: null } },
+        errors: [
+          { type, path: ['issue0'], message: `A ${type} error` },
+          { type: 'NOT_FOUND', path: ['issue1', 'issueOrPullRequest'], message: 'Not found' },
+        ],
+      },
+    ]);
+
+    await assert.rejects(
+      createGraphqlClient('test-token').listOpenPRs('example', 'repo'),
+      new RegExp(`A ${type} error`),
+    );
+  });
+}
+
+function forbiddenError(alias: string): object {
+  return { type: 'FORBIDDEN', path: [alias], message: 'Resource not accessible by integration' };
+}
+
+test('the error for a part-of reference that GitHub refuses to show names each pull request and its reference', async (t) => {
+  mockGraphqlResponses(t, [
+    openPullRequestsResponse([
+      openPullRequestNode(1, 'Towards example/private#9, part of #404'),
+      openPullRequestNode(2, 'Part of #7, part of example/secret#2'),
+      openPullRequestNode(3, 'Updates example/private#9'),
+    ]),
+    {
+      data: {
+        issue0: null,
+        issue1: { issueOrPullRequest: null },
+        issue2: { issueOrPullRequest: issueNode(7) },
+        issue3: null,
+      },
+      errors: [
+        forbiddenError('issue0'),
+        { type: 'NOT_FOUND', path: ['issue1', 'issueOrPullRequest'], message: 'Not found' },
+        forbiddenError('issue3'),
+      ],
+    },
+  ]);
+
+  await assert.rejects(createGraphqlClient('test-token').listOpenPRs('example', 'repo'), {
+    message: [
+      'GitHub returned an error for the issue of a part-of reference in the description of a pull request:',
+      ' - pull request example/repo#1, reference example/private#9: FORBIDDEN: Resource not accessible by integration',
+      ' - pull request example/repo#2, reference example/secret#2: FORBIDDEN: Resource not accessible by integration',
+      ' - pull request example/repo#3, reference example/private#9: FORBIDDEN: Resource not accessible by integration',
+    ].join('\n'),
+  });
+});
+
+test('the error for a part-of reference that GitHub refuses to show names the pull request that was fetched in full', async (t) => {
+  mockGraphqlResponses(t, [
+    pullRequestWithCheckContexts({ nodes: [], endCursor: null }, 'Part of example/private#9'),
+    { data: { issue0: null }, errors: [forbiddenError('issue0')] },
+  ]);
+
+  await assert.rejects(createGraphqlClient('test-token').fetchPullRequest('example', 'repo', 7), {
+    message: [
+      'GitHub returned an error for the issue of a part-of reference in the description of a pull request:',
+      ' - pull request example/repo#7, reference example/private#9: FORBIDDEN: Resource not accessible by integration',
+    ].join('\n'),
+  });
+});
+
+test('the error for a part-of reference names an error of GitHub that has no path to a reference as well', async (t) => {
+  mockGraphqlResponses(t, [
+    openPullRequestsResponse([openPullRequestNode(1, 'Part of example/private#9')]),
+    {
+      data: { issue0: null },
+      errors: [forbiddenError('issue0'), { type: 'INTERNAL', message: 'Something went wrong' }],
+    },
+  ]);
+
+  await assert.rejects(createGraphqlClient('test-token').listOpenPRs('example', 'repo'), {
+    message: [
+      'GitHub returned an error for the issue of a part-of reference in the description of a pull request:',
+      ' - pull request example/repo#1, reference example/private#9: FORBIDDEN: Resource not accessible by integration',
+      ' - an error that names no reference: INTERNAL: Something went wrong',
+    ].join('\n'),
+  });
+});
+
+test('the error for a part-of reference prints an error of GitHub that has no type as its message', async (t) => {
+  mockGraphqlResponses(t, [
+    openPullRequestsResponse([openPullRequestNode(1, 'Part of example/private#9')]),
+    {
+      data: { issue0: null },
+      errors: [{ path: ['issue0'], message: 'Something went wrong' }],
+    },
+  ]);
+
+  await assert.rejects(createGraphqlClient('test-token').listOpenPRs('example', 'repo'), {
+    message: [
+      'GitHub returned an error for the issue of a part-of reference in the description of a pull request:',
+      ' - pull request example/repo#1, reference example/private#9: Something went wrong',
+    ].join('\n'),
+  });
+});
+
+test('an error of GitHub with no path to a part-of reference fails the list of open pull requests with the error of the GraphQL client', async (t) => {
+  mockGraphqlResponses(t, [
+    openPullRequestsResponse([openPullRequestNode(1, 'Part of #9')]),
+    {
+      data: { issue0: { issueOrPullRequest: null } },
+      errors: [{ type: 'INTERNAL', message: 'Something went wrong' }],
+    },
+  ]);
+
+  await assert.rejects(createGraphqlClient('test-token').listOpenPRs('example', 'repo'), {
+    name: 'GraphqlResponseError',
+    message: 'Request failed due to following response errors:\n - Something went wrong',
+  });
+});
+
+test('the error for a part-of reference in the second request for issues names its pull request and its reference', async (t) => {
+  mockGraphqlResponses(t, [
+    openPullRequestsResponse([
+      openPullRequestNode(1, partOfReferences(1, 20)),
+      openPullRequestNode(2, partOfReferences(21, 40)),
+      openPullRequestNode(3, partOfReferences(41, 60)),
+    ]),
+    issuesResponse(numbersFrom(1, 50)),
+    { data: { issue4: null }, errors: [forbiddenError('issue4')] },
+  ]);
+
+  await assert.rejects(createGraphqlClient('test-token').listOpenPRs('example', 'repo'), {
+    message: [
+      'GitHub returned an error for the issue of a part-of reference in the description of a pull request:',
+      ' - pull request example/repo#3, reference example/repo#55: FORBIDDEN: Resource not accessible by integration',
+    ].join('\n'),
+  });
 });

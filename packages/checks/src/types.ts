@@ -197,8 +197,9 @@ export interface PullRequest {
   labelEvents?: LabelEvent[];
 
   // The issues that GitHub closes when the PR is merged, which GitHub calls
-  // the closing issue references (first 20). Optional because a snapshot
-  // file from before the field existed does not have it.
+  // the closing issue references (first 20), followed by the issues that
+  // the description names in its first 20 part-of references. Optional
+  // because a snapshot file from before the field existed does not have it.
   linkedIssues?: LinkedIssue[];
 
   // PR description body. Used by `description_empty` and `no_linked_issue`.
@@ -256,11 +257,15 @@ export interface HeadCheckRun {
   databaseId?: number | null;
 }
 
-// An issue that GitHub closes when a pull request is merged, with the state
-// and the labels that the lifecycle policies read.
+// An issue that a pull request is for, with the state and the labels that
+// the lifecycle policies read.
 export interface LinkedIssue extends IssueRef {
   state: 'OPEN' | 'CLOSED';
   labels: string[];
+  // Set for an issue that the description names in a part-of reference,
+  // such as `Part of #123`. GitHub closes every other linked issue when the
+  // pull request is merged.
+  isFromPartOfReference?: true;
   // The title of the issue and the login of the account that opened it. The
   // login is null when GitHub has deleted the account. Both are absent in a
   // snapshot file from before they existed.

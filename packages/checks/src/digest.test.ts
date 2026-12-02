@@ -29,7 +29,7 @@ const CASES: readonly { name: string; pr: PullRequest; expected: string[] }[] = 
     expected: [
       'DCO missing on 1 commit(s): abc1234',
       'CI status rollup is FAILURE',
-      'PR does not reference an issue with `Fixes #N` / `Closes #N` / `Resolves #N`',
+      'PR does not reference an issue with `Fixes #N` or `Part of #N`',
       '1 source file(s) changed but no tests were added or modified',
     ],
   },

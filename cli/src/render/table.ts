@@ -328,7 +328,7 @@ const TABLE_SCRIPT = `
     updatedAt: 'Date of the last update.',
     createdAt: 'Date the PR was opened.',
     labels: 'GitHub labels on the PR.',
-    issues: 'Issues that GitHub closes when the PR is merged.',
+    issues: 'Issues that GitHub closes when the PR is merged, and issues of the organization that the description names with "Part of", "Towards" or "Updates".',
   };
 
   const text = (title, field, extra) => Object.assign({ title, field, headerFilter: 'input' }, extra);

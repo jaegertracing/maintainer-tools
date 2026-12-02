@@ -94,7 +94,7 @@ test('a pull request without an issue gets its labels and a new comment', () => 
       LIFECYCLE_COMMENT_MARKER,
       '@contributor, this pull request needs attention.',
       '',
-      '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
+      '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
       '',
       'While it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.',
     ].join('\n'),
@@ -252,7 +252,7 @@ test('a pull request whose notice period has passed is closed with a new comment
       LIFECYCLE_COMMENT_MARKER,
       '@contributor, this pull request is closed, because its notice period has passed and the following still holds.',
       '',
-      '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
+      '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
       '- No person has commented on this pull request or pushed to it for 14 days.',
       '',
       'It can be reopened once that has changed.',
@@ -934,7 +934,7 @@ test('the comment of a quiet pull request without an issue lists both reasons an
       LIFECYCLE_COMMENT_MARKER,
       '@contributor, this pull request needs attention.',
       '',
-      '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
+      '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
       '- No person has commented on this pull request or pushed to it for 14 days.',
       '',
       'This pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.',
@@ -1034,6 +1034,87 @@ test('the younger of two pull requests of one issue is labelled duplicate', () =
   const younger = pullRequest({ number: 2, createdAt: daysAgo(10) });
   assert.deepEqual(changes(older, [younger]), []);
   assert.deepEqual(changes(younger, [older]), [
+    'add label duplicate',
+    'add label waiting-for-author',
+    'create comment',
+  ]);
+});
+
+const partOfApprovedIssue = { ...approvedIssue, isFromPartOfReference: true as const };
+const partOfUnapprovedIssue = { ...unapprovedIssue, isFromPartOfReference: true as const };
+
+const casesOfPartOfReference: { name: string; pr: PullRequest; changes: string[] }[] = [
+  {
+    name: 'a pull request that is part of an approved issue needs no other issue',
+    pr: pullRequest({ body: 'Towards #100', linkedIssues: [partOfApprovedIssue] }),
+    changes: [],
+  },
+  {
+    name: 'a pull request that is part of an issue without help wanted gets unapproved-issue',
+    pr: pullRequest({ body: 'Towards #101', linkedIssues: [partOfUnapprovedIssue] }),
+    changes: ['add label unapproved-issue', 'add label waiting-for-author', 'create comment'],
+  },
+  {
+    name: 'a pull request that is part of a closed issue gets missing-issue',
+    pr: pullRequest({
+      body: 'Part of #100',
+      linkedIssues: [{ ...partOfApprovedIssue, state: 'CLOSED' }],
+    }),
+    changes: ['add label missing-issue', 'add label waiting-for-author', 'create comment'],
+  },
+];
+
+for (const { name, pr, changes: expected } of casesOfPartOfReference) {
+  test(name, () => {
+    assert.deepEqual(changes(pr), expected);
+  });
+}
+
+test('two pull requests that are part of one issue are not duplicates', () => {
+  const older = pullRequest({
+    number: 1,
+    createdAt: daysAgo(20),
+    linkedIssues: [partOfApprovedIssue],
+  });
+  const younger = pullRequest({
+    number: 2,
+    createdAt: daysAgo(10),
+    linkedIssues: [partOfApprovedIssue],
+  });
+  assert.deepEqual(changes(older, [younger]), []);
+  assert.deepEqual(changes(younger, [older]), []);
+});
+
+test('a pull request that is part of an issue is no duplicate of the one that closes it', () => {
+  const closing = pullRequest({ number: 1, createdAt: daysAgo(20) });
+  const partOf = pullRequest({
+    number: 2,
+    createdAt: daysAgo(10),
+    linkedIssues: [partOfApprovedIssue],
+  });
+  assert.deepEqual(changes(partOf, [closing]), []);
+  assert.deepEqual(changes(closing, [partOf]), []);
+});
+
+test('a pull request that closes one issue and is part of another is a duplicate only through the issue it closes', () => {
+  const pr = pullRequest({
+    number: 3,
+    createdAt: daysAgo(10),
+    body: 'Fixes #101. Part of #100',
+    linkedIssues: [unapprovedIssue, partOfApprovedIssue],
+  });
+  const olderThatClosesThePartOfIssue = pullRequest({ number: 1, createdAt: daysAgo(20) });
+  const olderThatClosesTheSameIssue = pullRequest({
+    number: 2,
+    createdAt: daysAgo(20),
+    linkedIssues: [unapprovedIssue],
+  });
+
+  // The approved issue of the part-of reference satisfies the linked-issue
+  // policy, although the issue that the pull request closes is not approved.
+  assert.deepEqual(changes(pr), []);
+  assert.deepEqual(changes(pr, [olderThatClosesThePartOfIssue]), []);
+  assert.deepEqual(changes(pr, [olderThatClosesTheSameIssue]), [
     'add label duplicate',
     'add label waiting-for-author',
     'create comment',

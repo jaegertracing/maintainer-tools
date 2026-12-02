@@ -479,6 +479,42 @@ hours, so a run with the cache can decide `pr-quota-reached` from a count
 that is up to 24 hours old. `ARCHITECTURE.md` lists the other cases in
 which a run with the cache differs.
 
+The cache does not save the requests for the issues of the
+[part-of references](#linked-issue-policy). Every run reads the description
+of each open PR from the list of the open PRs, finds the references in it,
+and asks GitHub for their issues again, 50 in a request: one request for
+every 50 distinct references of a repository, and one more for each PR that
+the run fetches in full and that has such a reference.
+
+### A part-of reference that GitHub refuses to show
+
+A run asks GitHub for the issue of every
+[part-of reference](#linked-issue-policy) in the description of an open PR.
+GitHub answers `NOT_FOUND` for an issue or a repository that does not exist,
+and the run reads that reference as no linked issue. When GitHub answers
+with any other error, such as `FORBIDDEN` for a repository that it refuses
+to show, the run fails. Such an error is not an answer about the issue, so
+the run can neither count the issue as approved nor tell the author that it
+is not. When the error is a refusal such as `FORBIDDEN`, the error of the
+run names each PR and its reference. An error of the same answer that
+names no reference is printed on its own line:
+
+```
+GitHub returned an error for the issue of a part-of reference in the description of a pull request:
+ - pull request example/repo#123, reference example/other-repo#9: FORBIDDEN: Resource not accessible by integration
+ - an error that names no reference: INTERNAL: Something went wrong
+```
+
+The author of a PR writes its description. A reference that GitHub refuses
+to show fails every run of the repository until somebody edits it out of
+the description.
+
+Do not set `write` to `true` until a shadow run has shown what the token of
+the workflow gets for an issue of another repository of the organization.
+A failed shadow run changes nothing. If the token gets an error other than
+`NOT_FOUND`, one description can stop the runs of the repository, and write
+mode stays off.
+
 ### The plan of each run
 
 The job summary shows one run. A run also uploads its
@@ -702,7 +738,7 @@ Hi @octocat, this PR has been waiting on you for over a week. Please address:
 
 - DCO missing on 1 commit(s): 906c67e
 - Required CI check(s) failing: Unit Tests
-- PR does not reference an issue with `Fixes #N` / `Closes #N` / `Resolves #N`
+- PR does not reference an issue with `Fixes #N` or `Part of #N`
 - 2 unresolved review thread(s); author has pushed since last reviewer comment
 
 If you're blocked on a question to maintainers, comment `/awaiting-input`
@@ -745,17 +781,17 @@ nothing needs to be said.
 The shared library of PR-state checks. Each predicate is a pure function
 of a PR's current GraphQL state.
 
-| ID                         | What it detects                                                                                                                                                                                                                          | Used by                                                                             |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `dco_missing`              | A non-merge commit lacks `Signed-off-by:`.                                                                                                                                                                                               | Triage (hides), pr-weekly-digest (item)                                             |
-| `ci_failing`               | A required check of the head commit fails. When neither the PR nor a gathered PR of its repository has a required check, or the check contexts lack `isRequired`, the status check rollup is `FAILURE` or `ERROR`.                       | Triage (hides), pr-weekly-digest (item)                                             |
-| `merge_conflict`           | `mergeable === CONFLICTING`.                                                                                                                                                                                                             | Triage (hides), pr-weekly-digest (item), reconciler (`stale`, `waiting-for-author`) |
-| `over_quota`               | The PR is beyond the tiered quota of open PRs of its author, by its rank among them.                                                                                                                                                     | Triage (hides)                                                                      |
-| `description_empty`        | PR body is empty or just template stubs.                                                                                                                                                                                                 | Triage (hides), pr-weekly-digest (item)                                             |
-| `no_linked_issue`          | A PR that carries the `missing-issue` label, whatever its other labels. Otherwise, a PR with no `Fixes/Closes/Resolves #N` in the body, unless it is labelled `docs` / `documentation` / `ci` / `trivial` / `chore` / `no-issue-needed`. | Without the `missing-issue` label: pr-weekly-digest (item)                          |
-| `no_tests_for_code_change` | Source files changed but no test files touched. Exempt for `docs` / `documentation` / `ci` / `trivial` / `chore` labelled PRs.                                                                                                           | pr-weekly-digest (item), triage (row flag)                                          |
-| `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is.                                                                                                                                        | pr-weekly-digest (item), triage (row flag)                                          |
-| `resolved_without_reply`   | Author resolved one or more review threads without posting a reply to the reviewer.                                                                                                                                                      | Triage (row flag with count)                                                        |
+| ID                         | What it detects                                                                                                                                                                                                                                                              | Used by                                                                             |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `dco_missing`              | A non-merge commit lacks `Signed-off-by:`.                                                                                                                                                                                                                                   | Triage (hides), pr-weekly-digest (item)                                             |
+| `ci_failing`               | A required check of the head commit fails. When neither the PR nor a gathered PR of its repository has a required check, or the check contexts lack `isRequired`, the status check rollup is `FAILURE` or `ERROR`.                                                           | Triage (hides), pr-weekly-digest (item)                                             |
+| `merge_conflict`           | `mergeable === CONFLICTING`.                                                                                                                                                                                                                                                 | Triage (hides), pr-weekly-digest (item), reconciler (`stale`, `waiting-for-author`) |
+| `over_quota`               | The PR is beyond the tiered quota of open PRs of its author, by its rank among them.                                                                                                                                                                                         | Triage (hides)                                                                      |
+| `description_empty`        | PR body is empty or just template stubs.                                                                                                                                                                                                                                     | Triage (hides), pr-weekly-digest (item)                                             |
+| `no_linked_issue`          | A PR that carries the `missing-issue` label, whatever its other labels. Otherwise, a PR with no `Fixes/Closes/Resolves #N` and no `Part of/Towards/Updates #N` in the body, unless it is labelled `docs` / `documentation` / `ci` / `trivial` / `chore` / `no-issue-needed`. | Without the `missing-issue` label: pr-weekly-digest (item)                          |
+| `no_tests_for_code_change` | Source files changed but no test files touched. Exempt for `docs` / `documentation` / `ci` / `trivial` / `chore` labelled PRs.                                                                                                                                               | pr-weekly-digest (item), triage (row flag)                                          |
+| `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is.                                                                                                                                                                            | pr-weekly-digest (item), triage (row flag)                                          |
+| `resolved_without_reply`   | Author resolved one or more review threads without posting a reply to the reviewer.                                                                                                                                                                                          | Triage (row flag with count)                                                        |
 
 "Hides" means the predicate sends matching PRs to the triage report's
 **Hidden** bucket (still visible if you expand it; the reason chip(s) show
@@ -781,9 +817,27 @@ it `NO-APPROVED-ISSUE`. Three kinds of PR need no issue:
   maintain or admin permission;
 - a PR of a dependency bot.
 
-The triage CLI decides this from the issues that GitHub links to the PR
-(the ones that the PR closes when it merges) and from the collaborators of
-the repository. It does not read the `missing-issue` label that a workflow
+A PR links an issue in one of two ways:
+
+- It closes the issue when it merges. A closing keyword in the description,
+  such as `Fixes #123`, and a link in the sidebar of the PR both do that.
+- Its description has a part-of reference: `Part of #123`, `Towards #123`
+  or `Updates #123`. That is the link for a PR that delivers one part of an
+  issue, which must stay open after the merge. The reference takes the forms
+  of a closing keyword: a colon after the keyword, `owner/repo#123` and the
+  URL of the issue. A reference inside an HTML comment does not count, and
+  neither does one to an issue of another organization, to a pull request,
+  or to a number that does not exist. A reference inside a code span or a
+  fenced code block counts, as a closing keyword there does for the
+  `no_linked_issue` check. A run looks up the first 20 references of a
+  description, after it has left out those to another organization and
+  those to an issue that the PR closes. A reference to a pull request or to
+  a number that does not exist is one of the 20.
+
+An issue of a part-of reference has to be approved as any linked issue.
+
+The triage CLI decides this from the linked issues of the PR and from the
+collaborators of the repository. It does not read the `missing-issue` label that a workflow
 of `jaegertracing/jaeger` manages. When GitHub refuses the list of collaborators of a repository, the
 CLI cannot tell a maintainer from an outside contributor, so it flags no PR
 of that repository.
@@ -800,10 +854,13 @@ with the reason `hide:is_duplicate`. A PR of another repository is not
 counted. Two PRs created at the same time are ordered by number. A
 maintainer allows several PRs for one issue by labelling the issue
 `allow-multiple-prs`. As with every hide rule, an explicit review request on
-you keeps a duplicate visible.
+you keeps a duplicate visible. A PR with a
+[part-of reference](#linked-issue-policy) to the issue does not close it, so
+it is no duplicate and makes no other PR one: several PRs may each deliver
+one part of an issue.
 
-The triage CLI decides this from the issues that GitHub links to the open
-PRs of one run, so a run with `--pr` hides no PR as a duplicate.
+The triage CLI decides this from the issues that the open PRs of one run
+close, so a run with `--pr` hides no PR as a duplicate.
 
 ---
 
