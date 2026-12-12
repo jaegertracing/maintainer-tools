@@ -2,7 +2,7 @@
 
 * **Status**: Draft
 * **Created**: 2026-11-21
-* **Last Updated**: 2026-11-28
+* **Last Updated**: 2026-12-12
 
 ---
 
@@ -10,7 +10,7 @@
 
 The Jaeger repositories enforce their contribution policies with independent GitHub Actions workflows that meet only through labels, bot comments and the update time of a pull request (PR). Most of the work on a new policy goes into repairing their interactions.
 
-This RFC replaces them with one program, the "reconciler". On every run it observes all open PRs, derives from declared rules the labels, the comment and the open state that each PR should have, and changes only the difference. It stores no state, because every rule is a function of what GitHub holds and of the clock. No rule reads what the reconciler writes, and a veto always wins over a reason, so two rules cannot contradict each other.
+This RFC replaces them with one program, the "reconciler". On every run it observes all open PRs, derives from declared rules the labels, the comment and the open state that each PR should have, and changes only the difference. It stores no state, because every rule is a function of what GitHub holds and of the clock. A rule that decides a label, the presence of the comment or the closing may read a label of the reconciler in two forms only, and a check of the rule set enforces both when the reconciler loads. Two decisions about the comment also read such a label, outside those rules and outside the check: a run posts a new comment when no policy comment is newer than the label of a reason, and a run does not tell the author that nothing blocks the PR while it keeps a label for an input that GitHub has not settled. A veto always wins over a reason, so two rules cannot contradict each other.
 
 The cost is a shared failure scope: one wrong rule can mislabel or close PRs under every policy at once. The migration runs the reconciler beside the existing workflows without writing, and then switches each repository over in one PR.
 
@@ -55,7 +55,8 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 - **Blocked.** A policy holds that only the author can satisfy: the PR needs an issue, is over the quota, or is a duplicate.
 - **The author owes a push** in two cases, neither of which applies to a dependency bot. The PR has a merge conflict. Or the rollup of the checks of its head commit is failing and the PR carries a `changelog:` label; without the label the label check fails, and only a maintainer can add it. The reconciler reads the rollup and not the single checks, so every failing check counts.
 - **The author's turn.** The author owes a reply, the PR is blocked, or the PR has a merge conflict, because no review helps until the author has dealt with it. A failing rollup does not pass the turn, because it changes with every run of the CI.
-- **Idle.** No person has acted on the PR for `idleNoticeDays`, the next step is its author's because the author owes a reply or a push or the PR needs an issue, and the PR does not carry `do-not-expire`. A draft, an approved PR and a maintainer's own PR are not exempt. The newest comment of a review thread that waits for the author counts as activity here, of a bot too.
+- **Quiet.** No person has acted on the PR for `idleNoticeDays`. The newest comment of a review thread that waits for the author counts as activity here, of a bot too.
+- **Idle.** The PR is quiet, the next step is its author's because the author owes a reply or a push or the PR needs an issue, and the PR does not carry `do-not-expire`. A draft, an approved PR and a maintainer's own PR are not exempt.
 - **Ages.** `idleNoticeDays` is the silence after which a PR can be idle, and it defaults to 14 days. `idleCloseDays` is the time between the `stale` label and the closing, and it defaults to 7 days. Both are settings.
 - **Thresholds.** An age is a whole number of days and at least 1, and the thresholds are inclusive.
 
@@ -71,9 +72,9 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 | The comment | The PR is blocked or idle | One policy comment |
 | Changelog label | The PR has no `changelog:` label | None. Only a person can choose the label, so it remains a failing required check |
 
-- **Who writes which label.** The reconciler owns the six labels of the table, `stale` and `duplicate` on a PR only, and it overwrites a hand edit of any of them on its next run. People own `help wanted`, `no-issue-needed`, `do-not-expire` and `allow-multiple-prs`. A person who wants a different outcome uses an input: a comment, a review, or one of those labels.
+- **Who writes which label.** The reconciler owns the six labels of the table, `stale` and `duplicate` on a PR only, and it overwrites a hand edit of any of them on its next run, or on the first run after GitHub has settled the inputs of that label. People own `help wanted`, `no-issue-needed`, `do-not-expire` and `allow-multiple-prs`. A person who wants a different outcome uses an input: a comment, a review, or one of those labels.
 - **Closing.** The reconciler never reopens a PR. A person reopens it, and if the rules still want it closed, the next run closes it.
-- **`do-not-expire`** has two effects. A PR that carries it is not idle, so `stale` always means that the PR will be closed. And no reason closes it.
+- **`do-not-expire`** has three effects. A PR that carries it is not idle. A run removes `stale` from it, also when GitHub has not settled an input and the label would otherwise stay ("The smaller decisions"). And no reason closes it. An idle PR does not carry `do-not-expire`, so no veto stops its closing. A `stale` label on a PR that is idle therefore means that the PR is closed when the label is `idleCloseDays` old and the PR is still idle. A `stale` label that a run only keeps for an unsettled input closes no PR ("Rules that read a label of the reconciler").
 - **A PR links an issue in two ways.** It closes the issue, through a closing keyword in the description or through the sidebar, or its description names the issue with `Part of #N`, `Towards #N` or `Updates #N`. The second form is for a PR that delivers one part of an issue: GitHub closes an issue that is linked in either of the first two ways when the PR merges, so such a PR has no other correct link. Both forms satisfy the linked-issue policy, because the policy checks that a maintainer approved the work, not that the issue closes.
 - **Duplicates.** Every open PR counts, a flagged or stale one too. Only an issue that a PR closes counts, because several PRs for parts of one issue are legitimate.
 - **Without the list of collaborators** a run knows no maintainer. The triage CLI of `maintainer-tools`, which reports the open PRs to the maintainers, then requires no issue for any PR of that repository. The reconciler ends the run.
@@ -89,7 +90,7 @@ The reconciler keeps one visible comment on a PR that is blocked or idle. The co
 
 - The author was not told about a reason: no policy comment is newer than the label of that reason.
 - The PR is closed.
-- Nothing blocks the PR any more, and an earlier comment of the reconciler said otherwise.
+- Nothing blocks the PR any more, and an earlier comment of the reconciler said otherwise. A run does not post this comment while the author owes a push, while it keeps a label for an input that GitHub has not settled, or while the rollup is pending ("The smaller decisions").
 
 In every other case the reconciler edits its comment in place. A comment that a person minimized still counts as what the author was told.
 
@@ -105,7 +106,7 @@ The merged code carries the mechanism of this design: "Vocabulary of the rule fo
 - **Facts** are named booleans, such as `needs_issue` and `idle`. A "base fact" takes its value from a "predicate", a function of the inputs. A "derived fact" is decided by rules from other facts.
 - **Outputs** are what the reconciler owns and changes: each of its labels, its comment, and `close`.
 
-A rule never reads an output. The quota and the duplicates depend on other PRs, and the set of open PRs is an input.
+A "rule of an output" is a rule that decides the output or a derived fact that the output depends on. A rule of an output never reads an output, with two exceptions, the notice and the carried label. Each reads one label of the reconciler, and "Rules that read a label of the reconciler" defines both. The quota and the duplicates depend on other PRs, and the set of open PRs is an input.
 
 ### Rules: reasons and vetoes
 
@@ -126,15 +127,19 @@ const missingIssueLabelOutput = policy.label('missing-issue').when(needsIssue).u
 const unapprovedIssueLabelOutput = policy.label('unapproved-issue').when(needsIssue, linksOpenIssue);
 ```
 
-The evaluator in [`rules/evaluate.ts`](../../packages/checks/src/rules/evaluate.ts) computes the facts in one forward pass. The types of the builder refuse an output as a premise, so a rule that reads an output does not compile.
+The evaluator in [`rules/evaluate.ts`](../../packages/checks/src/rules/evaluate.ts) computes the facts in one forward pass. The types of the builder refuse an output as a premise, so a rule that reads an output does not compile. The age of a label, which a notice reads, and a carried label are base facts that the builder creates for a label, so a rule that names one of them compiles.
 
-**Two rules cannot contradict each other.** No rule reads an output, so the plan is a function of the inputs. A reason and a veto that both hold are not a conflict, because the veto wins. Applying a plan changes no input, so the next run derives the same plan. This is why activity is counted by actor and `updated_at` is not used.
+**Two rules cannot contradict each other.** Outside the notice and the carried label, no rule of an output reads an output, so the plan is a function of the inputs and of the labels that those two forms read. A reason and a veto that both hold are not a conflict, because the veto wins. Applying a plan changes no input. This is why activity is counted by actor and `updated_at` is not used. Applying a plan does change the labels that the two forms read, and the startup check verifies that the plan derived from the changed labels has the same labels, a comment exactly when the first plan had one, and the closing exactly when the first plan had it. The next run therefore derives the same labels, comment and closing.
 
-A veto on a derived fact removes everything that follows from the fact, and a veto on an output only stops the action. `do-not-expire` is both: a veto on `idle` and a veto on `close`.
+A veto on a derived fact removes everything that follows from the fact, and a veto on an output only stops the action. `do-not-expire` is both. It is a veto on two derived facts: on `idle`, and on `stale_kept_while_unsettled`, the fact that keeps `stale` through an unsettled input. It is also a veto on the output `close`.
 
-### Notice periods
+### Rules that read a label of the reconciler
 
-A deadline that runs from a warning depends on when the reconciler applied its own label, so it is no function of the inputs. The design permits one form of rule that reads such a time, the "notice": a reason that names a fact beside the age of that fact's label, such as "the PR is idle, and its `stale` label is `idleCloseDays` old". The age counts from the label event in the timeline of the PR.
+Two policies need to know what the reconciler did in an earlier run: a deadline that runs from a warning, and a label that has to stay while GitHub computes an input of it. Both are read from a label of the reconciler on the PR, which GitHub holds, so the reconciler still stores no state. A rule of an output of the reconciler reads such a label in one of two forms, and in no other way. Two decisions of the reconciler about the comment read such a label outside those rules, and "A fact outside the rules of the outputs" at the end of this section states both.
+
+One rule that is not a rule of an output of the reconciler also reads such a label: the rule of the weekly digest leaves out its line about the linked issue on a PR that carries `missing-issue`. It reads the label until step 8 of the migration replaces the digest.
+
+**The notice.** A deadline that runs from a warning depends on when the reconciler applied its own label, so it is no function of the inputs. The "notice" is the form of rule that reads such a time: a reason that names a fact beside the age of that fact's label, such as "the PR is idle, and its `stale` label is `idleCloseDays` old". The age counts from the label event in the timeline of the PR.
 
 The form is safe for three reasons:
 
@@ -144,11 +149,23 @@ The form is safe for three reasons:
 
 The cost is that the label has two roles: a maintainer who removes it by hand restarts the notice period when the reconciler puts it back.
 
+**The carried label.** A run cannot tell whether a label is still wanted while GitHub has not settled an input of that label ("The smaller decisions"). A run that removed `stale` would restart its notice period. `waiting-for-author` has no notice period, and a run that removed it would let the author see the label leave and return. The "carried label" is a base fact that holds when the PR carries one given label of the reconciler at the time of the run. A reason for that same label names it beside the unsettled input, such as "the PR is quiet, it carries `stale`, and its mergeable state is unknown".
+
+The form is safe for three reasons:
+
+- The reason names the carried label, so it keeps a label that the PR has and never adds one.
+- The reason names the unsettled input, so it stops holding when GitHub settles that input, and the other reasons of the label then decide alone. Both reasons of `stale_kept_while_unsettled` also name `quiet`, and the fact has `do-not-expire` as a veto, so a PR that is no longer quiet or that carries that label loses a kept `stale`. A kept label closes no PR. The notice of `stale` holds only while the PR is idle, and no rule of `idle` reads the carried label. The startup check does not verify that the fact beside the carried label is an unsettled input. It requires only that the reason has a premise that reads no label, and a reviewer of the rule verifies the rest.
+- After a run applies its plan, the PR carries the label exactly when the plan had it. The plan derived from that state must have the same labels, a comment exactly when the first plan had one, and the closing exactly when the first plan had it. The next run then derives the same labels, comment and closing. The startup check verifies this for every carried label ("Checks of the rule set"). A veto that names a carried label fails the check, because such a veto would add the label in one run and remove it in the next.
+
+**A fact outside the rules of the outputs.** One derived fact that no output depends on also depends on a carried label: it decides whether a run posts the comment that nothing blocks the PR ("The comment"). The derived fact `resolved_comment_withheld` holds while a rule of the carried-label form keeps a label, and also while the rollup is pending. No rule reads this fact. `changesOf()` in [`reconciler/difference.ts`](../../packages/checks/src/reconciler/difference.ts) reads it for a PR whose plan has no comment. The startup check does not cover this decision, because the check compares outputs and the fact is not an output. The fact can only withhold. While it holds and the author owes no push, a run makes no change to the comments: it does not post that comment, and it does not minimize the earlier notice. When the author owes a push, the run minimizes the notice and posts nothing, whether the fact holds or not. No comment is posted, no label changes and no PR is closed because the fact holds. To decide about the comment, `changesOf()` reads a label of the reconciler in one more place, directly on the PR and through no rule: it compares the time of the label with the newest policy comment to choose between a new comment and an edit ("The comment"). The startup check does not cover that comparison either.
+
+The cost is that a label can stay through a run in which its reason has gone. A PR that carries `waiting-for-author` keeps it while the mergeable state is unknown, also when the author has replied in the meantime. A label that a person added by hand also stays for those runs. A kept `stale` label also keeps its age, so a PR that is idle again before a run has removed the label is closed by the age of the old label, without a new notice period ("Limitations").
+
 ### Plan and apply
 
 The reconciler does four things in one run, and only the last one changes GitHub.
 
-1. **Observe.** It queries the open PRs with their inputs. A query that fails or returns a truncated list ends the run, because an absent fact must never be read as a false one.
+1. **Observe.** It queries the open PRs with their inputs. A query that fails ends the run, and so does a list of open PRs that is not complete, because an answer that the run did not get must never be read as a false fact. A list inside one PR is the exception: the run reads it up to a bound and does not end when GitHub holds more ("Limitations").
 2. **Derive.** It evaluates the rules. The result is the "plan": the labels that each PR should carry, the text of its comment, and whether it should be closed.
 3. **Compare.** It subtracts what each PR has from the plan.
 4. **Apply.** It makes the changes of that difference. A PR whose plan matches its state receives no change, so its `updated_at` does not move.
@@ -178,7 +195,7 @@ The reconciler does four things in one run, and only the last one changes GitHub
 - a plan that differs when it is derived again after it was applied;
 - a rule that never holds.
 
-It finds them by a walk over what each rule reads and by the enumeration of the decision tables, which is a complete decision procedure at this size.
+It finds them by a walk over what each rule reads and by the enumeration of the decision tables, which is a complete decision procedure at this size. To find a plan that differs after it was applied, the check sets each carried label to what the first plan applies and then derives the second plan. It compares the labels, the presence of the comment and the closing of the two plans. It does not cover the two decisions about the comment that read a label outside the rules of the outputs ("Rules that read a label of the reconciler").
 
 ### The run model
 
@@ -196,11 +213,13 @@ The daily run covers what no event reports:
 
 The workflow token has 1,000 GraphQL points per hour for the repository [\[5\]](https://docs.github.com/en/graphql/overview/rate-limits-and-node-limits-for-the-graphql-api). A run from an empty cache costs 49 points for the 180 open PRs of jaeger, and a run from a full cache costs 3 points. The lock lets one run follow another without pause, so a busy hour can exceed the budget without the cache.
 
-A run therefore fetches the full inputs only of a PR whose cached row is missing or not current, which `isFresh()` in [`cli/src/scan.ts`](../../cli/src/scan.ts) decides. Each run uploads the cache as a workflow artifact and the next run downloads it ("The cache between runs" in the [README](../../README.md)). A cache is used for one day, which bounds any gap of that freshness rule to a day.
+A run therefore first lists the open PRs with one query, the "list query", which returns the update time, the head commit, the rollup, the linked issues and the mergeable state of each PR. It then fetches the full inputs, with the "full query", only of a PR whose cached row is missing or not current, which `isFresh()` in [`cli/src/scan.ts`](../../cli/src/scan.ts) decides. Each run uploads the cache as a workflow artifact and the next run downloads it ("The cache between runs" in the [README](../../README.md)). A cache is used for one day, and the next run then starts from an empty one.
 
 The cache holds observed inputs and is never a source of truth:
 
-- The reconciler derives the same plan from an empty cache as from a full one, and tests compare the two.
+- The rules never get from the cache a mergeable state or a rollup that differs from the one that GitHub reports in this run. A run takes the mergeable state of a cached PR from its own list query, and it serves a cached PR only while the rollup of that PR equals the rollup of the list query. An answer that GitHub has not settled therefore reaches the rules as it is, with a cache and without one.
+- In the fields that the list query returns, a scan over a cache returns the same PRs as a scan without one whenever the list query and the full query agree, and a test compares the two scans.
+- The merged counts of an author are cached for 24 hours, so the quota of a run with a cache can differ from the quota of a run without one.
 - The cache holds no plan, no output and no record of what the reconciler did.
 - The file is untrusted input. The reconciler takes it only from a run of its own workflow that a fork cannot have started.
 
@@ -215,6 +234,24 @@ The triage CLI reads the facts of the same evaluator, because separate definitio
 `maintainer-tools` holds one more writer of PR comments, the `pr-weekly-digest` action, which lists what the author of a quiet `waiting-for-author` PR has to fix. No workflow calls it. Step 8 of the migration replaces it with a reminder policy, of which nothing is built.
 
 The reminder is one more reason for the comment. It is due when it is the author's turn and no person has acted for a week, which is one more setting. The comment then prints what the predicates of `packages/checks` found, and a second query fetches what they need.
+
+---
+
+## Binding Decisions
+
+The design rests on the choices below, and a later change must not reverse one of them without the approval of a maintainer.
+
+1. One reconciler is the only automation that writes the six policy labels on a PR, the policy comment, and the closing of a PR under a policy.
+2. The reconciler stores no state: every fact is a function of what GitHub holds and of the clock.
+3. A conclusion holds when at least one of its reasons holds and none of its vetoes does, and no rule has a priority.
+4. No rule of an output of the reconciler reads a label of the reconciler, except in two forms: the notice and the carried label. Beyond those rules and the comparison of the plan with the PR, the reconciler reads its labels only to decide about the comment: a run posts a new comment for a label that the author was not told about, and it withholds the comment that nothing blocks the PR while it keeps a label.
+5. A query that fails or a list of open PRs that is not complete ends the run, and an unsettled input is a fact of its own: a run neither adds nor removes a label because GitHub has not settled an input of it.
+6. The cache holds observed inputs only, and the rules never get from the cache a mergeable state or a rollup that differs from the one that GitHub reports in this run.
+7. Every run covers all open PRs and reads no event payload.
+8. A rule set that fails the startup check does not run.
+9. The rules are the same for every repository, and a value that differs between repositories is a setting.
+10. The triage CLI and the reconciler read the facts of one evaluator.
+11. A repository is cut over in one PR, after a period in shadow mode.
 
 ---
 
@@ -281,7 +318,7 @@ A stored state is also a second copy of the truth, and it goes wrong when an eve
 
 The alternative to prevention by construction is detection: rules assert arbitrary actions on an output, tests or an SMT solver find the conflicts, and priorities between rules resolve them. Detection finds a contradiction, or an oscillation between runs, only in the cases that it covers, and a priority is the imperative form coming back.
 
-This RFC recommends prevention, at the cost that the consequences of a rule are read from a generated table. A solver would earn its place if one output depended on more base facts than enumeration can cover, at roughly 25. The widest output depends on eight. Authorization engines combine statements in the same way: in Cedar a `forbid` policy overrides every `permit` [\[12\]](https://docs.cedarpolicy.com/).
+This RFC recommends prevention, at the cost that the consequences of a rule are read from a generated table. A solver would earn its place if one output depended on more base facts than enumeration can cover, at roughly 25. The widest output, the `stale` label, depends on 15. Authorization engines combine statements in the same way: in Cedar a `forbid` policy overrides every `permit` [\[12\]](https://docs.cedarpolicy.com/).
 
 ### TypeScript, not a rule language
 
@@ -298,7 +335,7 @@ This RFC recommends TypeScript. A maintainer reads one language, and the rules a
 ### The smaller decisions
 
 - **A deadline starts at the label event.** The alternative takes it from the creation time of a bot comment that the action finds through a hidden marker. The label event needs no marker, and a person can read it in the timeline of the PR.
-- **A run neither adds nor removes a label while GitHub has not settled an input of it.** GitHub reports the mergeable state as unknown while it computes it, which after a push to the base branch is the state of many open PRs at once, and it reports the rollup as pending while the checks of a commit run again. Reading either as "no conflict" or "not failing" would take `stale` and `waiting-for-author` away, and the next run would add them again with a new notice period. The two unsettled answers are therefore facts of their own. While the mergeable state is unknown, a PR that carries `waiting-for-author` keeps it, and a quiet PR that carries `stale` keeps it; a quiet PR that carries `stale` also keeps it while the rollup is pending. A run does not post the comment that nothing blocks the PR while a label is kept this way, and it closes no PR for a reason that GitHub has not settled. The labels that the PR carries come from GitHub with the PR, so the decision needs no earlier answer, and the cache stays free of state.
+- **A run neither adds nor removes a label because GitHub has not settled an input of it.** GitHub reports the mergeable state as unknown while it computes it, which after a push to the base branch is the state of many open PRs at once, and it reports the rollup as pending while the checks of a commit run again. GitHub computes the mergeable state shortly after it is asked. The rollup is pending for as long as the checks run, and GitHub does not bound that time. Reading either as "no conflict" or "not failing" would take `stale` and `waiting-for-author` away, and the next run would add them again, `stale` with a new notice period. The two unsettled answers are therefore facts of their own. A rollup that waits for a required check that has not reported, which GitHub reports as expected, is not an unsettled answer. A pending rollup ends when the running checks finish. An expected rollup ends only when the missing check reports, and a required check that never reports leaves it for days. A run reads an expected rollup as not failing, and that has a cost. The run removes `stale` when the failing rollup was the only reason for the label, and it tells the author that nothing blocks the PR. A check that fails afterwards brings `stale` back with a new notice period. While the mergeable state is unknown, a PR that carries `waiting-for-author` keeps it. While the mergeable state is unknown or the rollup is pending, a quiet PR that carries `stale` and not `do-not-expire` keeps `stale`. The rules that keep a label have the form of the carried label ("Rules that read a label of the reconciler"). A run does not post the comment that nothing blocks the PR while a label is kept this way or while the rollup is pending, and it closes no PR for a reason that GitHub has not settled. The labels that the PR carries come from GitHub with the PR, so the decision needs no earlier answer, and the cache stays free of state.
 - **A label change is not activity.** It tells the author nothing, and one bulk relabel would restart the idle clock of every open PR.
 - **Every run covers all open PRs.** A run that covered only the PR of its event would lose that PR when GitHub replaces the pending run.
 - **The cache is an artifact of the previous run.** The alternatives are `actions/cache` and a file on a dedicated branch. The criterion that decides is who else can write what the reconciler restores, because a restored row can lead to a closed PR. An artifact belongs to the run that uploaded it, while every workflow of the default branch can save an `actions/cache` entry, and a branch needs `contents: write`. The cost of the artifact is a lookup of the previous run and one more permission [\[13\]](https://docs.github.com/en/actions/tutorials/store-and-share-data).
@@ -333,10 +370,10 @@ These differences are accepted at the cutover.
 |---|---|
 | A flag label and a first notice on a PR that was never flagged | The existing action flags on events only |
 | `stale` on a PR whose author owes a reply and that only label changes and bots kept fresh | Label changes and bots move `updated_at`, the clock of `actions/stale` |
-| `stale` removed from a PR that is not idle, such as one that waits for a maintainer | `stale` means idle only |
+| `stale` removed from a PR that is not idle, such as one that waits for a maintainer | The reconciler applies `stale` only to an idle PR |
 | A PR without an approved issue is closed through `stale`, and activity of a person postpones the closing | The `pr-linked-issue` action counts a fixed deadline from its own comment |
 | One comment in place of up to three | The newest comment of the old actions is rewritten, and the older ones are minimized |
-| `waiting-for-author` returns where a maintainer removed it by hand, and `duplicate` goes where a person applied it | The reconciler is the only writer of its labels |
+| `waiting-for-author` returns where a maintainer removed it by hand, and `duplicate` goes where a person applied it | The reconciler overwrites a hand edit of a policy label on a PR |
 | A second notice where a label was removed and applied again | The period of the label restarted |
 | A deadline that expires on a different day | The deadline counts from the label event, not from idle time or from the comment |
 | `duplicate` on a PR where it or the older PR on the same issue carries `stale` | `pr-duplicates` treats a PR with `stale` as inactive |
@@ -360,11 +397,12 @@ Reverting the cutover PR is the rollback: the old workflows return and the recon
 - **One program is one blast radius.** A wrong rule can mislabel or close PRs under every policy in one run. The guards are the shadow period and the rule that incomplete facts end the run.
 - **A notice period runs from the label, not from the comment.** A run that applies a label and fails before it creates the comment costs the author the time until the next run.
 - **Activity restarts the notice period only when a run sees it.** A run that follows activity on a `stale` PR removes the label, and the period starts again with the next label. If no run succeeds between the activity and the day on which the PR is idle again, which takes an outage of `idleNoticeDays`, the old label stays and the PR is closed by its age. The workflow runs on every comment and push and once a day.
+- **A kept `stale` label keeps its age.** A run that sees an unknown mergeable state or a pending rollup keeps `stale` on a quiet PR that does not carry `do-not-expire`, also when the reason for the label has gone, for example because a maintainer approved the linked issue. The label is kept until the PR is no longer quiet, `do-not-expire` is added, a person removes the label, or a run sees both answers settled. If the reason has gone, that run removes the label, and the period starts again with the next label. If the PR is idle in that run, for example because the rollup settled as failing, the run keeps the label, and the PR is closed when the label is `idleCloseDays` old. If the PR is idle again before a run has removed the label, the old label stays and the PR is closed by its age, without a new notice period.
 - **A push is dated by the committed date of its commits**, so a force push to an older commit is not seen as activity. A merge from the base branch that the author pushes passes the turn to the maintainers.
 - **The comment does not list every fact that holds against a PR.** An empty description on a PR that is neither blocked nor idle reaches the maintainer through the triage report and not the author.
 - **The startup check proves properties of the rule set, not of the predicates.** It cannot catch a predicate that computes the wrong boolean, a rule that is missing, or an interaction among several PRs, which only scenario tests cover.
-- **The observer reads bounded lists** of closing references, reviews and commits, and it evaluates a PR beyond those bounds on part of its facts. Write mode therefore requires an observer that follows each list to its end.
-- **The freshness rule of the cache misses two known changes and can miss others**: a label that an issue form applies when the issue is created, and the merged count of an author whose PR was opened and merged between two runs.
+- **The observer reads bounded lists** of closing references, reviews, comments, commits and label events, and it evaluates a PR beyond those bounds on part of its facts. A run does not detect that such a list was cut, so it does not end, unlike a run whose list of open PRs is not complete. Write mode therefore requires an observer that follows each list to its end.
+- **A run with a cache can read an input that has changed.** The freshness rule misses a label that an issue form applies when the issue is created, and it can miss other changes. The merged count of an author is cached for 24 hours, so the count misses a PR of that author that merged within that time. A cache is used for one day, which bounds the age of such an input to a day.
 - **The API cost is measured for single runs only**, with a maintainer's token. Those runs did not show whether the token of a workflow may list the collaborators of a repository.
 - **The quota is counted for each repository.** Whether it should cover the organization is a question for a follow-up.
 
