@@ -408,7 +408,7 @@
               "triggered": true
             },
             {
-              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it. Or apply a `docs`/`ci`/`trivial` label if the PR genuinely has no associated issue.",
+              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it.",
               "hidesFromTriage": false,
               "id": "no_linked_issue",
               "inDigest": true,
@@ -794,11 +794,12 @@
               "triggered": false
             },
             {
+              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it.",
               "hidesFromTriage": false,
               "id": "no_linked_issue",
-              "inDigest": false,
-              "summary": "Linked-issue check skipped (exempt label)",
-              "triggered": false
+              "inDigest": true,
+              "summary": "PR does not reference an issue with `Fixes #N` or `Part of #N`",
+              "triggered": true
             },
             {
               "hidesFromTriage": false,
@@ -879,7 +880,7 @@
               "triggered": false
             },
             {
-              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it. Or apply a `docs`/`ci`/`trivial` label if the PR genuinely has no associated issue.",
+              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it.",
               "hidesFromTriage": false,
               "id": "no_linked_issue",
               "inDigest": true,
@@ -972,11 +973,12 @@
               "triggered": false
             },
             {
+              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it.",
               "hidesFromTriage": false,
               "id": "no_linked_issue",
-              "inDigest": false,
-              "summary": "Linked-issue check skipped (exempt label)",
-              "triggered": false
+              "inDigest": true,
+              "summary": "PR does not reference an issue with `Fixes #N` or `Part of #N`",
+              "triggered": true
             },
             {
               "hidesFromTriage": false,
@@ -1071,7 +1073,7 @@
               "triggered": false
             },
             {
-              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it. Or apply a `docs`/`ci`/`trivial` label if the PR genuinely has no associated issue.",
+              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it.",
               "hidesFromTriage": false,
               "id": "no_linked_issue",
               "inDigest": true,
@@ -1162,7 +1164,7 @@
               "triggered": false
             },
             {
-              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it. Or apply a `docs`/`ci`/`trivial` label if the PR genuinely has no associated issue.",
+              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it.",
               "hidesFromTriage": false,
               "id": "no_linked_issue",
               "inDigest": true,
@@ -1254,11 +1256,12 @@
               "triggered": false
             },
             {
+              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it.",
               "hidesFromTriage": false,
               "id": "no_linked_issue",
-              "inDigest": false,
-              "summary": "Linked-issue check skipped (exempt label)",
-              "triggered": false
+              "inDigest": true,
+              "summary": "PR does not reference an issue with `Fixes #N` or `Part of #N`",
+              "triggered": true
             },
             {
               "hidesFromTriage": false,
@@ -1350,7 +1353,7 @@
               "triggered": false
             },
             {
-              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it. Or apply a `docs`/`ci`/`trivial` label if the PR genuinely has no associated issue.",
+              "details": "Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it.",
               "hidesFromTriage": false,
               "id": "no_linked_issue",
               "inDigest": true,
