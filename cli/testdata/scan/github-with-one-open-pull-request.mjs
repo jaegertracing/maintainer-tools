@@ -71,18 +71,21 @@ const answers = {
       },
     },
   },
-  Collaborators: {
-    repository: {
-      collaborators: {
-        pageInfo: lastPage,
-        edges: [{ permission: 'ADMIN', node: { login: 'maintainer-a' } }],
-      },
-    },
-  },
   MergedCount: { search: { issueCount: 0 } },
 };
 
-globalThis.fetch = async (_url, { body }) => {
+globalThis.fetch = async (url, { body }) => {
+  if (String(url).endsWith('/permission')) {
+    const status = Number(process.env.PERMISSION_LOOKUP_STATUS ?? 200);
+    return new Response(
+      JSON.stringify(
+        status === 200
+          ? { permission: 'read', role_name: 'read' }
+          : { message: 'The permission lookup is refused' },
+      ),
+      { status, headers: { 'content-type': 'application/json' } },
+    );
+  }
   const operation = /query (\w+)/.exec(JSON.parse(body).query)[1];
   return new Response(JSON.stringify({ data: answers[operation] }), {
     headers: { 'content-type': 'application/json' },

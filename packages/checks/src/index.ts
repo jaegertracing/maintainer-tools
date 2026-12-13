@@ -14,6 +14,7 @@ export type {
   PolicyAges,
   PredicateContext,
 } from './types.js';
+export { authorLoginsOf } from './collaborators.js';
 export { hasLogin, isDependencyBotLogin, sameLogin } from './logins.js';
 export { authorQuotas, quotaCandidates } from './quota.js';
 export type { QuotaCandidate } from './quota.js';

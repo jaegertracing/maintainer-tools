@@ -289,6 +289,63 @@ test('reconcile --write gathers with the token of a workflow', () => {
   assert.doesNotMatch(run.stderr, /--write needs the token/);
 });
 
+function reconcileWithPermissionLookupStatus(status: number): SpawnSyncReturns<string> {
+  return spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--import',
+      fileURLToPath(
+        new URL('../testdata/scan/github-with-one-open-pull-request.mjs', import.meta.url),
+      ),
+      fileURLToPath(new URL('./index.ts', import.meta.url)),
+      'reconcile',
+      '--config',
+      `${TRIAGE_TESTDATA}config.json`,
+      '--no-cache',
+      '--format',
+      'json',
+      '--output',
+      '-',
+    ],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GH_TOKEN: 'token-of-the-test',
+        PERMISSION_LOOKUP_STATUS: String(status),
+        LISTED_PULL_REQUEST: JSON.stringify({
+          number: 1,
+          updatedAt: '2026-05-31T10:00:00Z',
+          headSha: 'a000001',
+          headRollup: 'SUCCESS',
+        }),
+      },
+    },
+  );
+}
+
+test('reconcile derives a plan when GitHub answers the permission lookups', () => {
+  const run = reconcileWithPermissionLookupStatus(200);
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stderr,
+    /collaborators: 1 login\(s\) in example\/repo, 1 looked up, 0 from the cache/,
+  );
+  assert.equal((JSON.parse(run.stdout) as object[]).length, 1);
+});
+
+test('reconcile ends the run when a permission lookup fails, and the log names the login', () => {
+  const run = reconcileWithPermissionLookupStatus(403);
+
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /permission of leo in example\/repo/);
+  assert.match(run.stderr, /The collaborators of example\/repo were not gathered/);
+  assert.equal(run.stdout, '');
+});
+
 test('reconcile refuses a format that it does not write', () => {
   const run = reconcile('--format', 'xlsx');
   assert.equal(run.status, 1);

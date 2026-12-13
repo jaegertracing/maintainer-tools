@@ -26,3 +26,13 @@ export function canWriteToRepositoryOf(
       sameLogin(collaborator, login) && WRITE_PERMISSIONS.has(permission),
   );
 }
+
+// A login outside this list counts as unable to write, so the list covers
+// every login that a predicate passes to canWriteToRepositoryOf().
+export function authorLoginsOf(pr: PullRequest): string[] {
+  return [
+    pr.author?.login,
+    ...pr.comments.map((comment) => comment.author),
+    ...pr.reviews.map((review) => review.author),
+  ].filter((login) => login != null);
+}

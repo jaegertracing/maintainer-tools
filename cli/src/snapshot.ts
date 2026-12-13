@@ -6,16 +6,19 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import type {
-  GraphqlClient,
-  RepositoryPermission,
-  PullRequest,
+import {
+  authorLoginsOf,
+  type GraphqlClient,
+  type RepositoryPermission,
+  type PullRequest,
 } from '@jaegertracing/maintainer-tools-checks';
 import type { PrCache } from '@jaegertracing/maintainer-tools-checks/cache';
 
 import { log } from './log.js';
 import { fetchMergedCounts } from './quota.js';
 import { scanRepos } from './scan.js';
+
+const PERMISSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 // A TriageSnapshot is everything that a triage run takes from GitHub and from
 // the clock, as plain data. A run that loads the snapshot from a file makes no
@@ -34,11 +37,10 @@ export interface TriageSnapshot {
   // Merged-PR count of each author that can exceed a quota, keyed by
   // `owner/repo|login`. Absent when the run skipped the quota (--no-quota).
   mergedCounts?: Record<string, number>;
-  // The permission of each collaborator of each repository that has an open
-  // pull request, keyed by `owner/repo` and then by login. A repository
-  // whose list could not be fetched has no entry; GitHub refuses the list
-  // to a token without push access. Absent in a snapshot file from before
-  // the field existed.
+  // The permission of each account that authorLoginsOf() returns, keyed by
+  // `owner/repo` and then by login. A repository in which a permission
+  // lookup failed has no entry. Absent in a snapshot file from before the
+  // field existed.
   collaborators?: Record<string, Record<string, RepositoryPermission>>;
   // The run gathered one pull request (--pr) or the first ones of each
   // repository (--limit), and not every open one.
@@ -67,7 +69,7 @@ export async function gatherSnapshot(
   client: GraphqlClient,
   cache: PrCache | null,
   opts: GatherOptions,
-): Promise<TriageSnapshot> {
+): Promise<TriageSnapshot & Required<Pick<TriageSnapshot, 'collaborators'>>> {
   let viewer = opts.viewer;
   if (viewer) {
     log(`viewer: @${viewer} (from config)`);
@@ -106,7 +108,7 @@ export async function gatherSnapshot(
     mergedCounts = await fetchMergedCounts(pullRequests, client, opts.quotaExemptLogins, { cache });
   }
 
-  const collaborators = await fetchCollaboratorsOfRepos(pullRequests, client);
+  const collaborators = await fetchCollaboratorsOfRepos(pullRequests, client, cache);
 
   const { requests, pointsSpent, pointsRemaining } = client.usage();
   log(
@@ -126,17 +128,71 @@ export async function gatherSnapshot(
   };
 }
 
+// GitHub can name one account in two letter cases. The logins are in lower
+// case so that the account has one lookup and one entry in the permissions.
+function lowerCaseAuthorLoginsOf(pullRequests: PullRequest[]): Set<string> {
+  return new Set(pullRequests.flatMap(authorLoginsOf).map((login) => login.toLowerCase()));
+}
+
+async function lookUpPermission(
+  repo: PullRequest['repo'],
+  login: string,
+  client: GraphqlClient,
+  cache: PrCache | null,
+): Promise<RepositoryPermission> {
+  const permission = await client.fetchRepositoryPermission(repo.owner, repo.name, login);
+  cache?.putPermission(repo.owner, repo.name, login, permission);
+  return permission;
+}
+
+// A run in write mode calls this before it closes a pull request, and a
+// closing must not be decided from the cache. The permission of every
+// account of the pull request therefore comes from GitHub, and it replaces
+// the one in `collaborators`.
+export async function fetchPullRequestAndPermissionsAgain(
+  pr: PullRequest,
+  collaborators: NonNullable<TriageSnapshot['collaborators']>,
+  client: GraphqlClient,
+  cache: PrCache | null,
+): Promise<PullRequest> {
+  const refetchedPullRequest = await client.fetchPullRequest(
+    pr.repo.owner,
+    pr.repo.name,
+    pr.number,
+  );
+  const permissions = (collaborators[`${pr.repo.owner}/${pr.repo.name}`] ??= {});
+  for (const login of lowerCaseAuthorLoginsOf([refetchedPullRequest])) {
+    permissions[login] = await lookUpPermission(pr.repo, login, client, cache);
+  }
+  return refetchedPullRequest;
+}
+
 async function fetchCollaboratorsOfRepos(
   pullRequests: PullRequest[],
   client: GraphqlClient,
+  cache: PrCache | null,
 ): Promise<NonNullable<TriageSnapshot['collaborators']>> {
   const repos = new Map(pullRequests.map((pr) => [`${pr.repo.owner}/${pr.repo.name}`, pr.repo]));
   const collaborators: NonNullable<TriageSnapshot['collaborators']> = {};
   for (const [key, repo] of repos) {
+    const logins = lowerCaseAuthorLoginsOf(
+      pullRequests.filter((pr) => `${pr.repo.owner}/${pr.repo.name}` === key),
+    );
+    const permissions: Record<string, RepositoryPermission> = {};
+    let lookups = 0;
     try {
-      const permissions = await client.fetchCollaborators(repo.owner, repo.name);
+      for (const login of logins) {
+        let permission = cache?.getPermission(repo.owner, repo.name, login, PERMISSION_TTL_MS);
+        if (!permission) {
+          permission = await lookUpPermission(repo, login, client, cache);
+          lookups++;
+        }
+        permissions[login] = permission;
+      }
       collaborators[key] = permissions;
-      log(`collaborators: ${Object.keys(permissions).length} in ${key}`);
+      log(
+        `collaborators: ${logins.size} login(s) in ${key}, ${lookups} looked up, ${logins.size - lookups} from the cache`,
+      );
     } catch (err: unknown) {
       const reason = err instanceof Error ? err.message : String(err);
       log(`collaborators: not gathered for ${key} (${reason})`);

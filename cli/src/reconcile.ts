@@ -16,13 +16,20 @@ import {
   reconcileBeforeWrite,
   reconcile,
 } from '@jaegertracing/maintainer-tools-checks';
+import type { PrCache } from '@jaegertracing/maintainer-tools-checks/cache';
 import { loadConfigInteractive } from './config-setup.js';
 import { log } from './log.js';
 import { openCacheIfEnabled } from './open-cache.js';
 import { renderReconcileHtml } from './render/reconcile-html.js';
 import { renderReconcileJson, renderReconcileMarkdown } from './render/reconcile.js';
 import { makeClient } from './scan.js';
-import { gatherSnapshot, readSnapshot, type TriageSnapshot, writeSnapshot } from './snapshot.js';
+import {
+  fetchPullRequestAndPermissionsAgain,
+  gatherSnapshot,
+  readSnapshot,
+  type TriageSnapshot,
+  writeSnapshot,
+} from './snapshot.js';
 import { resolveToken } from './token.js';
 
 const RECONCILE_HELP = `Usage: maintainer-tools reconcile [options]
@@ -134,7 +141,14 @@ export async function runReconcile(argv: string[]): Promise<void> {
   let snapshot: TriageSnapshot;
   // The client and the token of a run that gathers from GitHub, which a
   // run in write mode uses again.
-  let gitHub: { client: GraphqlClient; token: string } | undefined;
+  let gitHub:
+    | {
+        client: GraphqlClient;
+        token: string;
+        cache: PrCache | null;
+        collaborators: NonNullable<TriageSnapshot['collaborators']>;
+      }
+    | undefined;
   if (values.snapshot) {
     log(`snapshot: ${values.snapshot}`);
     const saved = readSnapshot(values.snapshot, cfg.repos);
@@ -164,19 +178,19 @@ export async function runReconcile(argv: string[]): Promise<void> {
     log(`token: ${source}`);
     const cache = await openCacheIfEnabled(cfg.cachePath, values['no-cache']);
     log(cache ? `cache: ${cfg.cachePath}` : 'cache: disabled');
-    gitHub = { client: makeClient(token), token };
+    const client = makeClient(token);
     if (values.write) {
       // The reconciler takes a comment for its own only when the bot of
       // GitHub Actions posted it. Comments under another login would be
       // posted again by every run.
-      const login = await gitHub.client.fetchViewerLogin();
+      const login = await client.fetchViewerLogin();
       if (login !== `${ACTIONS_BOT_LOGIN}[bot]`) {
         throw new Error(
           `--write needs the token of a GitHub Actions workflow, and this token is of ${login}.`,
         );
       }
     }
-    snapshot = await gatherSnapshot(gitHub.client, cache, {
+    const gathered = await gatherSnapshot(client, cache, {
       repos,
       viewer: cfg.viewer,
       // The quota workflow that the reconciler replaces exempts nobody by
@@ -187,11 +201,12 @@ export async function runReconcile(argv: string[]): Promise<void> {
       // whose rollup is not green.
       needsCurrentChecks: false,
     });
-    cache?.close();
+    snapshot = gathered;
+    gitHub = { client, token, cache, collaborators: gathered.collaborators };
   }
-  // The gathering goes on without the collaborators of a repository whose
-  // query failed. The plan of each pull request there would then be decided
-  // from a fact that is missing, so the run ends.
+  // The gathering goes on without the collaborators of a repository in
+  // which a permission lookup failed. The plan of each pull request there
+  // would then be decided from a fact that is missing, so the run ends.
   const reposWithoutCollaborators = [
     ...new Set(snapshot.pullRequests.map((pr) => `${pr.repo.owner}/${pr.repo.name}`)),
   ].filter((repo) => !snapshot.collaborators?.[repo]);
@@ -212,16 +227,22 @@ export async function runReconcile(argv: string[]): Promise<void> {
     collaborators: snapshot.collaborators,
   };
   const now = new Date(snapshot.now);
-  const client = gitHub?.client;
+  const gathering = gitHub;
   const reconciliations =
-    values.write && client
+    values.write && gathering
       ? await reconcileBeforeWrite(openPullRequests, now, cfg.ages, (pr) => {
           log(
             `write: fetching ${pr.repo.owner}/${pr.repo.name}#${pr.number} again before it is closed`,
           );
-          return client.fetchPullRequest(pr.repo.owner, pr.repo.name, pr.number);
+          return fetchPullRequestAndPermissionsAgain(
+            pr,
+            gathering.collaborators,
+            gathering.client,
+            gathering.cache,
+          );
         })
       : reconcile(openPullRequests, now, cfg.ages);
+  gathering?.cache?.close();
   const changed = reconciliations.filter(({ changes }) => changes.length > 0);
   log(`reconcile: ${reconciliations.length} open PR(s), ${changed.length} differ from the plan`);
 

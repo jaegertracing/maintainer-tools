@@ -9,7 +9,7 @@
 // requirement is bumped to >= 22.5.0 in package.json.
 
 import { DatabaseSync } from 'node:sqlite';
-import type { PullRequest } from './types.js';
+import type { PullRequest, RepositoryPermission } from './types.js';
 
 // A cache file from before the report read the linked issues holds the
 // table `issue_cache`, which nothing reads.
@@ -32,6 +32,14 @@ const SCHEMA = `
     fetched_at  TEXT NOT NULL,
     PRIMARY KEY (owner, repo, author)
   );
+  CREATE TABLE IF NOT EXISTS permission_cache (
+    owner       TEXT NOT NULL,
+    repo        TEXT NOT NULL,
+    login       TEXT NOT NULL,
+    permission  TEXT NOT NULL,
+    fetched_at  TEXT NOT NULL,
+    PRIMARY KEY (owner, repo, login)
+  );
 `;
 
 export interface CachedPullRequest {
@@ -50,6 +58,13 @@ export interface PrCache {
   // older than that.
   getMergedCount(owner: string, repo: string, author: string, maxAgeMs: number): number | null;
   putMergedCount(owner: string, repo: string, author: string, count: number): void;
+  getPermission(
+    owner: string,
+    repo: string,
+    login: string,
+    maxAgeMs: number,
+  ): RepositoryPermission | null;
+  putPermission(owner: string, repo: string, login: string, permission: RepositoryPermission): void;
   close(): void;
 }
 
@@ -93,6 +108,14 @@ interface CachePayload {
   pr: PullRequest;
 }
 
+// A corrupted/manually-edited fetched_at parses to NaN, and `NaN >
+// maxAgeMs` is always false -- without this check the row would
+// never expire. Treat unparseable ages as stale instead.
+function isOlderThan(fetchedAt: string, maxAgeMs: number): boolean {
+  const age = Date.now() - Date.parse(fetchedAt);
+  return !Number.isFinite(age) || age > maxAgeMs;
+}
+
 export function openCache(path: string): PrCache {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL');
@@ -117,6 +140,16 @@ export function openCache(path: string): PrCache {
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(owner, repo, author) DO UPDATE SET
        count      = excluded.count,
+       fetched_at = excluded.fetched_at`,
+  );
+  const getPermissionStmt = db.prepare(
+    'SELECT permission, fetched_at FROM permission_cache WHERE owner = ? AND repo = ? AND login = ?',
+  );
+  const putPermissionStmt = db.prepare(
+    `INSERT INTO permission_cache (owner, repo, login, permission, fetched_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(owner, repo, login) DO UPDATE SET
+       permission = excluded.permission,
        fetched_at = excluded.fetched_at`,
   );
 
@@ -148,12 +181,7 @@ export function openCache(path: string): PrCache {
     getMergedCount(owner, repo, author, maxAgeMs) {
       const row = getMergedStmt.get(owner, repo, author) as
         { count: number | bigint; fetched_at: string } | undefined;
-      if (!row) return null;
-      const age = Date.now() - Date.parse(row.fetched_at);
-      // A corrupted/manually-edited fetched_at parses to NaN, and `NaN >
-      // maxAgeMs` is always false -- without this check the row would
-      // never expire. Treat unparseable ages as stale instead.
-      if (!Number.isFinite(age) || age > maxAgeMs) return null;
+      if (!row || isOlderThan(row.fetched_at, maxAgeMs)) return null;
       // node:sqlite returns INTEGER columns as bigint once the value
       // exceeds Number.MAX_SAFE_INTEGER; normalize since the interface
       // promises a number (merged-PR counts never get remotely close to
@@ -162,6 +190,15 @@ export function openCache(path: string): PrCache {
     },
     putMergedCount(owner, repo, author, count) {
       putMergedStmt.run(owner, repo, author, count, new Date().toISOString());
+    },
+    getPermission(owner, repo, login, maxAgeMs) {
+      const row = getPermissionStmt.get(owner, repo, login.toLowerCase()) as
+        { permission: RepositoryPermission; fetched_at: string } | undefined;
+      if (!row || isOlderThan(row.fetched_at, maxAgeMs)) return null;
+      return row.permission;
+    },
+    putPermission(owner, repo, login, permission) {
+      putPermissionStmt.run(owner, repo, login.toLowerCase(), permission, new Date().toISOString());
     },
     close() {
       db.close();

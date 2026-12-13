@@ -341,39 +341,160 @@ test('a pull request carries its linked issues, the text of a comment only when 
   );
 });
 
-test('the collaborators of a repository are read from every page', async (t) => {
-  const page = (login: string, permission: string, endCursor: string | null) => ({
-    data: {
-      repository: {
-        collaborators: {
-          pageInfo: { hasNextPage: endCursor !== null, endCursor },
-          edges: [{ permission, node: { login } }],
-        },
-      },
-    },
+function mockPermissionResponse(
+  t: TestContext,
+  status: number,
+  body: object,
+  headers: Record<string, string> = {},
+): string[] {
+  const urls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json', ...headers },
+    });
   });
-  const requests = mockGraphqlResponses(t, [
-    page('alice', 'ADMIN', 'cursor-1'),
-    page('bob', 'READ', null),
-  ]);
+  return urls;
+}
 
-  assert.deepEqual(await createGraphqlClient('test-token').fetchCollaborators('example', 'repo'), {
-    alice: 'ADMIN',
-    bob: 'READ',
+const permissionsOfRoles: [permission: string, roleName: string, expected: string][] = [
+  ['admin', 'admin', 'ADMIN'],
+  ['write', 'maintain', 'MAINTAIN'],
+  ['write', 'write', 'WRITE'],
+  ['read', 'triage', 'TRIAGE'],
+  ['read', 'read', 'READ'],
+  ['write', 'release-manager', 'WRITE'],
+  ['none', '', 'NONE'],
+];
+
+for (const [permission, roleName, expected] of permissionsOfRoles) {
+  test(`an account with the role ${roleName} and the base role ${permission} has the permission ${expected}`, async (t) => {
+    mockPermissionResponse(t, 200, { permission, role_name: roleName });
+
+    assert.equal(
+      await createGraphqlClient('test-token').fetchRepositoryPermission(
+        'example',
+        'repo',
+        'maintainer-a',
+      ),
+      expected,
+    );
   });
-  assert.deepEqual(
-    requests.map(({ variables }) => variables.cursor),
-    [null, 'cursor-1'],
+}
+
+test('the permission of an account is asked by its login, a bot login included', async (t) => {
+  const urls = mockPermissionResponse(t, 200, { permission: 'none', role_name: 'none' });
+
+  await createGraphqlClient('test-token').fetchRepositoryPermission(
+    'example',
+    'repo',
+    'renovate[bot]',
+  );
+
+  assert.deepEqual(urls, [
+    'https://api.github.com/repos/example/repo/collaborators/renovate%5Bbot%5D/permission',
+  ]);
+});
+
+test('a login that is not a user has no permission', async (t) => {
+  mockPermissionResponse(t, 404, { message: 'Copilot is not a user', status: '404' });
+
+  assert.equal(
+    await createGraphqlClient('test-token').fetchRepositoryPermission('example', 'repo', 'Copilot'),
+    'NONE',
   );
 });
 
-test('a repository without a list of collaborators is an error', async (t) => {
-  mockGraphqlResponses(t, [{ data: { repository: { collaborators: null } } }]);
+const refusedPermissionLookups: [name: string, status: number, message: string][] = [
+  ['the rate limit is exceeded', 403, 'API rate limit exceeded for installation.'],
+  ['the repository is not found', 404, 'Not Found'],
+  ['the token is refused', 401, 'Bad credentials'],
+];
+
+for (const [name, status, message] of refusedPermissionLookups) {
+  test(`a permission lookup fails and names the login when ${name}`, async (t) => {
+    mockPermissionResponse(t, status, { message });
+
+    await assert.rejects(
+      createGraphqlClient('test-token').fetchRepositoryPermission(
+        'example',
+        'repo',
+        'contributor-b',
+      ),
+      new RegExp(`permission of contributor-b in example/repo.*${status}.*${message}`),
+    );
+  });
+}
+
+test('a permission lookup is sent again after a transport failure and after a status 502', async (t) => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    if (requests === 1) throw new Error('HTTP/2: "GOAWAY" frame received with code 0');
+    if (requests === 2) return new Response('Bad Gateway', { status: 502 });
+    return new Response(JSON.stringify({ permission: 'admin', role_name: 'admin' }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  });
+  const client = createGraphqlClient('test-token');
+
+  assert.equal(await client.fetchRepositoryPermission('example', 'repo', 'maintainer-a'), 'ADMIN');
+  assert.equal(requests, 3);
+  assert.equal(client.usage().requests, 1);
+});
+
+test('an answer without a permission fails the lookup and names the login', async (t) => {
+  mockPermissionResponse(t, 200, {});
 
   await assert.rejects(
-    createGraphqlClient('test-token').fetchCollaborators('example', 'repo'),
-    /no list of collaborators for example\/repo/,
+    createGraphqlClient('test-token').fetchRepositoryPermission('example', 'repo', 'maintainer-a'),
+    /permission of maintainer-a in example\/repo/,
   );
+});
+
+test('a permission without a known base role is an error', async (t) => {
+  mockPermissionResponse(t, 200, { permission: 'owner', role_name: 'owner' });
+
+  await assert.rejects(
+    createGraphqlClient('test-token').fetchRepositoryPermission('example', 'repo', 'maintainer-a'),
+    /permission of maintainer-a in example\/repo.*owner/,
+  );
+});
+
+test('the usage counts a permission lookup and the budget that it was charged to', async (t) => {
+  const budgetOfResponses: Array<[resource: string, used: string, remaining: string]> = [
+    ['graphql', '10', '990'],
+    ['core', '200', '800'],
+    ['core', '201', '799'],
+    ['graphql', '13', '987'],
+  ];
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => {
+    const [resource, used, remaining] = budgetOfResponses.shift()!;
+    const isOfCopilot = String(url).includes('/collaborators/Copilot/');
+    const body = String(url).endsWith('/graphql')
+      ? { data: { viewer: { login: 'maintainer-a' } } }
+      : isOfCopilot
+        ? { message: 'Copilot is not a user' }
+        : { permission: 'read', role_name: 'read' };
+    return new Response(JSON.stringify(body), {
+      status: isOfCopilot ? 404 : 200,
+      headers: {
+        'content-type': 'application/json',
+        'x-ratelimit-resource': resource,
+        'x-ratelimit-reset': '1000',
+        'x-ratelimit-used': used,
+        'x-ratelimit-remaining': remaining,
+      },
+    });
+  });
+  const client = createGraphqlClient('test-token');
+  await client.fetchViewerLogin();
+  await client.fetchRepositoryPermission('example', 'repo', 'contributor-b');
+  assert.equal(await client.fetchRepositoryPermission('example', 'repo', 'Copilot'), 'NONE');
+  await client.fetchViewerLogin();
+
+  assert.deepEqual(client.usage(), { requests: 4, pointsSpent: 4, pointsRemaining: 799 });
 });
 
 interface CheckContextsPage {

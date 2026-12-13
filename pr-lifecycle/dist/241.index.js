@@ -42,6 +42,14 @@ const SCHEMA = `
     fetched_at  TEXT NOT NULL,
     PRIMARY KEY (owner, repo, author)
   );
+  CREATE TABLE IF NOT EXISTS permission_cache (
+    owner       TEXT NOT NULL,
+    repo        TEXT NOT NULL,
+    login       TEXT NOT NULL,
+    permission  TEXT NOT NULL,
+    fetched_at  TEXT NOT NULL,
+    PRIMARY KEY (owner, repo, login)
+  );
 `;
 // Bump whenever the PullRequest shape gains, removes, or changes the
 // meaning of a field that predicates read. Cached rows whose stored
@@ -72,6 +80,13 @@ const SCHEMA = `
 //       it hold at most the first 100
 //  15 — removed lastSettledRollup
 const SCHEMA_VERSION = 15;
+// A corrupted/manually-edited fetched_at parses to NaN, and `NaN >
+// maxAgeMs` is always false -- without this check the row would
+// never expire. Treat unparseable ages as stale instead.
+function isOlderThan(fetchedAt, maxAgeMs) {
+    const age = Date.now() - Date.parse(fetchedAt);
+    return !Number.isFinite(age) || age > maxAgeMs;
+}
 function openCache(path) {
     const db = new node_sqlite__WEBPACK_IMPORTED_MODULE_0__.DatabaseSync(path);
     db.exec('PRAGMA journal_mode = WAL');
@@ -88,6 +103,12 @@ function openCache(path) {
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(owner, repo, author) DO UPDATE SET
        count      = excluded.count,
+       fetched_at = excluded.fetched_at`);
+    const getPermissionStmt = db.prepare('SELECT permission, fetched_at FROM permission_cache WHERE owner = ? AND repo = ? AND login = ?');
+    const putPermissionStmt = db.prepare(`INSERT INTO permission_cache (owner, repo, login, permission, fetched_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(owner, repo, login) DO UPDATE SET
+       permission = excluded.permission,
        fetched_at = excluded.fetched_at`);
     return {
         get(owner, repo, number) {
@@ -112,13 +133,7 @@ function openCache(path) {
         },
         getMergedCount(owner, repo, author, maxAgeMs) {
             const row = getMergedStmt.get(owner, repo, author);
-            if (!row)
-                return null;
-            const age = Date.now() - Date.parse(row.fetched_at);
-            // A corrupted/manually-edited fetched_at parses to NaN, and `NaN >
-            // maxAgeMs` is always false -- without this check the row would
-            // never expire. Treat unparseable ages as stale instead.
-            if (!Number.isFinite(age) || age > maxAgeMs)
+            if (!row || isOlderThan(row.fetched_at, maxAgeMs))
                 return null;
             // node:sqlite returns INTEGER columns as bigint once the value
             // exceeds Number.MAX_SAFE_INTEGER; normalize since the interface
@@ -128,6 +143,15 @@ function openCache(path) {
         },
         putMergedCount(owner, repo, author, count) {
             putMergedStmt.run(owner, repo, author, count, new Date().toISOString());
+        },
+        getPermission(owner, repo, login, maxAgeMs) {
+            const row = getPermissionStmt.get(owner, repo, login.toLowerCase());
+            if (!row || isOlderThan(row.fetched_at, maxAgeMs))
+                return null;
+            return row.permission;
+        },
+        putPermission(owner, repo, login, permission) {
+            putPermissionStmt.run(owner, repo, login.toLowerCase(), permission, new Date().toISOString());
         },
         close() {
             db.close();

@@ -235,8 +235,8 @@ export function classify(pr: PullRequest, ctx: ClassifyContext): ClassifiedPR {
   // The mirror of `changes-requested-revised` below: the viewer asked for
   // changes and the author has not answered yet. `maintainer_spoke_last` hides such
   // a PR when the run knows the viewer as a maintainer; this branch hides
-  // it for a viewer whom the run does not, such as a run that could not
-  // list the collaborators.
+  // it for a viewer whom the run does not, such as a run in which a
+  // permission lookup failed.
   // Without this the PR fell through to `fyi`, whose description is "needs a
   // first look" — the one thing it demonstrably does not need.
   if (!explicitlyRequested && changesRequestedPending) {
