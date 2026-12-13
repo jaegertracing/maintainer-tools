@@ -712,7 +712,9 @@ with `reconcile --write`.
   `author_owes_push` holds, which the `Plan` carries as `authorOwesPush`,
   it posts nothing and minimizes the comments of the reconciler, whatever
   the last notice reported. Otherwise, when `resolved_comment_withheld`
-  holds, it makes no change to the comments, as the next item describes.
+  holds, it makes no change to the comments. The fact holds for an
+  unsettled input, as the next item describes, and for a PR of a
+  dependency bot, which gets no new comment of the reconciler in any run.
 - **Unsettled input.** GitHub has not settled an input of the run while
   the mergeable state is `UNKNOWN`, for which the base fact
   `mergeable_unknown` holds, or the rollup is `PENDING`, for which

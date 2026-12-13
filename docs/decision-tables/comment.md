@@ -4,17 +4,16 @@ Generated from the rules by `pnpm run decision-tables`. Each column but the last
 
 | no_approved_issue | no_issue_needed | author_can_write | author_is_dependency_bot | collaborators_not_gathered | is_duplicate | over_quota | quiet | maintainer_spoke_last | unresolved_from_reviewer | rollup_failing | has_changelog_label | merge_conflict | do_not_expire | `comment` | reasons that held | vetoes that held |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| - | - | - | - | - | yes | - | - | - | - | - | - | - | - | **yes** | blocked |  |
-| - | - | - | - | - | no | yes | - | - | - | - | - | - | - | **yes** | blocked |  |
-| yes | yes | - | - | - | no | no | yes | - | - | - | - | - | yes | no |  |  |
-| yes | no | yes | - | - | no | no | yes | - | - | - | - | - | yes | no |  |  |
-| yes | no | no | yes | - | no | no | yes | - | - | - | - | - | yes | no |  |  |
+| - | - | - | yes | - | - | - | - | - | - | - | - | - | - | no |  | author_is_dependency_bot |
+| - | - | - | no | - | yes | - | - | - | - | - | - | - | - | **yes** | blocked |  |
+| - | - | - | no | - | no | yes | - | - | - | - | - | - | - | **yes** | blocked |  |
+| yes | yes | - | no | - | no | no | yes | - | - | - | - | - | yes | no |  |  |
+| yes | no | yes | no | - | no | no | yes | - | - | - | - | - | yes | no |  |  |
 | yes | no | no | no | yes | no | no | yes | - | - | - | - | - | yes | no |  |  |
 | yes | no | no | no | no | no | no | yes | - | - | - | - | - | yes | **yes** | blocked |  |
-| no | - | - | - | - | no | no | yes | - | - | - | - | - | yes | no |  |  |
-| - | - | - | - | - | no | no | yes | yes | - | - | - | - | no | **yes** | idle |  |
-| - | - | - | - | - | no | no | yes | no | yes | - | - | - | no | **yes** | idle |  |
-| - | - | - | yes | - | no | no | yes | no | no | - | - | - | no | no |  |  |
+| no | - | - | no | - | no | no | yes | - | - | - | - | - | yes | no |  |  |
+| - | - | - | no | - | no | no | yes | yes | - | - | - | - | no | **yes** | idle |  |
+| - | - | - | no | - | no | no | yes | no | yes | - | - | - | no | **yes** | idle |  |
 | - | - | - | no | - | no | no | yes | no | no | - | - | yes | no | **yes** | idle |  |
 | - | - | - | no | - | no | no | yes | no | no | yes | yes | no | no | **yes** | idle |  |
 | yes | yes | - | no | - | no | no | yes | no | no | yes | no | no | no | no |  |  |
@@ -27,12 +26,11 @@ Generated from the rules by `pnpm run decision-tables`. Each column but the last
 | yes | no | no | no | yes | no | no | yes | no | no | no | - | no | no | no |  |  |
 | yes | no | no | no | no | no | no | yes | no | no | no | - | no | no | **yes** | blocked<br>idle |  |
 | no | - | - | no | - | no | no | yes | no | no | no | - | no | no | no |  |  |
-| yes | yes | - | - | - | no | no | no | - | - | - | - | - | - | no |  |  |
-| yes | no | yes | - | - | no | no | no | - | - | - | - | - | - | no |  |  |
-| yes | no | no | yes | - | no | no | no | - | - | - | - | - | - | no |  |  |
+| yes | yes | - | no | - | no | no | no | - | - | - | - | - | - | no |  |  |
+| yes | no | yes | no | - | no | no | no | - | - | - | - | - | - | no |  |  |
 | yes | no | no | no | yes | no | no | no | - | - | - | - | - | - | no |  |  |
 | yes | no | no | no | no | no | no | no | - | - | - | - | - | - | **yes** | blocked |  |
-| no | - | - | - | - | no | no | no | - | - | - | - | - | - | no |  |  |
+| no | - | - | no | - | no | no | no | - | - | - | - | - | - | no |  |  |
 
 A derived fact that the last two columns name is decided by the rules below. The fact holds when one of its reasons, written `… ⇒ fact`, holds and none of its vetoes, written `… ⇒ not fact`, does.
 
@@ -43,10 +41,9 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `collaborators_not_gathered ⇒ not needs_issue`
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
-- `merge_conflict ⇒ author_owes_conflict_resolution`
-- `author_is_dependency_bot ⇒ not author_owes_conflict_resolution`
+- `author_is_dependency_bot ⇒ not author_owes_reply`
 - `rollup_failing ∧ has_changelog_label ⇒ author_owes_push`
-- `author_owes_conflict_resolution ⇒ author_owes_push`
+- `merge_conflict ⇒ author_owes_push`
 - `author_is_dependency_bot ⇒ not author_owes_push`
 - `quiet ∧ author_owes_reply ⇒ idle`
 - `quiet ∧ needs_issue ⇒ idle`

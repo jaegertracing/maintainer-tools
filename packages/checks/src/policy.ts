@@ -94,6 +94,10 @@ const noIssueNeeded = policy.baseFact('no_issue_needed', noIssueNeededPredicate,
 const authorCanWrite = policy.baseFact('author_can_write', authorCanWritePredicate, {
   changedBy: 'maintainer',
 });
+// A dependency bot does not react to a label, a comment or a closing, and
+// when its upgrade fails, a maintainer has to step in. Every rule that passes
+// the next step to the author, and the comment, therefore has this fact as a
+// veto.
 const authorIsDependencyBot = policy.baseFact(
   'author_is_dependency_bot',
   authorIsDependencyBotPredicate,
@@ -193,13 +197,7 @@ policy.label('duplicate').when(isDuplicate);
 const authorOwesReply = policy
   .derivedFact('author_owes_reply')
   .when(maintainerSpokeLast)
-  .when(unresolvedFromReviewer);
-
-// A dependency bot rebases and retries by itself, so it owes neither the
-// resolution of a conflict nor a push for a failing rollup.
-const authorOwesConflictResolution = policy
-  .derivedFact('author_owes_conflict_resolution')
-  .when(mergeConflict)
+  .when(unresolvedFromReviewer)
   .unless(authorIsDependencyBot);
 
 // A failing rollup does not count on a pull request without a `changelog:`
@@ -208,7 +206,7 @@ const authorOwesConflictResolution = policy
 export const authorOwesPush = policy
   .derivedFact('author_owes_push')
   .when(rollupFailing, hasChangelogLabel)
-  .when(authorOwesConflictResolution)
+  .when(mergeConflict)
   .unless(authorIsDependencyBot);
 
 // Silence makes a pull request idle only while the next step is one that
@@ -264,7 +262,8 @@ export const authorsTurn = policy
   .derivedFact('authors_turn')
   .when(authorOwesReply)
   .when(blocked)
-  .when(authorOwesConflictResolution);
+  .when(mergeConflict)
+  .unless(authorIsDependencyBot);
 const waitingForAuthorLabelOutput = policy.label('waiting-for-author').when(authorsTurn);
 const waitingForAuthorLabel = policy.labelCarried('waiting_for_author_label', {
   of: waitingForAuthorLabelOutput,
@@ -280,16 +279,20 @@ waitingForAuthorLabelOutput.when(waitingForAuthorKeptWhileUnsettled);
 // The "resolved comment" tells the author that nothing blocks the pull
 // request. A run that keeps a label or sees a pending rollup cannot tell
 // whether the author still owes a push, and a rollup that settles as red
-// would bring `stale` back after the author was told so.
+// would bring `stale` back after the author was told so. The plan for the
+// pull request of a dependency bot never has a policy comment, whatever
+// blocks the pull request, so its missing comment does not show that
+// nothing blocks it.
 export const resolvedCommentWithheld = policy
   .derivedFact('resolved_comment_withheld')
   .when(staleKeptWhileUnsettled)
   .when(waitingForAuthorKeptWhileUnsettled)
-  .when(rollupPending);
+  .when(rollupPending)
+  .when(authorIsDependencyBot);
 
 // The comment tells the author why the pull request is blocked. An idle
 // pull request is closed after a notice, so the notice has to exist.
-policy.comment.when(blocked).when(idle);
+policy.comment.when(blocked).when(idle).unless(authorIsDependencyBot);
 
 policy.close.when(idleExpired).unless(doNotExpire);
 

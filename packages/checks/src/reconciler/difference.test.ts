@@ -348,21 +348,25 @@ test('the comment of a replaced action stays when nothing blocks the pull reques
   assert.deepEqual(changes(pr), []);
 });
 
-// A maintainer asked for a change 15 days ago, and nobody has acted since.
-const quietAfterMaintainerSpoke = {
-  createdAt: daysAgo(90),
-  commits: [{ ...pullRequest().commits[0]!, committedDate: daysAgo(30) }],
-  comments: [
-    {
-      id: 'm1',
-      author: 'maintainer',
-      authorIsBot: false,
-      createdAt: daysAgo(15),
-      body: 'Please add a test.',
-      isMinimized: false,
-    },
-  ],
-};
+// A maintainer asked for a change the given number of days ago, and nobody
+// has acted since.
+function silentAfterMaintainerSpokeFor(days: number) {
+  return {
+    createdAt: daysAgo(90),
+    commits: [{ ...pullRequest().commits[0]!, committedDate: daysAgo(30) }],
+    comments: [
+      {
+        id: 'm1',
+        author: 'maintainer',
+        authorIsBot: false,
+        createdAt: daysAgo(days),
+        body: 'Please add a test.',
+        isMinimized: false,
+      },
+    ],
+  };
+}
+const quietAfterMaintainerSpoke = silentAfterMaintainerSpokeFor(15);
 
 test('a pull request that waited 14 days for its author is labelled stale and told', () => {
   const pr = pullRequest({ ...quietAfterMaintainerSpoke, labels: ['waiting-for-author'] });
@@ -638,6 +642,139 @@ const casesOfAuthorsTurnForConflict: { name: string; pr: PullRequest; changes: s
 for (const { name, pr, changes: expected } of casesOfAuthorsTurnForConflict) {
   test(name, () => {
     assert.deepEqual(changes(pr), expected);
+  });
+}
+
+const pushed30DaysAgo: Partial<PullRequest> = {
+  createdAt: daysAgo(90),
+  commits: quietAfterMaintainerSpoke.commits,
+};
+function reviewThreadWithoutAnswerFor(days: number): Partial<PullRequest> {
+  return {
+    ...pushed30DaysAgo,
+    reviewThreads: [
+      {
+        isResolved: false,
+        resolvedBy: null,
+        comments: [{ author: 'maintainer', createdAt: daysAgo(days) }],
+      },
+    ],
+  };
+}
+function withNoticeOfReconciler(days: number, pr: Partial<PullRequest>): Partial<PullRequest> {
+  return {
+    ...pr,
+    comments: [...(pr.comments ?? []), reconcilerComment('c1', days, EARLIER_NOTICE)],
+  };
+}
+const STALE_WAITING_FOR_AUTHOR_AND_NOTICE_ARE_ADDED = [
+  'add label stale',
+  'add label waiting-for-author',
+  'create comment',
+];
+const STALE_AND_WAITING_FOR_AUTHOR_ARE_REMOVED = [
+  'remove label stale',
+  'remove label waiting-for-author',
+];
+
+// Each case is evaluated for an outside contributor and for a dependency
+// bot, so that the bot is shown to be the only reason for the difference.
+// `olderPullRequest` is another open pull request of the same author.
+const casesOfDependencyBot: {
+  name: string;
+  pr: Partial<PullRequest>;
+  olderPullRequest?: Partial<PullRequest>;
+  mergedCounts?: Record<string, number>;
+  changesOfContributor: string[];
+  changesOfDependencyBot: string[];
+}[] = [
+  {
+    name: 'a pull request of a dependency bot with a review thread that has no answer is not labelled waiting-for-author',
+    pr: reviewThreadWithoutAnswerFor(5),
+    changesOfContributor: ['add label waiting-for-author'],
+    changesOfDependencyBot: [],
+  },
+  {
+    name: 'a pull request of a dependency bot on which a maintainer spoke last is not labelled waiting-for-author',
+    pr: silentAfterMaintainerSpokeFor(5),
+    changesOfContributor: ['add label waiting-for-author'],
+    changesOfDependencyBot: [],
+  },
+  {
+    name: 'a quiet pull request of a dependency bot with a review thread that has no answer is not stale',
+    pr: reviewThreadWithoutAnswerFor(29),
+    changesOfContributor: STALE_WAITING_FOR_AUTHOR_AND_NOTICE_ARE_ADDED,
+    changesOfDependencyBot: [],
+  },
+  {
+    name: 'a quiet pull request of a dependency bot on which a maintainer spoke last is not stale',
+    pr: silentAfterMaintainerSpokeFor(15),
+    changesOfContributor: STALE_WAITING_FOR_AUTHOR_AND_NOTICE_ARE_ADDED,
+    changesOfDependencyBot: [],
+  },
+  {
+    name: 'a pull request of a dependency bot with a review thread that has no answer loses a stale label of 8 days and is not closed',
+    pr: withNoticeOfReconciler(8, {
+      ...reviewThreadWithoutAnswerFor(29),
+      ...carrying(8, 'stale', 'waiting-for-author'),
+    }),
+    changesOfContributor: ['create comment', 'minimize comment c1', 'close'],
+    changesOfDependencyBot: STALE_AND_WAITING_FOR_AUTHOR_ARE_REMOVED,
+  },
+  {
+    name: 'a pull request of a dependency bot on which a maintainer spoke last loses a stale label of 8 days and is not closed',
+    pr: withNoticeOfReconciler(8, {
+      ...silentAfterMaintainerSpokeFor(15),
+      ...carrying(8, 'stale', 'waiting-for-author'),
+    }),
+    changesOfContributor: ['create comment', 'minimize comment c1', 'close'],
+    changesOfDependencyBot: STALE_AND_WAITING_FOR_AUTHOR_ARE_REMOVED,
+  },
+  {
+    name: 'a duplicate pull request of a dependency bot is labelled duplicate, and gets neither waiting-for-author nor a comment',
+    pr: { number: 2 },
+    olderPullRequest: { number: 1, createdAt: daysAgo(40) },
+    changesOfContributor: ['add label duplicate', 'add label waiting-for-author', 'create comment'],
+    changesOfDependencyBot: ['add label duplicate'],
+  },
+  {
+    name: 'a duplicate pull request of a dependency bot with a notice of 3 days loses waiting-for-author and is not told that nothing blocks it',
+    pr: withNoticeOfReconciler(3, { number: 2, ...carrying(3, 'duplicate', 'waiting-for-author') }),
+    olderPullRequest: { number: 1, createdAt: daysAgo(40) },
+    changesOfContributor: ['edit comment c1'],
+    changesOfDependencyBot: ['remove label waiting-for-author'],
+  },
+  {
+    name: 'a pull request of a dependency bot over the quota is labelled pr-quota-reached, and gets neither waiting-for-author nor a comment',
+    pr: { number: 2, linkedIssues: [{ ...approvedIssue, number: 102 }] },
+    olderPullRequest: { number: 1, createdAt: daysAgo(40) },
+    mergedCounts: { 'example/repo|contributor': 0, 'example/repo|renovate': 0 },
+    changesOfContributor: [
+      'add label pr-quota-reached',
+      'add label waiting-for-author',
+      'create comment',
+    ],
+    changesOfDependencyBot: ['add label pr-quota-reached'],
+  },
+];
+
+for (const {
+  name,
+  pr,
+  olderPullRequest,
+  mergedCounts,
+  changesOfContributor,
+  changesOfDependencyBot,
+} of casesOfDependencyBot) {
+  test(name, () => {
+    const changesWhenAuthorIs = (author: PullRequest['author']): string[] =>
+      changes(
+        pullRequest({ ...pr, author }),
+        olderPullRequest ? [pullRequest({ ...olderPullRequest, author })] : [],
+        mergedCounts,
+      );
+    assert.deepEqual(changesWhenAuthorIs(pullRequest().author), changesOfContributor);
+    assert.deepEqual(changesWhenAuthorIs(dependencyBot), changesOfDependencyBot);
   });
 }
 

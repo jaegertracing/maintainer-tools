@@ -2,7 +2,7 @@
 
 * **Status**: Draft
 * **Created**: 2026-11-21
-* **Last Updated**: 2026-12-12
+* **Last Updated**: 2026-12-13
 
 ---
 
@@ -50,13 +50,14 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 
 - **Maintainer.** A person whom the repository lists as a collaborator with `admin`, `maintain` or `write`.
 - **Activity.** A comment, a review or a push by a person who is not a bot. A label change is not activity, and neither is a policy comment, whoever posted it. A merge commit that a maintainer adds with "Update branch" is activity of that maintainer and not a push of the author.
-- **The author owes a reply** in two cases. A maintainer spoke last: a conversation comment or a review that is not an approval, of a maintainer who has not approved since, is newer than the author's latest comment, review and push. Or a review thread of any reviewer, GitHub Copilot included, is unresolved and its last comment is not the author's.
+- **The author owes a reply** in two cases, neither of which applies to a dependency bot. A maintainer spoke last: a conversation comment or a review that is not an approval, of a maintainer who has not approved since, is newer than the author's latest comment, review and push. Or a review thread of any reviewer, GitHub Copilot included, is unresolved and its last comment is not the author's.
 - **An approval** leaves the turn with the maintainers, because the next step is the merge. It also withdraws what the same maintainer asked before it. The request of another maintainer still stands.
 - **Blocked.** A policy holds that only the author can satisfy: the PR needs an issue, is over the quota, or is a duplicate.
 - **The author owes a push** in two cases, neither of which applies to a dependency bot. The PR has a merge conflict. Or the rollup of the checks of its head commit is failing and the PR carries a `changelog:` label; without the label the label check fails, and only a maintainer can add it. The reconciler reads the rollup and not the single checks, so every failing check counts.
-- **The author's turn.** The author owes a reply, the PR is blocked, or the PR has a merge conflict, because no review helps until the author has dealt with it. A failing rollup does not pass the turn, because it changes with every run of the CI.
+- **The author's turn.** The author owes a reply, the PR is blocked, or the PR has a merge conflict, because no review helps until the author has dealt with it. A failing rollup does not pass the turn, because it changes with every run of the CI. The turn is never the author's on a PR of a dependency bot, even when the PR is blocked.
 - **Quiet.** No person has acted on the PR for `idleNoticeDays`. The newest comment of a review thread that waits for the author counts as activity here, of a bot too.
 - **Idle.** The PR is quiet, the next step is its author's because the author owes a reply or a push or the PR needs an issue, and the PR does not carry `do-not-expire`. A draft, an approved PR and a maintainer's own PR are not exempt.
+- **Dependency bot.** Renovate or Dependabot. A dependency bot does not react to a label, a comment or a closing, and when its upgrade fails, a maintainer has to step in. This is the reason for each exemption of a dependency bot in the definitions above, in the policies below and in "The comment".
 - **Ages.** `idleNoticeDays` is the silence after which a PR can be idle, and it defaults to 14 days. `idleCloseDays` is the time between the `stale` label and the closing, and it defaults to 7 days. Both are settings.
 - **Thresholds.** An age is a whole number of days and at least 1, and the thresholds are inclusive.
 
@@ -69,7 +70,7 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 | Duplicates | An older open PR of the same repository closes an issue that the PR closes, and that issue does not carry `allow-multiple-prs` | `duplicate` |
 | Author quota | The position of the PR among the author's open PRs of the repository, in creation order, exceeds the quota for the author's merged PR count | `pr-quota-reached` |
 | Waiting for author | It is the author's turn | `waiting-for-author` |
-| The comment | The PR is blocked or idle | One policy comment |
+| The comment | The PR is blocked or idle, and its author is not a dependency bot | One policy comment |
 | Changelog label | The PR has no `changelog:` label | None. Only a person can choose the label, so it remains a failing required check |
 
 - **Who writes which label.** The reconciler owns the six labels of the table, `stale` and `duplicate` on a PR only, and it overwrites a hand edit of any of them on its next run, or on the first run after GitHub has settled the inputs of that label. People own `help wanted`, `no-issue-needed`, `do-not-expire` and `allow-multiple-prs`. A person who wants a different outcome uses an input: a comment, a review, or one of those labels.
@@ -86,11 +87,11 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 
 ### The comment
 
-The reconciler keeps one visible comment on a PR that is blocked or idle. The comment has one line for each fact that leads to it, and it ends with the date of each closing that it announces. GitHub notifies the author of a new comment and not of an edit. The reconciler therefore posts a new comment in three cases:
+The reconciler keeps one visible comment on a PR that is blocked or idle, unless its author is a dependency bot. The comment has one line for each fact that leads to it, and it ends with the date of each closing that it announces. GitHub notifies the author of a new comment and not of an edit. The reconciler therefore posts a new comment in three cases:
 
 - The author was not told about a reason: no policy comment is newer than the label of that reason.
 - The PR is closed.
-- Nothing blocks the PR any more, and an earlier comment of the reconciler said otherwise. A run does not post this comment while the author owes a push, while it keeps a label for an input that GitHub has not settled, or while the rollup is pending ("The smaller decisions").
+- Nothing blocks the PR any more, and an earlier comment of the reconciler said otherwise. A run does not post this comment on a PR of a dependency bot, while the author owes a push, while it keeps a label for an input that GitHub has not settled, or while the rollup is pending ("The smaller decisions").
 
 In every other case the reconciler edits its comment in place. A comment that a person minimized still counts as what the author was told.
 
@@ -157,7 +158,7 @@ The form is safe for three reasons:
 - The reason names the unsettled input, so it stops holding when GitHub settles that input, and the other reasons of the label then decide alone. Both reasons of `stale_kept_while_unsettled` also name `quiet`, and the fact has `do-not-expire` as a veto, so a PR that is no longer quiet or that carries that label loses a kept `stale`. A kept label closes no PR. The notice of `stale` holds only while the PR is idle, and no rule of `idle` reads the carried label. The startup check does not verify that the fact beside the carried label is an unsettled input. It requires only that the reason has a premise that reads no label, and a reviewer of the rule verifies the rest.
 - After a run applies its plan, the PR carries the label exactly when the plan had it. The plan derived from that state must have the same labels, a comment exactly when the first plan had one, and the closing exactly when the first plan had it. The next run then derives the same labels, comment and closing. The startup check verifies this for every carried label ("Checks of the rule set"). A veto that names a carried label fails the check, because such a veto would add the label in one run and remove it in the next.
 
-**A fact outside the rules of the outputs.** One derived fact that no output depends on also depends on a carried label: it decides whether a run posts the comment that nothing blocks the PR ("The comment"). The derived fact `resolved_comment_withheld` holds while a rule of the carried-label form keeps a label, and also while the rollup is pending. No rule reads this fact. `changesOf()` in [`reconciler/difference.ts`](../../packages/checks/src/reconciler/difference.ts) reads it for a PR whose plan has no comment. The startup check does not cover this decision, because the check compares outputs and the fact is not an output. The fact can only withhold. While it holds and the author owes no push, a run makes no change to the comments: it does not post that comment, and it does not minimize the earlier notice. When the author owes a push, the run minimizes the notice and posts nothing, whether the fact holds or not. No comment is posted, no label changes and no PR is closed because the fact holds. To decide about the comment, `changesOf()` reads a label of the reconciler in one more place, directly on the PR and through no rule: it compares the time of the label with the newest policy comment to choose between a new comment and an edit ("The comment"). The startup check does not cover that comparison either.
+**A fact outside the rules of the outputs.** One derived fact that no output depends on also depends on a carried label: it decides whether a run posts the comment that nothing blocks the PR ("The comment"). The derived fact `resolved_comment_withheld` holds while a rule of the carried-label form keeps a label, and also while the rollup is pending. It holds as well on a PR of a dependency bot, whose plan never has a comment, and that reason reads no label. No rule reads this fact. `changesOf()` in [`reconciler/difference.ts`](../../packages/checks/src/reconciler/difference.ts) reads it for a PR whose plan has no comment. The startup check does not cover this decision, because the check compares outputs and the fact is not an output. The fact can only withhold. While it holds and the author owes no push, a run makes no change to the comments: it does not post that comment, and it does not minimize the earlier notice. When the author owes a push, the run minimizes the notice and posts nothing, whether the fact holds or not. No comment is posted, no label changes and no PR is closed because the fact holds. To decide about the comment, `changesOf()` reads a label of the reconciler in one more place, directly on the PR and through no rule: it compares the time of the label with the newest policy comment to choose between a new comment and an edit ("The comment"). The startup check does not cover that comparison either.
 
 The cost is that a label can stay through a run in which its reason has gone. A PR that carries `waiting-for-author` keeps it while the mergeable state is unknown, also when the author has replied in the meantime. A label that a person added by hand also stays for those runs. A kept `stale` label also keeps its age, so a PR that is idle again before a run has removed the label is closed by the age of the old label, without a new notice period ("Limitations").
 

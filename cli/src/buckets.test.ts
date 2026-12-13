@@ -615,6 +615,16 @@ test('it is the turn of the author of a PR that a policy blocks, although no mai
   assert.ok(!result.facets.hideReasons.includes('hide:maintainer_spoke_last'));
 });
 
+test('it is not the turn of a dependency bot when a maintainer commented after the last push', () => {
+  const result = classify(
+    pullRequest({ author: { login: 'renovate', typename: 'Bot' }, ...commentedBy('writer', 0.5) }),
+    contextWithCollaborators,
+  );
+
+  assert.equal(result.bucket, 'dependency-bots');
+  assert.ok(!result.flags.includes('AUTHORS-TURN'));
+});
+
 test('it is the turn of no author when the collaborators were not gathered', () => {
   const result = classify(pullRequest(commentedBy('writer', 0.5)), context);
 

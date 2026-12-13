@@ -317,8 +317,13 @@ reads the required checks one by one instead, as `ci_failing`. A draft, an
 approved PR and the PR of a maintainer owe the push like any other. Two
 kinds of PR do not:
 
-- A PR of a dependency bot, for a red CI and for a conflict, because the
-  bot rebases and retries by itself.
+- A PR of a dependency bot, which owes no reply either. A dependency bot
+  does not react to a label, a comment or a closing, and when its upgrade
+  fails, a maintainer has to step in. Its PR therefore gets neither
+  `waiting-for-author` nor `stale` nor a new comment of the reconciler, and
+  it is never closed. A notice that the reconciler posted on it earlier
+  stays visible, even a `stale` notice that announces a closing that will
+  not happen.
 - A PR without a `changelog:` label, for a red CI only. The label check of
   the Jaeger repositories fails without the label, and only a maintainer
   can add it, so the red CI of such a PR may not be the author's to fix.
@@ -888,13 +893,18 @@ author can clear such a block.
 
 It is the turn of the author as well while the PR has a conflict with the
 base branch, because the PR cannot be merged while it has the conflict,
-and resolving the conflict is the step of the author. A PR of a dependency
-bot is the exception, because the bot rebases by itself. The reconciler
+and resolving the conflict is the step of the author. The reconciler
 gives a PR with a conflict `waiting-for-author`. It does not give the
 label for a red CI alone, because a new run of the CI can pass without the
 author, and the label would come and go. The reconciler posts no comment
 for the label of a conflict, so the
 [weekly digest](#pr-weekly-digest-github-action) is what tells the author.
+
+It is never the turn of the author on a PR of a dependency bot, even when a
+maintainer spoke last, a review thread has no answer, or the PR is a
+duplicate, is over the quota or has a conflict. The bot does not react to a
+label or a comment, and when its upgrade fails, a maintainer has to step
+in.
 
 The triage report flags a PR on which it is the turn of the author as
 `AUTHORS-TURN` and hides it. The reason for hiding names the cause:
