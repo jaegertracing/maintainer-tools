@@ -27,6 +27,7 @@ export {
 } from './composition.js';
 export { hasIssueRef, issueUrl, refKey } from './issue-refs.js';
 export { commitsOfAuthor } from './predicates/authors_turn.js';
+export { hasUnfinishedCheckRunUnderFailingRollup } from './predicates/ci_failing.js';
 export { pullRequestsOfSameIssue } from './predicates/is_duplicate.js';
 export {
   authorsTurn,

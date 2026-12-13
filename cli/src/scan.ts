@@ -22,6 +22,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import {
   createGraphqlClient,
+  hasUnfinishedCheckRunUnderFailingRollup,
   headShaOf,
   type GraphqlClient,
   type PrSummary,
@@ -54,10 +55,9 @@ export interface ScanOptions {
   // The single checks (`headCheckRuns`) of a returned pull request whose
   // rollup is neither SUCCESS nor absent are at most 30 minutes old. A
   // rollup that is SUCCESS or absent changes when a check fails or starts,
-  // so such a pull request is served at any age. Only `ci_failing` and
-  // `label_only_failure` read the single checks, so a consumer that reads
-  // neither sets the option to false and saves one request for each pull
-  // request whose rollup is not green.
+  // so such a pull request is served at any age. A consumer that sets the
+  // option to false saves one request for each pull request whose rollup
+  // is not green.
   needsCurrentChecks: boolean;
 }
 
@@ -128,6 +128,9 @@ export async function scanRepos(
 // or run again while the state stays the same, so for a scan with the
 // `needsCurrentChecks` option such a pull request is fresh for a bounded
 // time only.
+//
+// A failing rollup does not change when a check run finishes, so a pull
+// request that was cached with an unfinished check run is never fresh.
 function isFresh(
   { pr, fetchedAt }: CachedPullRequest,
   s: PrSummary,
@@ -138,6 +141,7 @@ function isFresh(
     headShaOf(pr) === s.headSha &&
     pr.statusCheckRollup === s.headRollup &&
     isDeepStrictEqual(pr.linkedIssues, s.linkedIssues) &&
+    !hasUnfinishedCheckRunUnderFailingRollup(pr) &&
     (!needsCurrentChecks ||
       pr.statusCheckRollup === 'SUCCESS' ||
       pr.statusCheckRollup === null ||

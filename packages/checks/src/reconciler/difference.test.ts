@@ -4,7 +4,7 @@ import test from 'node:test';
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
 import { ruleSet } from '../policy.js';
 import { DEFAULT_POLICY_AGES } from '../types.js';
-import type { OpenPullRequests, PolicyAges, PullRequest } from '../types.js';
+import type { HeadCheckRun, OpenPullRequests, PolicyAges, PullRequest } from '../types.js';
 import { changesOf } from './difference.js';
 import type { Change } from './difference.js';
 import { planOf, RESOLVED_COMMENT_BODY } from './plan.js';
@@ -494,6 +494,18 @@ const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[
     changes: LABEL_AND_NOTICE_OF_STALE,
   },
   {
+    name: 'a quiet pull request whose only failed runs were followed by a passing run of the same check is neither stale nor told',
+    pr: pullRequest({
+      ...withRedRollup,
+      headCheckRuns: [
+        { name: 'check-label', conclusion: 'failure', startedAt: daysAgo(30) },
+        { name: 'check-label', conclusion: 'success', startedAt: daysAgo(29) },
+        { name: 'unit', conclusion: 'success', startedAt: daysAgo(30) },
+      ],
+    }),
+    changes: [],
+  },
+  {
     name: 'a quiet pull request with a red rollup and no changelog label is not stale',
     pr: pullRequest({ ...withRedRollup, labels: [] }),
     changes: [],
@@ -821,6 +833,14 @@ for (const { name, pr } of casesOfStaleThatGoesWhileThePushIsOwed) {
   });
 }
 
+// The label gate failed and then passed on the head commit, which leaves
+// the rollup red.
+const LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURE: HeadCheckRun[] = [
+  { kind: 'CheckRun', name: 'check-label', conclusion: 'failure', startedAt: daysAgo(30) },
+  { kind: 'CheckRun', name: 'check-label', conclusion: 'success', startedAt: daysAgo(29) },
+];
+const UNFINISHED_UNIT_CHECK = { name: 'unit', conclusion: null, startedAt: daysAgo(29) };
+
 // Each case is a pull request as one run sees it. GitHub has not settled
 // the mergeable state or the rollup in that run, unless the name says so.
 const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] }[] = [
@@ -838,6 +858,28 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
     name: 'a stale pull request whose checks run again after a red rollup keeps the label and its notice',
     pr: pullRequest({ ...staleFor(withRedRollup), statusCheckRollup: 'PENDING' }),
     changes: [],
+  },
+  {
+    name: 'a stale pull request keeps the label and its notice while a check run is unfinished under a rollup that is red only for a superseded run',
+    pr: pullRequest({
+      ...staleFor(withRedRollup),
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURE,
+        { ...UNFINISHED_UNIT_CHECK, kind: 'CheckRun' },
+      ],
+    }),
+    changes: [],
+  },
+  {
+    name: 'a status that has not reported counts as settled, so a stale pull request whose rollup is red only for a superseded run loses the label and is told that nothing blocks it',
+    pr: pullRequest({
+      ...staleFor(withRedRollup),
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURE,
+        { ...UNFINISHED_UNIT_CHECK, kind: 'StatusContext' },
+      ],
+    }),
+    changes: ['remove label stale', 'create comment', 'minimize comment c1'],
   },
   {
     name: 'a rollup that waits for a required check counts as settled, so a stale pull request loses the label and is told that nothing blocks it',

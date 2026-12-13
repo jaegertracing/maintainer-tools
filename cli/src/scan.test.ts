@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import type {
   GraphqlClient,
+  HeadCheckRun,
   LinkedIssue,
   PullRequest,
 } from '@jaegertracing/maintainer-tools-checks';
@@ -166,15 +167,76 @@ test('a scan over a cache returns the pull requests of a scan without one', asyn
 
 const MILLISECONDS_PER_MINUTE = 60 * 1000;
 
+const checkRun = (name: string, conclusion: string | null): HeadCheckRun => ({
+  kind: 'CheckRun',
+  name,
+  conclusion,
+});
+
 // Each case caches one pull request and scans again after the given time.
 // GitHub reports the same summary both times, as it does when a check
 // concludes under an unchanged rollup state.
 const ROLLUP_CASES: readonly {
   needsCurrentChecks: boolean;
   statusCheckRollup: PullRequest['statusCheckRollup'];
+  // The cached checks of the pull request, and how the name of the test
+  // describes them. Without the fields, the pull request carries no list.
+  headCheckRuns?: HeadCheckRun[];
+  checksInName?: string;
   minutesAfterFetch: number;
   expectedCacheHits: number;
 }[] = [
+  {
+    needsCurrentChecks: true,
+    statusCheckRollup: 'FAILURE',
+    headCheckRuns: [checkRun('unit', 'failure'), checkRun('lint', null)],
+    checksInName: ' and an unfinished check run',
+    minutesAfterFetch: 1,
+    expectedCacheHits: 0,
+  },
+  {
+    needsCurrentChecks: false,
+    statusCheckRollup: 'FAILURE',
+    headCheckRuns: [checkRun('unit', 'failure'), checkRun('lint', null)],
+    checksInName: ' and an unfinished check run',
+    minutesAfterFetch: 1,
+    expectedCacheHits: 0,
+  },
+  {
+    needsCurrentChecks: false,
+    statusCheckRollup: 'ERROR',
+    headCheckRuns: [checkRun('unit', null)],
+    checksInName: ' and an unfinished check run',
+    minutesAfterFetch: 1,
+    expectedCacheHits: 0,
+  },
+  {
+    needsCurrentChecks: false,
+    statusCheckRollup: 'FAILURE',
+    headCheckRuns: [checkRun('unit', 'failure'), checkRun('lint', 'success')],
+    checksInName: ' and only check runs that have finished',
+    minutesAfterFetch: 31,
+    expectedCacheHits: 1,
+  },
+  {
+    needsCurrentChecks: false,
+    statusCheckRollup: 'FAILURE',
+    headCheckRuns: [
+      checkRun('unit', 'failure'),
+      { kind: 'StatusContext', name: 'codecov/patch', conclusion: null },
+    ],
+    checksInName: ' and a status that has not reported',
+    minutesAfterFetch: 31,
+    expectedCacheHits: 1,
+  },
+  {
+    needsCurrentChecks: false,
+    statusCheckRollup: 'PENDING',
+    headCheckRuns: [checkRun('unit', null)],
+    checksInName: ' and an unfinished check run',
+    minutesAfterFetch: 31,
+    expectedCacheHits: 1,
+  },
   {
     needsCurrentChecks: true,
     statusCheckRollup: 'SUCCESS',
@@ -228,11 +290,13 @@ const ROLLUP_CASES: readonly {
 for (const {
   needsCurrentChecks,
   statusCheckRollup,
+  headCheckRuns,
+  checksInName = '',
   minutesAfterFetch,
   expectedCacheHits,
 } of ROLLUP_CASES) {
-  const pr = { statusCheckRollup };
-  test(`a scan with needsCurrentChecks ${needsCurrentChecks} has ${expectedCacheHits} cache hit(s) for a pull request with the rollup ${statusCheckRollup} that was cached ${minutesAfterFetch} minutes ago`, async (t) => {
+  const pr = { statusCheckRollup, ...(headCheckRuns && { headCheckRuns }) };
+  test(`a scan with needsCurrentChecks ${needsCurrentChecks} has ${expectedCacheHits} cache hit(s) for a pull request with the rollup ${statusCheckRollup}${checksInName} that was cached ${minutesAfterFetch} minutes ago`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-05-01T00:00:00Z') });
     const github = {
       listOpenPRs: async () => [

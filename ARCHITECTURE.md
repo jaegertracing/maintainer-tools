@@ -308,15 +308,10 @@ for the PR. `ci_failing` holds when a required check fails, and
 gate, so a failing optional job does not hide a PR. The triage report and
 the weekly digest read these two facts.
 
-The reconciler reads a different fact, `rollup_failing`, which holds when
-the status rollup of the head commit is `FAILURE` or `ERROR`. It reads no
-single check, so it also holds for a failing optional job. It is a fact of
-its own because the list query returns the rollup state: a PR that the scan
-serves from the cache has its current value, while the single checks of
-that PR can be old (see "The cache"). The reconciler cannot tell a
-failure of the label gate from another, so it ignores a failing rollup on a
-PR without a `changelog:` label. The fact `has_changelog_label` reads the
-labels of the PR for that.
+The reconciler reads a different fact, `rollup_failing`. The reconciler
+cannot tell a failure of the label gate from another, so it ignores a
+failing rollup on a PR without a `changelog:` label. The fact
+`has_changelog_label` reads the labels of the PR for that.
 
 A check that ran more than once on the head commit counts by its latest
 run:
@@ -377,8 +372,8 @@ green, and only the PRs with a green rollup or without CI cost nothing
 while they do not move.
 
 The `triage` command turns the option on. The `reconcile` command turns it
-off, because no rule of the reconciler reads the single checks and the
-action runs on every event. That has two costs. A PR that `reconcile`
+off, because the action runs on every event. That has two costs. A PR
+that `reconcile`
 serves from the cache can carry checks that are older than 30 minutes,
 while its rollup state is the current one, and a snapshot that
 `reconcile --save-snapshot` writes carries those checks, so
