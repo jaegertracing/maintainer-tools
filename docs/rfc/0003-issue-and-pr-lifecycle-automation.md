@@ -199,7 +199,7 @@ It finds them by a walk over what each rule reads and by the enumeration of the 
 
 ### The run model
 
-Each repository has one workflow, a copy of [`lifecycle-reconciler.yml`](../../.github/workflows/lifecycle-reconciler.yml) of `maintainer-tools`. A PR event, an issue event or a comment only dispatches the workflow on the default branch. The job that runs the reconciler runs on that dispatch and on a daily schedule, under one concurrency group for the whole repository. The workflow has no trigger for a review: GitHub runs a review event of a PR from a fork with a read-only token [\[4\]](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), which cannot dispatch, and the next run for any reason sees the review, because every run covers all open PRs.
+Each repository has one workflow, a copy of [`pr-lifecycle.yml`](../../.github/workflows/pr-lifecycle.yml) of `maintainer-tools`. A PR event, an issue event or a comment only dispatches the workflow on the default branch. The job that runs the reconciler runs on that dispatch and on a daily schedule, under one concurrency group for the whole repository. The workflow has no trigger for a review: GitHub runs a review event of a PR from a fork with a read-only token [\[4\]](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), which cannot dispatch, and the next run for any reason sees the review, because every run covers all open PRs.
 
 **The lock loses nothing.** GitHub keeps one running and one pending run in a concurrency group, and a newer pending run replaces an older one. Every run covers all open PRs and never reads the payload of the event, so the pending run that survives covers every event before it. A replaced run is a dispatched run of the default branch, so it does not show as a cancelled check on a PR.
 
@@ -225,7 +225,7 @@ The cache holds observed inputs and is never a source of truth:
 
 ### Where it lives
 
-The reconciler lives in `jaegertracing/maintainer-tools`, as the [`lifecycle-reconciler`](../../lifecycle-reconciler/action.yml) action that each repository calls at a pinned version. The rules live there too and are the same for every repository. A value that has to differ between repositories is a setting, as the ages are, and never a rule. The cost is that a policy change reaches a repository only through a release and a version bump.
+The reconciler lives in `jaegertracing/maintainer-tools`, as the [`pr-lifecycle`](../../pr-lifecycle/action.yml) action that each repository calls at a pinned version. The rules live there too and are the same for every repository. A value that has to differ between repositories is a setting, as the ages are, and never a rule. The cost is that a policy change reaches a repository only through a release and a version bump.
 
 The triage CLI reads the facts of the same evaluator, because separate definitions of one policy are the defect that this RFC removes.
 
