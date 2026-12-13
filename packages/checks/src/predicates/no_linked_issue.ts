@@ -44,10 +44,10 @@ export function noLinkedIssuePredicate(pr: PullRequest): BaseFactValue {
   return {
     holds: triggered,
     summary: triggered
-      ? 'PR does not reference an issue with `Fixes #N` / `Closes #N` / `Resolves #N`'
+      ? 'PR does not reference an issue with `Fixes #N` or `Part of #N`'
       : 'PR references a linked issue',
     details: triggered
-      ? 'Add a line like `Fixes #1234` to the PR description so the linked issue closes on merge. Or apply a `docs`/`ci`/`trivial` label if the PR genuinely has no associated issue.'
+      ? 'Add a line like `Fixes #1234` to the PR description if the PR completes the issue, so that the issue closes on merge, or `Part of #1234` if it delivers one part of it. Or apply a `docs`/`ci`/`trivial` label if the PR genuinely has no associated issue.'
       : undefined,
   };
 }

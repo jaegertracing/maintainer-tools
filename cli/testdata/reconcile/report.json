@@ -287,7 +287,7 @@
         "missing-issue",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@carol, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@carol, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.",
       "shouldClose": false,
       "authorOwesPush": true,
       "reasons": {
@@ -310,7 +310,7 @@
       },
       {
         "kind": "create comment",
-        "body": "<!-- jaeger-pr-lifecycle -->\n@carol, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that."
+        "body": "<!-- jaeger-pr-lifecycle -->\n@carol, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that."
       }
     ]
   },
@@ -624,7 +624,7 @@
         "stale",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@ivan, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- No person has commented on this pull request or pushed to it for 14 days.\n- A maintainer commented on this pull request or reviewed it, and its author has not answered since.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@ivan, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- No person has commented on this pull request or pushed to it for 14 days.\n- A maintainer commented on this pull request or reviewed it, and its author has not answered since.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.",
       "shouldClose": false,
       "authorOwesPush": false,
       "reasons": {
@@ -654,7 +654,7 @@
       },
       {
         "kind": "create comment",
-        "body": "<!-- jaeger-pr-lifecycle -->\n@ivan, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- No person has commented on this pull request or pushed to it for 14 days.\n- A maintainer commented on this pull request or reviewed it, and its author has not answered since.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that."
+        "body": "<!-- jaeger-pr-lifecycle -->\n@ivan, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- No person has commented on this pull request or pushed to it for 14 days.\n- A maintainer commented on this pull request or reviewed it, and its author has not answered since.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that."
       }
     ]
   },
@@ -704,7 +704,7 @@
         "missing-issue",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@judy, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@judy, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.",
       "shouldClose": false,
       "authorOwesPush": false,
       "reasons": {
@@ -727,7 +727,7 @@
       },
       {
         "kind": "create comment",
-        "body": "<!-- jaeger-pr-lifecycle -->\n@judy, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that."
+        "body": "<!-- jaeger-pr-lifecycle -->\n@judy, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that."
       }
     ]
   },

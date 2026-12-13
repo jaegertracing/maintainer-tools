@@ -460,7 +460,8 @@ function computeFlags(
   return flags;
 }
 
-// Flags about the issues that GitHub closes when the PR is merged.
+// Flags about the linked issues of the PR, the issue of a part-of reference
+// included.
 function issueFlags(
   pr: PullRequest,
   ctx: ClassifyContext,

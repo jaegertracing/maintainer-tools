@@ -11,12 +11,14 @@
 
 import { graphql, type withCustomRequest } from '@octokit/graphql';
 import { retryRequest } from './retry.js';
-import { refKey } from './issue-refs.js';
+import { partOfIssueRefs, refKey } from './issue-refs.js';
+import { sameLogin } from './logins.js';
 import { ACTIONS_BOT_LOGIN, isPolicyComment } from './policy-comments.js';
 import type {
   AuthorAssociation,
   AuthorTypename,
   HeadCheckRun,
+  IssueRef,
   LinkedIssue,
   RepositoryPermission,
   PullRequest,
@@ -26,7 +28,9 @@ import type {
 // Fields returned by listOpenPRs. Together (updatedAt, headSha, headRollup,
 // linkedIssues) they form the cache freshness key — see scan.ts. `updatedAt`
 // alone is not enough because GitHub does not advance it when CI checks
-// complete or when a linked issue is closed or relabelled.
+// complete or when a linked issue is closed or relabelled. listOpenPRs()
+// adds the issues of the part-of references to `linkedIssues`, and
+// listOpenPRsByLabel() does not.
 export interface PrSummary {
   number: number;
   updatedAt: string;
@@ -197,35 +201,40 @@ const CHECK_CONTEXTS_FIELD = `
 `;
 
 // The `pr-linked-issue` action of jaeger reads the first 20 closing issue
-// references, and the lifecycle policies keep that limit.
+// references, and the lifecycle policies keep that limit for them and for
+// the part-of references.
 const MAX_LINKED_ISSUES = 20;
+
+const ISSUE_FIELDS = `
+  number
+  state
+  title
+  author { login }
+  repository { name owner { login } }
+  labels(first: 50) { nodes { name } }
+`;
 
 const LINKED_ISSUES_FIELD = `
   closingIssuesReferences(first: ${MAX_LINKED_ISSUES}) {
-    nodes {
-      number
-      state
-      title
-      author { login }
-      repository { name owner { login } }
-      labels(first: 50) { nodes { name } }
-    }
+    nodes { ${ISSUE_FIELDS} }
   }
 `;
 
-interface LinkedIssuesConnection {
-  nodes: Array<{
-    number: number;
-    state: 'OPEN' | 'CLOSED';
-    title: string;
-    author: { login: string } | null;
-    repository: { name: string; owner: { login: string } };
-    labels: { nodes: Array<{ name: string }> };
-  }>;
+interface IssueNode {
+  number: number;
+  state: 'OPEN' | 'CLOSED';
+  title: string;
+  author: { login: string } | null;
+  repository: { name: string; owner: { login: string } };
+  labels: { nodes: Array<{ name: string }> };
 }
 
-function linkedIssuesOf(connection: LinkedIssuesConnection): LinkedIssue[] {
-  return connection.nodes.map((issue) => ({
+interface LinkedIssuesConnection {
+  nodes: IssueNode[];
+}
+
+function linkedIssueOf(issue: IssueNode): LinkedIssue {
+  return {
     owner: issue.repository.owner.login,
     repo: issue.repository.name,
     number: issue.number,
@@ -233,7 +242,157 @@ function linkedIssuesOf(connection: LinkedIssuesConnection): LinkedIssue[] {
     title: issue.title,
     author: issue.author?.login ?? null,
     labels: issue.labels.nodes.map((label) => label.name),
-  }));
+  };
+}
+
+function linkedIssuesOf(connection: LinkedIssuesConnection): LinkedIssue[] {
+  return connection.nodes.map(linkedIssueOf);
+}
+
+// A part-of reference is text of the description, so the issue that it
+// names is fetched by its number. One request asks for this many issues,
+// each with up to 50 labels, which keeps the request well below the limit
+// of GitHub of 500,000 nodes.
+const ISSUES_PER_REQUEST = 50;
+
+// The error of fetchIssues() for the references that GitHub answered with
+// an error other than `NOT_FOUND`. The caller knows which pull requests
+// have the references, and names them in the error that ends the run.
+class IssueRefErrors extends Error {
+  constructor(
+    readonly failures: readonly { ref: IssueRef; reason: string }[],
+    // The errors of the same response whose path names no reference, kept
+    // because the error that ends the run is all that the run log shows.
+    readonly reasonsWithoutRef: readonly string[],
+    cause: unknown,
+  ) {
+    super('GitHub returned an error for the issue of a reference', { cause });
+  }
+}
+
+// fetchIssues() returns the issue of each reference, in the order of the
+// references. The entry is null for a number that is a pull request and
+// for a reference whose issue or repository GitHub does not find. Every
+// other error fails the call, a refusal to show a repository included,
+// because a pull request must not lose its approved issue to a failure.
+async function fetchIssues(
+  gql: typeof graphql,
+  refs: readonly IssueRef[],
+): Promise<(LinkedIssue | null)[]> {
+  const issues: (LinkedIssue | null)[] = [];
+  for (let start = 0; start < refs.length; start += ISSUES_PER_REQUEST) {
+    const batch = refs.slice(start, start + ISSUES_PER_REQUEST);
+    const query = `
+      query Issues(${batch.map((_, i) => `$owner${i}: String!, $repo${i}: String!, $number${i}: Int!`).join(', ')}) {
+        ${batch
+          .map(
+            (_, i) => `issue${i}: repository(owner: $owner${i}, name: $repo${i}) {
+              issueOrPullRequest(number: $number${i}) { __typename ... on Issue { ${ISSUE_FIELDS} } }
+            }`,
+          )
+          .join('\n')}
+      }
+    `;
+    const variables = Object.fromEntries(
+      batch.flatMap((ref, i) => [
+        [`owner${i}`, ref.owner],
+        [`repo${i}`, ref.repo],
+        [`number${i}`, ref.number],
+      ]),
+    );
+    type IssuesResponse = Record<
+      string,
+      { issueOrPullRequest: ({ __typename: string } & Partial<IssueNode>) | null } | null
+    >;
+    let data: IssuesResponse;
+    try {
+      data = await gql<IssuesResponse>(query, variables);
+    } catch (error) {
+      // GitHub returns `NOT_FOUND` beside the issues that it does return.
+      const { data: partialData, errors } = error as {
+        data?: IssuesResponse | null;
+        errors?: Array<{ type?: string; message?: string; path?: unknown[] }>;
+      };
+      const otherErrors = errors?.filter(({ type }) => type !== 'NOT_FOUND');
+      if (!partialData || !otherErrors) throw error;
+      if (otherErrors.length > 0) {
+        // The first element of the path is the alias of the reference.
+        const failures: { ref: IssueRef; reason: string }[] = [];
+        const reasonsWithoutRef: string[] = [];
+        for (const { type, message, path } of otherErrors) {
+          const ref = batch[Number(/^issue(\d+)$/.exec(String(path?.[0]))?.[1])];
+          const reason = type ? `${type}: ${message}` : `${message}`;
+          if (ref) failures.push({ ref, reason });
+          else reasonsWithoutRef.push(reason);
+        }
+        throw failures.length > 0 ? new IssueRefErrors(failures, reasonsWithoutRef, error) : error;
+      }
+      data = partialData;
+    }
+    for (let i = 0; i < batch.length; i++) {
+      const node = data[`issue${i}`]?.issueOrPullRequest;
+      issues.push(node?.__typename === 'Issue' ? linkedIssueOf(node as IssueNode) : null);
+    }
+  }
+  return issues;
+}
+
+// The linked issues of each pull request: its closing issue references,
+// then the issues of its part-of references, which one call of
+// fetchIssues() gets for all pull requests. A reference counts only to an
+// issue of the organization, because no other issue satisfies the
+// linked-issue policy.
+async function linkedIssuesWithPartOfReferences(
+  gql: typeof graphql,
+  repository: { owner: string; name: string },
+  pullRequests: readonly { number: number; body: string; linkedIssues: LinkedIssue[] }[],
+): Promise<LinkedIssue[][]> {
+  const keyOf = (ref: IssueRef): string => refKey(ref).toLowerCase();
+  const refsOfEach = pullRequests.map(({ body, linkedIssues }) => {
+    const closingKeys = new Set(linkedIssues.map(keyOf));
+    return partOfIssueRefs(body, repository)
+      .filter((ref) => sameLogin(ref.owner, repository.owner) && !closingKeys.has(keyOf(ref)))
+      .slice(0, MAX_LINKED_ISSUES);
+  });
+  const refs = [...new Map(refsOfEach.flat().map((ref) => [keyOf(ref), ref])).values()];
+  const issues = await fetchIssues(gql, refs).catch((error: unknown) => {
+    if (!(error instanceof IssueRefErrors)) throw error;
+    // The description is the only place where the reference can be removed,
+    // so the error names each pull request that has it.
+    const lines = pullRequests.flatMap(({ number }, i) =>
+      error.failures
+        .filter(({ ref }) => refsOfEach[i]!.some((own) => keyOf(own) === keyOf(ref)))
+        .map(
+          ({ ref, reason }) =>
+            ` - pull request ${repository.owner}/${repository.name}#${number}, reference ${refKey(ref)}: ${reason}`,
+        ),
+    );
+    throw new Error(
+      [
+        'GitHub returned an error for the issue of a part-of reference in the description of a pull request:',
+        ...lines,
+        ...error.reasonsWithoutRef.map(
+          (reason) => ` - an error that names no reference: ${reason}`,
+        ),
+      ].join('\n'),
+      { cause: error.cause },
+    );
+  });
+  const issueOfRef = new Map(refs.map((ref, i) => [keyOf(ref), issues[i]]));
+  return pullRequests.map(({ linkedIssues }, i) => {
+    // GitHub returns an issue of a renamed repository under the new name,
+    // so one issue can come back for two references, or for a reference
+    // and a closing issue reference.
+    const linkedKeys = new Set(linkedIssues.map(keyOf));
+    const partOfIssues: LinkedIssue[] = [];
+    for (const ref of refsOfEach[i]!) {
+      const issue = issueOfRef.get(keyOf(ref));
+      if (!issue || linkedKeys.has(keyOf(issue))) continue;
+      linkedKeys.add(keyOf(issue));
+      partOfIssues.push({ ...issue, isFromPartOfReference: true });
+    }
+    return [...linkedIssues, ...partOfIssues];
+  });
 }
 
 const PR_QUERY = `
@@ -378,6 +537,7 @@ const LIST_QUERY = `
           number
           updatedAt
           mergeable
+          body
           ${LINKED_ISSUES_FIELD}
           commits(last: 1) {
             nodes {
@@ -453,11 +613,12 @@ async function paginateListQuery(
   gql: typeof graphql,
   query: string,
   vars: Record<string, string>,
-): Promise<PrSummary[]> {
+): Promise<{ summaries: PrSummary[]; bodies: string[] }> {
   type ListNode = {
     number: number;
     updatedAt: string;
     mergeable: PullRequest['mergeable'];
+    body?: string | null;
     closingIssuesReferences: LinkedIssuesConnection;
     commits: {
       nodes: Array<{
@@ -476,13 +637,15 @@ async function paginateListQuery(
       };
     };
   };
-  const out: PrSummary[] = [];
+  const summaries: PrSummary[] = [];
+  const bodies: string[] = [];
   let cursor: string | null = null;
   do {
     const data: ListResp = await gql<ListResp>(query, { ...vars, cursor });
     for (const n of data.repository.pullRequests.nodes) {
       const head = n.commits.nodes[0]?.commit;
-      out.push({
+      bodies.push(n.body ?? '');
+      summaries.push({
         number: n.number,
         updatedAt: n.updatedAt,
         mergeable: n.mergeable,
@@ -495,7 +658,7 @@ async function paginateListQuery(
       ? data.repository.pullRequests.pageInfo.endCursor
       : null;
   } while (cursor);
-  return out;
+  return { summaries, bodies };
 }
 
 type RawReviewThread = {
@@ -700,12 +863,27 @@ export function createGraphqlClient(token: string): GraphqlClient {
       return permissions;
     },
 
+    // The issues of the part-of references are fetched in the same call as
+    // the list, so that a change of such an issue reaches the freshness test
+    // of the scan as a change of a closing issue reference does.
     async listOpenPRs(owner, repo) {
-      return paginateListQuery(gql, LIST_QUERY, { owner, repo });
+      const { summaries, bodies } = await paginateListQuery(gql, LIST_QUERY, { owner, repo });
+      const linkedIssues = await linkedIssuesWithPartOfReferences(
+        gql,
+        { owner, name: repo },
+        summaries.map(({ number, linkedIssues }, i) => ({
+          number,
+          body: bodies[i]!,
+          linkedIssues,
+        })),
+      );
+      return summaries.map((summary, i) => ({ ...summary, linkedIssues: linkedIssues[i]! }));
     },
 
+    // The digest reads no linked issue of this list, so the list has only
+    // the closing issue references.
     async listOpenPRsByLabel(owner, repo, label) {
-      return paginateListQuery(gql, LIST_BY_LABEL_QUERY, { owner, repo, label });
+      return (await paginateListQuery(gql, LIST_BY_LABEL_QUERY, { owner, repo, label })).summaries;
     },
 
     async fetchPullRequest(owner, repo, number) {
@@ -715,6 +893,9 @@ export function createGraphqlClient(token: string): GraphqlClient {
         number,
       });
       const pr = data.repository.pullRequest;
+      const [linkedIssues] = await linkedIssuesWithPartOfReferences(gql, { owner, name: repo }, [
+        { number, body: pr.body ?? '', linkedIssues: linkedIssuesOf(pr.closingIssuesReferences) },
+      ]);
       const head = pr.commits.nodes[pr.commits.nodes.length - 1];
       const headCommit = pr.headCommit.nodes[0]?.commit;
       const headCheckContexts = headCommit?.statusCheckRollup?.contexts;
@@ -812,7 +993,7 @@ export function createGraphqlClient(token: string): GraphqlClient {
           event: event.__typename === 'LabeledEvent' ? 'labeled' : 'unlabeled',
           at: event.createdAt,
         })),
-        linkedIssues: linkedIssuesOf(pr.closingIssuesReferences),
+        linkedIssues,
         body: pr.body ?? '',
         reviewThreads: threads,
       };

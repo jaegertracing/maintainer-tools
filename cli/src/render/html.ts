@@ -472,7 +472,8 @@ function renderRow(
       </tr>`;
 }
 
-// The issues that GitHub closes when this PR is merged, plus the other open
+// The linked issues of this PR, the issue of a part-of reference included,
+// plus the other open
 // PRs that share an issue with it under the duplicates policy. Naming those PRs rather
 // than only counting them is what makes the row actionable: three separate
 // contributors each fixed jaeger#8780, and deciding which to keep means
@@ -551,9 +552,9 @@ const FLAG_DESCRIPTIONS: Record<string, string> = {
   'ISSUE-COLLISION':
     'Another open PR of this repository closes an issue of this repository that this PR closes, and the issue does not carry the `allow-multiple-prs` label. The count includes this PR, so `2` means one other PR is duplicating the work.',
   'SELF-FILED':
-    'The author of this PR also opened the issue it closes — often a manufactured task rather than a problem the project had already identified. Not applied to maintainers, interns, or priority authors.',
+    'The author of this PR also opened a linked issue of the PR — often a manufactured task rather than a problem the project had already identified. Not applied to maintainers, interns, or priority authors.',
   'ISSUE-CLOSED':
-    'An issue that this PR closes is already closed, so the PR is likely superseded or stale.',
+    'A linked issue of this PR is already closed, so the PR is likely superseded or stale.',
 };
 
 function tipAttr(head: string): string {

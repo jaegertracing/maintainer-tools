@@ -23,10 +23,14 @@ function isApproved(issue: LinkedIssue, pr: PullRequest): boolean {
 }
 
 // What the comment tells the author about each linked issue that does not
-// count, or that no issue is linked.
+// count, or that no issue is linked. A link in the sidebar closes the issue
+// on merge as a closing keyword does, so the text names the two forms of
+// the description and not the sidebar.
 function whyNoIssueIsApproved(pr: PullRequest): string {
   const issues = pr.linkedIssues ?? [];
-  if (issues.length === 0) return 'no issue is linked';
+  if (issues.length === 0) {
+    return 'no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it';
+  }
   return issues
     .map((issue) => {
       const isOfRepository =

@@ -394,6 +394,24 @@ every open PR at once and without a change of `updated_at`, so a comparison
 would fetch every PR again after each merge. A cached PR is served with the
 state of the list query instead.
 
+The linked issues of step 3 are the closing issue references, which the
+list query returns, followed by the issues that the description names in a
+part-of reference, such as `Part of #123`. A part-of reference is text, so
+the list query also returns the description of every open PR, and
+`listOpenPRs()` fetches the issues of the references by number, 50 in a
+request. It fetches each distinct reference once, so a repository costs
+`ceil(U / 50)` requests more. `U` counts the distinct references to an
+issue of the organization that the PR of the reference does not close, at
+most 20 a description. A description with only `Part of other/repo#2`, or
+with `Part of #1` beside `Fixes #1`, costs no request.
+`fetchPullRequest()` makes one more request when the description of its PR
+has a reference that counts.
+Nothing saves the requests of `listOpenPRs()`: they recur on every run,
+also when the scan serves every PR from the cache. Both functions attach
+the issues to the linked issues of the PR, so step 3 compares them as it
+compares a closing issue reference, and the scan fetches the PR again when
+a maintainer labels such an issue.
+
 The cache holds no state of a PR that GitHub does not also report. An
 entry is a copy of an answer of GitHub, and the scan serves it only while
 the list query shows the same values for the fields of step 3. Whenever the
@@ -570,8 +588,9 @@ GitHub, cache, clock ──▶ gatherSnapshot() ──▶ TriageSnapshot ──�
   the open PRs as fetched, the merged-PR counts of the authors that can
   exceed a quota, the permission of each collaborator, the viewer, and the
   time of the run.
-  A PR carries the issues that GitHub closes when it is merged, as
-  `linkedIssues`, each with its state, labels, title and author. A PR also
+  A PR carries the issues that GitHub closes when it is merged and the
+  issues of its part-of references, as `linkedIssues`, each with its
+  state, labels, title and author. A PR also
   carries the text of each comment that
   `packages/checks/src/policy-comments.ts` recognizes as a policy comment
   or that the bot of GitHub Actions posted, and the GitHub account of the
