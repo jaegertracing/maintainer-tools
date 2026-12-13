@@ -209,9 +209,8 @@ linked issue being closed or relabelled, even when GitHub doesn't bump
 `updatedAt`. A check can conclude or run again while the rollup state stays
 the same, unless that state is `SUCCESS`. A PR that was cached with any
 other rollup state is therefore re-fetched once the entry is 30 minutes
-old. Only `triage` re-fetches for that reason: `reconcile` shares the cache
-and reads no single check, so it serves such an entry while the rollup
-state is the same. A snapshot that `reconcile --save-snapshot` writes
+old. Only `triage` re-fetches for that reason. A snapshot that
+`reconcile --save-snapshot` writes
 therefore carries checks of any age, and `triage --snapshot` of that file
 decides from them. The mergeable state of a PR changes when the base branch
 advances, which does not change `updatedAt` either. A cached PR is
@@ -306,16 +305,8 @@ it is still idle after it has carried `stale` for `idleCloseDays`. Activity
 by a person takes `stale` away, and the count of `idleNoticeDays` starts
 again.
 
-The CI is red when the status check rollup of the head commit is `FAILURE`
-or `ERROR`, whichever check failed and whether or not the base branch
-requires it. A rollup that is pending, expected or green is not red, and
-neither is a commit without checks. The reconciler reads the rollup and no
-single check, because the list of open PRs returns the rollup, and a run
-on every event then fetches a PR again for its checks only when its rollup
-changes. The triage report
-reads the required checks one by one instead, as `ci_failing`. A draft, an
-approved PR and the PR of a maintainer owe the push like any other. Two
-kinds of PR do not:
+A draft, an approved PR and the PR of a maintainer owe the push like any
+other. Two kinds of PR do not:
 
 - A PR of a dependency bot, which owes no reply either. A dependency bot
   does not react to a label, a comment or a closing, and when its upgrade

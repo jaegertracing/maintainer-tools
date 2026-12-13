@@ -244,7 +244,8 @@ export interface HeadCheckRun {
   name: string;
   // GitHub CheckConclusionState (lowercase) for CheckRun nodes, or a
   // normalized equivalent ('failure' | 'success' | null) for StatusContext
-  // nodes. null means in-progress / neutral / skipped.
+  // nodes. null means that a check run has not completed, or that a status
+  // is pending or expected.
   conclusion: string | null;
   // Whether the rules of the base branch require the check for this pull
   // request.

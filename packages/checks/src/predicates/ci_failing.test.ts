@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { HeadCheckRun, PredicateContext, PullRequest } from '../types.js';
-import { ciFailingPredicate, labelOnlyFailurePredicate } from './ci_failing.js';
+import {
+  ciFailingPredicate,
+  labelOnlyFailurePredicate,
+  rollupFailingPredicate,
+  rollupPendingPredicate,
+} from './ci_failing.js';
 
 const requiredCheck = (
   name: string,
@@ -14,14 +19,20 @@ const requiredCheck = (
   isRequired: true,
   ...(startedAt && { startedAt }),
 });
-const optionalCheck = (name: string, conclusion: string | null): HeadCheckRun => ({
+const optionalCheck = (
+  name: string,
+  conclusion: string | null,
+  startedAt?: string,
+): HeadCheckRun => ({
   name,
   conclusion,
   isRequired: false,
+  ...(startedAt && { startedAt }),
 });
 
-const EARLIER = '2026-11-01T10:00:00Z';
-const LATER = '2026-11-01T10:00:01Z';
+const EARLIEST_CHECK_STARTED_AT = '2026-11-01T09:59:59Z';
+const EARLIER_CHECK_STARTED_AT = '2026-11-01T10:00:00Z';
+const LATER_CHECK_STARTED_AT = '2026-11-01T10:00:01Z';
 
 const REPO = { owner: 'example', name: 'repo' };
 const OTHER_REPO = { owner: 'example', name: 'other-repo' };
@@ -172,8 +183,8 @@ const CASES: readonly {
     pr: {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [
-        requiredCheck('check-label', 'success', LATER),
-        requiredCheck('check-label', 'failure', EARLIER),
+        requiredCheck('check-label', 'success', LATER_CHECK_STARTED_AT),
+        requiredCheck('check-label', 'failure', EARLIER_CHECK_STARTED_AT),
       ],
     },
     ciFailing: false,
@@ -185,8 +196,8 @@ const CASES: readonly {
     pr: {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [
-        requiredCheck('unit', 'success', EARLIER),
-        requiredCheck('unit', 'failure', LATER),
+        requiredCheck('unit', 'success', EARLIER_CHECK_STARTED_AT),
+        requiredCheck('unit', 'failure', LATER_CHECK_STARTED_AT),
       ],
     },
     ciFailing: true,
@@ -208,8 +219,16 @@ const CASES: readonly {
     pr: {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [
-        { ...requiredCheck('check-label', 'success', LATER), kind: 'CheckRun', databaseId: 12 },
-        { ...requiredCheck('check-label', 'failure', LATER), kind: 'CheckRun', databaseId: 11 },
+        {
+          ...requiredCheck('check-label', 'success', LATER_CHECK_STARTED_AT),
+          kind: 'CheckRun',
+          databaseId: 12,
+        },
+        {
+          ...requiredCheck('check-label', 'failure', LATER_CHECK_STARTED_AT),
+          kind: 'CheckRun',
+          databaseId: 11,
+        },
       ],
     },
     ciFailing: false,
@@ -221,8 +240,16 @@ const CASES: readonly {
     pr: {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [
-        { ...requiredCheck('unit', 'failure', LATER), kind: 'CheckRun', databaseId: 12 },
-        { ...requiredCheck('unit', 'success', LATER), kind: 'CheckRun', databaseId: 11 },
+        {
+          ...requiredCheck('unit', 'failure', LATER_CHECK_STARTED_AT),
+          kind: 'CheckRun',
+          databaseId: 12,
+        },
+        {
+          ...requiredCheck('unit', 'success', LATER_CHECK_STARTED_AT),
+          kind: 'CheckRun',
+          databaseId: 11,
+        },
       ],
     },
     ciFailing: true,
@@ -234,8 +261,14 @@ const CASES: readonly {
     pr: {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [
-        { ...requiredCheck('codecov/patch', 'failure', LATER), kind: 'StatusContext' },
-        { ...requiredCheck('codecov/patch', 'success', LATER), kind: 'StatusContext' },
+        {
+          ...requiredCheck('codecov/patch', 'failure', LATER_CHECK_STARTED_AT),
+          kind: 'StatusContext',
+        },
+        {
+          ...requiredCheck('codecov/patch', 'success', LATER_CHECK_STARTED_AT),
+          kind: 'StatusContext',
+        },
       ],
     },
     ciFailing: true,
@@ -246,7 +279,10 @@ const CASES: readonly {
     name: 'a required check failed in a run without a start time and passed in a run with one',
     pr: {
       statusCheckRollup: 'FAILURE',
-      headCheckRuns: [requiredCheck('unit', 'failure'), requiredCheck('unit', 'success', LATER)],
+      headCheckRuns: [
+        requiredCheck('unit', 'failure'),
+        requiredCheck('unit', 'success', LATER_CHECK_STARTED_AT),
+      ],
     },
     ciFailing: true,
     labelOnlyFailure: false,
@@ -257,8 +293,12 @@ const CASES: readonly {
     pr: {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [
-        { ...requiredCheck('unit', 'failure', EARLIER), kind: 'CheckRun', databaseId: 11 },
-        { ...requiredCheck('unit', 'success', LATER), kind: 'StatusContext' },
+        {
+          ...requiredCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+          kind: 'CheckRun',
+          databaseId: 11,
+        },
+        { ...requiredCheck('unit', 'success', LATER_CHECK_STARTED_AT), kind: 'StatusContext' },
       ],
     },
     ciFailing: true,
@@ -335,5 +375,232 @@ for (const { name, pr, otherPullRequests, ciFailing, labelOnlyFailure, summary }
     };
     assert.deepEqual(ciFailingPredicate(pullRequest, context), { holds: ciFailing, summary });
     assert.equal(labelOnlyFailurePredicate(pullRequest, context), labelOnlyFailure);
+  });
+}
+
+// The label gate failed in the two runs that started before a maintainer
+// added the changelog label, and it passed in the run that the label
+// started. GitHub keeps the rollup of such a commit at FAILURE.
+const LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES: HeadCheckRun[] = [
+  requiredCheck('check-label', 'failure', EARLIEST_CHECK_STARTED_AT),
+  requiredCheck('check-label', 'failure', EARLIER_CHECK_STARTED_AT),
+  requiredCheck('check-label', 'success', LATER_CHECK_STARTED_AT),
+];
+
+const ROLLUP_FAILING_CASES: readonly {
+  name: string;
+  pr: Pick<PullRequest, 'statusCheckRollup' | 'headCheckRuns' | 'headCheckRunsTruncated'>;
+  rollupFailing: boolean;
+  summary: string;
+}[] = [
+  {
+    name: 'the only failed runs of a check were followed by a passing run of it',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES,
+        requiredCheck('unit', 'success'),
+      ],
+    },
+    rollupFailing: false,
+    summary: 'No CI check is failing',
+  },
+  {
+    name: 'an optional check fails in its latest run beside a check that passed after it failed',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES,
+        optionalCheck('Coverage Gate', 'success', EARLIER_CHECK_STARTED_AT),
+        optionalCheck('Coverage Gate', 'failure', LATER_CHECK_STARTED_AT),
+      ],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: Coverage Gate',
+  },
+  {
+    name: 'a check passed and then failed on the same commit',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('unit', 'failure', LATER_CHECK_STARTED_AT),
+        requiredCheck('unit', 'success', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: unit',
+  },
+  {
+    name: 'a check run failed and a status of the same name passed later',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        {
+          ...requiredCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+          kind: 'CheckRun',
+          databaseId: 11,
+        },
+        { ...requiredCheck('unit', 'success', LATER_CHECK_STARTED_AT), kind: 'StatusContext' },
+      ],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: unit',
+  },
+  {
+    name: 'more checks fail than a summary names',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('unit', 'failure'),
+        optionalCheck('lint', 'cancelled'),
+        requiredCheck('e2e', 'timed_out'),
+        optionalCheck('docs', 'failure'),
+      ],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: unit, lint, e2e and 1 more',
+  },
+  {
+    name: 'every check passes',
+    pr: {
+      statusCheckRollup: 'SUCCESS',
+      headCheckRuns: [requiredCheck('unit', 'success'), optionalCheck('lint', 'success')],
+    },
+    rollupFailing: false,
+    summary: 'No CI check is failing',
+  },
+  {
+    name: 'the pull request carries no list of checks and the rollup is FAILURE',
+    pr: { statusCheckRollup: 'FAILURE' },
+    rollupFailing: true,
+    summary: 'CI status rollup is FAILURE',
+  },
+  {
+    name: 'the pull request carries no list of checks and the rollup is SUCCESS',
+    pr: { statusCheckRollup: 'SUCCESS' },
+    rollupFailing: false,
+    summary: 'CI status rollup is SUCCESS',
+  },
+  {
+    // The checks that the list leaves out may include one that fails.
+    name: 'the list of checks is truncated and shows no failing check',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRunsTruncated: true,
+      headCheckRuns: LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES,
+    },
+    rollupFailing: true,
+    summary: 'CI status rollup is FAILURE',
+  },
+];
+
+for (const { name, pr, rollupFailing, summary } of ROLLUP_FAILING_CASES) {
+  test(`rollup_failing is ${rollupFailing} when ${name}`, () => {
+    assert.deepEqual(rollupFailingPredicate({ repo: REPO, ...pr } as PullRequest), {
+      holds: rollupFailing,
+      summary,
+      details: rollupFailing ? 'The checks of the latest commit failed.' : undefined,
+    });
+  });
+}
+
+const UNFINISHED_CHECK_RUN: HeadCheckRun = {
+  kind: 'CheckRun',
+  name: 'unit',
+  conclusion: null,
+  startedAt: LATER_CHECK_STARTED_AT,
+};
+
+const ROLLUP_PENDING_CASES: readonly {
+  name: string;
+  pr: Pick<PullRequest, 'statusCheckRollup' | 'headCheckRuns' | 'headCheckRunsTruncated'>;
+  rollupPending: boolean;
+}[] = [
+  {
+    name: 'the rollup is PENDING',
+    pr: { statusCheckRollup: 'PENDING' },
+    rollupPending: true,
+  },
+  {
+    name: 'the rollup is EXPECTED',
+    pr: { statusCheckRollup: 'EXPECTED' },
+    rollupPending: false,
+  },
+  {
+    name: 'the rollup is FAILURE and no check run is unfinished',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES,
+        requiredCheck('unit', 'success'),
+      ],
+    },
+    rollupPending: false,
+  },
+  {
+    name: 'a check run is unfinished under a rollup that is FAILURE only for superseded runs',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES, UNFINISHED_CHECK_RUN],
+    },
+    rollupPending: true,
+  },
+  {
+    // The list of checks does not tell a pending status from an expected
+    // one, and neither has a time bound.
+    name: 'a status has not reported under a rollup that is FAILURE only for superseded runs',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES,
+        {
+          kind: 'StatusContext',
+          name: 'codecov/patch',
+          conclusion: null,
+          startedAt: LATER_CHECK_STARTED_AT,
+        },
+      ],
+    },
+    rollupPending: false,
+  },
+  {
+    name: 'a check run is unfinished beside a check that fails in its latest run',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [optionalCheck('Coverage Gate', 'failure'), UNFINISHED_CHECK_RUN],
+    },
+    rollupPending: false,
+  },
+  {
+    name: 'an unfinished check run was followed by a check run of the same name that passed',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES,
+        { ...UNFINISHED_CHECK_RUN, startedAt: EARLIER_CHECK_STARTED_AT, databaseId: 11 },
+        { ...UNFINISHED_CHECK_RUN, conclusion: 'success', databaseId: 12 },
+      ],
+    },
+    rollupPending: false,
+  },
+  {
+    name: 'a check run is unfinished in a truncated list of checks',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRunsTruncated: true,
+      headCheckRuns: [...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES, UNFINISHED_CHECK_RUN],
+    },
+    rollupPending: false,
+  },
+  {
+    name: 'a check run is unfinished under a rollup that is EXPECTED',
+    pr: { statusCheckRollup: 'EXPECTED', headCheckRuns: [UNFINISHED_CHECK_RUN] },
+    rollupPending: false,
+  },
+];
+
+for (const { name, pr, rollupPending } of ROLLUP_PENDING_CASES) {
+  test(`rollup_pending is ${rollupPending} when ${name}`, () => {
+    assert.equal(rollupPendingPredicate({ repo: REPO, ...pr } as PullRequest), rollupPending);
   });
 }

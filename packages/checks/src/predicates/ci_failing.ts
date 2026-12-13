@@ -13,8 +13,9 @@ const LABEL_GATE_PATTERNS = [/check.?label/i, /verify.?pr.?label/i, /label.?chec
 // fails on a pull request without one.
 const CHANGELOG_LABEL_PREFIX = 'changelog:';
 
-// Conclusions that mean "this check is actively broken". null means
-// in-progress/skipped/neutral — not a failure. 'success' is not failing.
+// Conclusions that mean "this check is actively broken". A check without a
+// conclusion has not finished, and 'skipped', 'neutral' and 'success' are
+// not failing.
 const FAILING_CONCLUSIONS = new Set([
   'failure',
   'action_required',
@@ -26,6 +27,8 @@ const FAILING_CONCLUSIONS = new Set([
 // A summary names at most this many checks, because the triage report and the
 // comment of the weekly digest show it on one line.
 const MAX_CHECKS_NAMED_IN_SUMMARY = 3;
+
+const ROLLUP_FAILING_DETAILS = 'The checks of the latest commit failed.';
 
 function isLabelGate(name: string): boolean {
   return LABEL_GATE_PATTERNS.some((re) => re.test(name));
@@ -186,16 +189,35 @@ export function labelOnlyFailurePredicate(pr: PullRequest, context: PredicateCon
   return areAllLabelGates(requiredChecks.filter(isFailing));
 }
 
-// `rollup_failing` holds for any failed check, required or not, because it
-// reads only the rollup state, which the list query returns.
-export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
+function rollupFailingOfRollup(pr: PullRequest): BaseFactValue {
   const holds = isRollupFailing(pr.statusCheckRollup);
   return {
     holds,
     summary: pr.statusCheckRollup
       ? `CI status rollup is ${pr.statusCheckRollup}`
       : 'No CI status checks reported',
-    details: holds ? 'The checks of the latest commit failed.' : undefined,
+    details: holds ? ROLLUP_FAILING_DETAILS : undefined,
+  };
+}
+
+// A truncated list may leave out a check that fails, so it decides nothing.
+function failingChecksOfCompleteList(pr: PullRequest): HeadCheckRun[] | undefined {
+  if (pr.headCheckRuns === undefined || pr.headCheckRunsTruncated === true) return undefined;
+  return latestOfEachName(pr.headCheckRuns).filter(isFailing);
+}
+
+// GitHub keeps the rollup failing after a failed check passed in a later
+// run, so the rollup decides only when the list of checks cannot.
+export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
+  const failingChecks = failingChecksOfCompleteList(pr);
+  if (failingChecks === undefined) return rollupFailingOfRollup(pr);
+  if (failingChecks.length === 0) {
+    return { holds: false, summary: 'No CI check is failing', details: undefined };
+  }
+  return {
+    holds: true,
+    summary: `CI check(s) failing: ${summaryOfNames(failingChecks)}`,
+    details: ROLLUP_FAILING_DETAILS,
   };
 }
 
@@ -204,8 +226,26 @@ export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
 // required check that never reports leaves the rollup at EXPECTED for days,
 // and a `stale` label that was kept for that time would be old enough to
 // close the pull request.
+//
+// GitHub reports a failing rollup, and not PENDING, while a check is
+// running on a commit that has a failed check run.
 export function rollupPendingPredicate(pr: PullRequest): boolean {
-  return pr.statusCheckRollup === 'PENDING';
+  return (
+    pr.statusCheckRollup === 'PENDING' ||
+    (failingChecksOfCompleteList(pr)?.length === 0 && hasUnfinishedCheckRunUnderFailingRollup(pr))
+  );
+}
+
+// A check run has a conclusion exactly when it has completed. A status
+// without one is pending or expected, which the list of checks does not
+// tell apart, and neither has a time bound.
+export function hasUnfinishedCheckRunUnderFailingRollup(pr: PullRequest): boolean {
+  return (
+    isRollupFailing(pr.statusCheckRollup) &&
+    latestOfEachName(pr.headCheckRuns ?? []).some(
+      (check) => check.kind === 'CheckRun' && check.conclusion === null,
+    )
+  );
 }
 
 export function hasChangelogLabelPredicate(pr: PullRequest): boolean {
