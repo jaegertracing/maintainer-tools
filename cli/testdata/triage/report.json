@@ -915,7 +915,6 @@
             "dependencyBot": false,
             "firstTimer": false,
             "hideReasons": [
-              "hide:no_approved_issue",
               "hide:maintainer_spoke_last"
             ],
             "maintainerEngaged": true,
@@ -930,7 +929,6 @@
           "number": 10,
           "pullRequestsOfSameIssue": [],
           "reasons": [
-            "hide:no_approved_issue",
             "hide:maintainer_spoke_last"
           ]
         },
@@ -1009,7 +1007,6 @@
             "dependencyBot": false,
             "firstTimer": false,
             "hideReasons": [
-              "hide:no_approved_issue",
               "hide:maintainer_spoke_last",
               "hide:unresolved_from_reviewer",
               "changes-requested"
@@ -1028,7 +1025,6 @@
           "number": 11,
           "pullRequestsOfSameIssue": [],
           "reasons": [
-            "hide:no_approved_issue",
             "hide:maintainer_spoke_last",
             "hide:unresolved_from_reviewer"
           ]

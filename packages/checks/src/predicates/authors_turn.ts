@@ -1,4 +1,4 @@
-// The predicate of the turn policy: it is the turn of the author when a
+// The predicates of the turn policy. It is the turn of the author when a
 // maintainer spoke after the author last acted. A maintainer speaks with a
 // comment or with a review that is not an approval. An approval supersedes
 // what the same maintainer said before it. The author acts with a comment, a
@@ -28,10 +28,7 @@ export function commitsOfAuthor(pr: PullRequest): PullRequest['commits'] {
   );
 }
 
-export function maintainerSpokeLastPredicate(
-  pr: PullRequest,
-  context: PredicateContext,
-): BaseFactValue {
+function conversationOf(pr: PullRequest, context: PredicateContext) {
   const author = pr.author?.login;
   const isAuthor = (login: string | null): boolean =>
     login !== null && author !== undefined && sameLogin(login, author);
@@ -42,28 +39,46 @@ export function maintainerSpokeLastPredicate(
   const commentsOfPeople = pr.comments.filter(
     (comment) => comment.body === undefined || !isPolicyComment(comment.body),
   );
+  return {
+    isAuthor,
+    commentsOfPeople,
+    commentsOfMaintainers: commentsOfPeople.filter((comment) => isMaintainer(comment.author)),
+    reviewsOfMaintainers: pr.reviews.filter((review) => isMaintainer(review.author)),
+  };
+}
+
+export function maintainerTookPartPredicate(pr: PullRequest, context: PredicateContext): boolean {
+  const { commentsOfMaintainers, reviewsOfMaintainers } = conversationOf(pr, context);
+  return commentsOfMaintainers.length > 0 || reviewsOfMaintainers.length > 0;
+}
+
+export function maintainerSpokeLastPredicate(
+  pr: PullRequest,
+  context: PredicateContext,
+): BaseFactValue {
+  const { isAuthor, commentsOfPeople, commentsOfMaintainers, reviewsOfMaintainers } =
+    conversationOf(pr, context);
 
   // An approval asks nothing of the author.
   const approvals = pr.reviews.filter((review) => review.state === 'APPROVED');
-  const isSupersededByApproval = (login: string, time: string): boolean =>
+  const isSupersededByApproval = (login: string | null, time: string): boolean =>
     approvals.some(
       (approval) =>
         approval.author !== null &&
+        login !== null &&
         sameLogin(approval.author, login) &&
         Date.parse(approval.submittedAt) > Date.parse(time),
     );
-  const isStandingMaintainerActivity = (login: string | null, time: string): boolean =>
-    login !== null && isMaintainer(login) && !isSupersededByApproval(login, time);
 
   const lastMaintainerActivityAt = latestTime([
-    ...commentsOfPeople
-      .filter((comment) => isStandingMaintainerActivity(comment.author, comment.createdAt))
+    ...commentsOfMaintainers
+      .filter((comment) => !isSupersededByApproval(comment.author, comment.createdAt))
       .map((comment) => comment.createdAt),
-    ...pr.reviews
+    ...reviewsOfMaintainers
       .filter(
         (review) =>
           (review.state === 'CHANGES_REQUESTED' || review.state === 'COMMENTED') &&
-          isStandingMaintainerActivity(review.author, review.submittedAt),
+          !isSupersededByApproval(review.author, review.submittedAt),
       )
       .map((review) => review.submittedAt),
   ]);

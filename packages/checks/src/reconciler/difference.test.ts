@@ -463,10 +463,101 @@ for (const { name, pr, others, mergedCounts, changes: expected } of idleCases) {
   });
 }
 
+const CHANGELOG_LABEL = 'changelog:bugfix-or-minor-feature';
+
+function commentOf(author: string, days: number): Comment {
+  return { id: `${author}-${days}`, author, authorIsBot: false, createdAt: daysAgo(days) };
+}
+
+const CHANGES_OF_QUIET_PR_OWING_ISSUE = [
+  'add label missing-issue',
+  'add label stale',
+  'add label waiting-for-author',
+  'create comment',
+];
+const authorOwesIssueCases: {
+  name: string;
+  pr: PullRequest;
+  changes: string[];
+  announcesClosing: boolean;
+}[] = [
+  {
+    name: 'in which no maintainer took part is stale and waits for its author',
+    pr: pullRequest({ ...withoutIssue, ...quietFor(15) }),
+    changes: CHANGES_OF_QUIET_PR_OWING_ISSUE,
+    announcesClosing: true,
+  },
+  {
+    name: 'whose author answered a maintainer is neither stale nor waiting for its author',
+    pr: pullRequest({
+      ...withoutIssue,
+      ...quietFor(30),
+      comments: [commentOf('maintainer', 20), commentOf('contributor', 16)],
+    }),
+    changes: ['add label missing-issue', 'create comment'],
+    announcesClosing: false,
+  },
+  {
+    name: 'that a maintainer approved is neither stale nor waiting for its author',
+    pr: pullRequest({
+      ...withoutIssue,
+      ...quietFor(30),
+      reviews: [{ author: 'maintainer', state: 'APPROVED', submittedAt: daysAgo(20) }],
+    }),
+    changes: ['add label missing-issue', 'create comment'],
+    announcesClosing: false,
+  },
+  {
+    name: 'with a changelog label is neither stale nor waiting for its author',
+    pr: pullRequest({ ...withoutIssue, ...quietFor(15), labels: [CHANGELOG_LABEL] }),
+    changes: ['add label missing-issue', 'create comment'],
+    announcesClosing: false,
+  },
+  {
+    name: 'on which a maintainer spoke last is stale and waits for its author',
+    pr: pullRequest({ ...withoutIssue, ...quietFor(30), comments: [commentOf('maintainer', 15)] }),
+    changes: CHANGES_OF_QUIET_PR_OWING_ISSUE,
+    announcesClosing: true,
+  },
+  {
+    name: 'that got stale 8 days ago, although its author had answered a maintainer, loses stale and stays open',
+    pr: pullRequest({
+      ...expiredWithoutIssue,
+      comments: [
+        commentOf('maintainer', 25),
+        commentOf('contributor', 24),
+        reconcilerComment('c1', 8, EARLIER_NOTICE),
+      ],
+    }),
+    changes: ['remove label stale', 'remove label waiting-for-author', 'edit comment c1'],
+    announcesClosing: false,
+  },
+];
+
+for (const { name, pr, changes: expected, announcesClosing } of authorOwesIssueCases) {
+  test(`a quiet pull request without an issue ${name}`, () => {
+    assert.deepEqual(changes(pr), expected);
+    assert.equal(/closed/.test(plan(pr).comment!), announcesClosing);
+  });
+}
+
+test('a pull request without an issue on which a maintainer spoke 5 days ago waits for its author and is told of no closing', () => {
+  const pr = pullRequest({
+    ...withoutIssue,
+    ...quietFor(30),
+    comments: [commentOf('maintainer', 5)],
+  });
+  assert.deepEqual(changes(pr), [
+    'add label missing-issue',
+    'add label waiting-for-author',
+    'create comment',
+  ]);
+  assert.doesNotMatch(plan(pr).comment!, /closed/);
+});
+
 // A pull request that meets the issue policy and on which no maintainer
 // spoke, so that only the rollup of its head commit and its mergeable state
 // can make it idle. Nobody has acted on it for 30 days.
-const CHANGELOG_LABEL = 'changelog:bugfix-or-minor-feature';
 const withRedRollup: Partial<PullRequest> = {
   ...quietFor(30),
   statusCheckRollup: 'FAILURE',

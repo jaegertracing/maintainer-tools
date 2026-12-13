@@ -26,57 +26,86 @@ const README_FILE = 'README.md';
 // it free.
 type MergedRow = string;
 
-function withBaseFactValue(mergedRow: MergedRow, index: number, value: '1' | '0'): MergedRow {
-  return mergedRow.slice(0, index) + value + mergedRow.slice(index + 1);
-}
-
-function freeBaseFactIndices(mergedRow: MergedRow): number[] {
-  return [...mergedRow].flatMap((character, index) => (character === '-' ? [index] : []));
-}
+const CHARACTERS_OF_MERGED_ROW = '01-';
+const FREE_DIGIT = CHARACTERS_OF_MERGED_ROW.indexOf('-');
+const OutputValue = { Unknown: 0, No: 1, Yes: 2, Both: 3 };
 
 // `mergedRows()` returns merged rows that together cover every combination,
 // and the output has one value within each. It splits a merged row in which
 // the output has both values on one base fact, choosing the base fact that
 // gives the fewest merged rows.
+//
+// Inside, a merged row is a number with one digit in base 3 for each base
+// fact, and what is known of a merged row is kept in arrays that the number
+// indexes. An output of 16 base facts has 3^16 merged rows, which is more
+// entries than a Map holds.
 function mergedRows(
   baseFactCount: number,
   holdsByCombination: Map<MergedRow, boolean>,
 ): MergedRow[] {
-  const valueByMergedRow = new Map<MergedRow, boolean | undefined>();
-  const outputValueIn = (mergedRow: MergedRow): boolean | undefined => {
-    const index = mergedRow.indexOf('-');
-    if (index < 0) return holdsByCombination.get(mergedRow);
-    if (!valueByMergedRow.has(mergedRow)) {
-      const whenTrue = outputValueIn(withBaseFactValue(mergedRow, index, '1'));
-      const whenFalse = outputValueIn(withBaseFactValue(mergedRow, index, '0'));
-      valueByMergedRow.set(mergedRow, whenTrue === whenFalse ? whenTrue : undefined);
+  const placeValues = Array.from({ length: baseFactCount }, (_, index) => 3 ** index);
+  const digitAt = (mergedRowNumber: number, index: number): number =>
+    Math.floor(mergedRowNumber / placeValues[index]!) % 3;
+  const withBaseFactValue = (mergedRowNumber: number, index: number, value: 0 | 1): number =>
+    mergedRowNumber - (FREE_DIGIT - value) * placeValues[index]!;
+  const freeBaseFactIndices = (mergedRowNumber: number): number[] =>
+    placeValues.flatMap((_, index) =>
+      digitAt(mergedRowNumber, index) === FREE_DIGIT ? [index] : [],
+    );
+  const numberOf = (mergedRow: MergedRow): number =>
+    [...mergedRow].reduce(
+      (sum, character, index) =>
+        sum + CHARACTERS_OF_MERGED_ROW.indexOf(character) * placeValues[index]!,
+      0,
+    );
+  const textOf = (mergedRowNumber: number): MergedRow =>
+    placeValues
+      .map((_, index) => CHARACTERS_OF_MERGED_ROW[digitAt(mergedRowNumber, index)])
+      .join('');
+
+  const mergedRowCount = 3 ** baseFactCount;
+  const outputValues = new Uint8Array(mergedRowCount);
+  for (const [combination, holds] of holdsByCombination) {
+    outputValues[numberOf(combination)] = holds ? OutputValue.Yes : OutputValue.No;
+  }
+  const outputValueIn = (mergedRowNumber: number): number => {
+    if (outputValues[mergedRowNumber] === OutputValue.Unknown) {
+      const index = freeBaseFactIndices(mergedRowNumber)[0]!;
+      const whenTrue = outputValueIn(withBaseFactValue(mergedRowNumber, index, 1));
+      const whenFalse = outputValueIn(withBaseFactValue(mergedRowNumber, index, 0));
+      outputValues[mergedRowNumber] = whenTrue === whenFalse ? whenTrue : OutputValue.Both;
     }
-    return valueByMergedRow.get(mergedRow);
+    return outputValues[mergedRowNumber]!;
   };
-  const splitByMergedRow = new Map<MergedRow, { count: number; index: number }>();
-  const mergedRowCountOf = (mergedRow: MergedRow): number => {
-    if (outputValueIn(mergedRow) !== undefined) return 1;
-    if (!splitByMergedRow.has(mergedRow)) {
+  // `splitCounts` holds the fewest merged rows that a merged row with both
+  // output values splits into, and `splitIndices` holds the base fact of
+  // that split.
+  const splitCounts = new Uint32Array(mergedRowCount);
+  const splitIndices = new Uint8Array(mergedRowCount);
+  const mergedRowCountOf = (mergedRowNumber: number): number => {
+    if (outputValueIn(mergedRowNumber) !== OutputValue.Both) return 1;
+    if (splitCounts[mergedRowNumber] === 0) {
       let bestSplit = { count: Infinity, index: -1 };
-      for (const index of freeBaseFactIndices(mergedRow)) {
+      for (const index of freeBaseFactIndices(mergedRowNumber)) {
         const count =
-          mergedRowCountOf(withBaseFactValue(mergedRow, index, '1')) +
-          mergedRowCountOf(withBaseFactValue(mergedRow, index, '0'));
+          mergedRowCountOf(withBaseFactValue(mergedRowNumber, index, 1)) +
+          mergedRowCountOf(withBaseFactValue(mergedRowNumber, index, 0));
         if (count < bestSplit.count) bestSplit = { count, index };
       }
-      splitByMergedRow.set(mergedRow, bestSplit);
+      splitCounts[mergedRowNumber] = bestSplit.count;
+      splitIndices[mergedRowNumber] = bestSplit.index;
     }
-    return splitByMergedRow.get(mergedRow)!.count;
+    return splitCounts[mergedRowNumber]!;
   };
-  const mergedRowsOf = (mergedRow: MergedRow): MergedRow[] => {
-    if (mergedRowCountOf(mergedRow) === 1) return [mergedRow];
-    const { index } = splitByMergedRow.get(mergedRow)!;
+  const mergedRowsOf = (mergedRowNumber: number): number[] => {
+    if (mergedRowCountOf(mergedRowNumber) === 1) return [mergedRowNumber];
+    const index = splitIndices[mergedRowNumber]!;
     return [
-      ...mergedRowsOf(withBaseFactValue(mergedRow, index, '1')),
-      ...mergedRowsOf(withBaseFactValue(mergedRow, index, '0')),
+      ...mergedRowsOf(withBaseFactValue(mergedRowNumber, index, 1)),
+      ...mergedRowsOf(withBaseFactValue(mergedRowNumber, index, 0)),
     ];
   };
-  return mergedRowsOf('-'.repeat(baseFactCount));
+  return mergedRowsOf(mergedRowCount - 1).map(textOf);
 }
 
 // Returns the rules of the derived facts among `facts`, and of the derived

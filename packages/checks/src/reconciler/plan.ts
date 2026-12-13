@@ -2,7 +2,7 @@
 // holds the labels that the reconciler owns, the text of the comment, and
 // whether the pull request is closed.
 
-import { authorOwesPush, resolvedCommentWithheld } from '../policy.js';
+import { authorOwesIssue, authorOwesPush, resolvedCommentWithheld } from '../policy.js';
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
 import { plannedOutputsOf, supportingFacts } from '../rules/evaluate.js';
 import type { Verdict } from '../rules/evaluate.js';
@@ -42,20 +42,20 @@ export interface Plan {
 }
 
 // The sentence that tells the author when the pull request will be closed.
-// A pull request without an approved issue is told before it is `stale`,
+// A pull request whose author owes an issue is told before it is `stale`,
 // because otherwise its author first reads of a closing when the notice
 // period has started.
 function closingNotice(
   pr: PullRequest,
+  verdict: Verdict,
   labels: readonly OwnedLabel[],
   ages: PolicyAges,
 ): string | undefined {
   if (labels.includes('stale')) {
     return `This pull request is closed ${ages.idleCloseDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`;
   }
-  const needsIssue = labels.includes('missing-issue') || labels.includes('unapproved-issue');
   // A pull request with `do-not-expire` is never closed.
-  if (needsIssue && !doNotExpirePredicate(pr)) {
+  if (verdict.holds(authorOwesIssue) && !doNotExpirePredicate(pr)) {
     return `While it has no approved issue, this pull request is labelled \`stale\` after ${ages.idleNoticeDays} days without a comment or a push, and it is closed ${ages.idleCloseDays} days after that.`;
   }
   return undefined;
@@ -88,7 +88,7 @@ function commentBody(
         '',
         ...reasons,
         '',
-        closingNotice(pr, labels, ages) ?? '',
+        closingNotice(pr, verdict, labels, ages) ?? '',
       ];
   return [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n').trimEnd();
 }

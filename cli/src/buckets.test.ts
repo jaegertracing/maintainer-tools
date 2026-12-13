@@ -625,6 +625,33 @@ test('it is not the turn of a dependency bot when a maintainer commented after t
   assert.ok(!result.flags.includes('AUTHORS-TURN'));
 });
 
+const authorOwesNoIssueCases: Array<[string, Partial<PullRequest>]> = [
+  [
+    'whose author answered a maintainer',
+    {
+      comments: [
+        { author: 'writer', createdAt: hoursAgo(3) },
+        { author: 'contributor', createdAt: hoursAgo(2) },
+      ],
+    },
+  ],
+  ['with a changelog label', { labels: ['changelog:bugfix-or-minor-feature'] }],
+];
+
+for (const [name, overrides] of authorOwesNoIssueCases) {
+  test(`a PR without an issue ${name} is flagged and not hidden`, () => {
+    const result = classify(pullRequest({ linkedIssues: [], ...overrides }), {
+      ...contextWithCollaborators,
+      codeownerPaths: [],
+    });
+
+    assert.equal(result.bucket, 'fyi');
+    assert.deepEqual(result.facets.hideReasons, []);
+    assert.ok(result.flags.includes('NO-APPROVED-ISSUE'));
+    assert.ok(!result.flags.includes('AUTHORS-TURN'));
+  });
+}
+
 test('it is the turn of no author when the collaborators were not gathered', () => {
   const result = classify(pullRequest(commentedBy('writer', 0.5)), context);
 
