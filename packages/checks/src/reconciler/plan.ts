@@ -2,7 +2,12 @@
 // holds the labels that the reconciler owns, the text of the comment, and
 // whether the pull request is closed.
 
-import { authorOwesIssue, authorOwesPush, resolvedCommentWithheld } from '../policy.js';
+import {
+  authorOwesIssue,
+  authorOwesPush,
+  commentEditWithheld,
+  resolvedCommentWithheld,
+} from '../policy.js';
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
 import { plannedOutputsOf, supportingFacts } from '../rules/evaluate.js';
 import type { Verdict } from '../rules/evaluate.js';
@@ -33,9 +38,11 @@ export interface Plan {
   // Whether `resolved_comment_withheld` holds: GitHub has not settled an
   // input of the run, so the comment that nothing blocks the pull request
   // waits, or the author is a dependency bot, which never gets it. Only
-  // that comment is withheld: a planned comment is still posted or edited,
-  // and the notice is still minimized when the author owes a push.
+  // that comment is withheld: a planned comment is still posted, and the
+  // notice is still minimized when the author owes a push.
   isResolvedCommentWithheld: boolean;
+  // Whether `comment_edit_withheld` holds.
+  isCommentEditWithheld: boolean;
   // Why each output of the plan holds, as the premises of the reasons that
   // held, for the report.
   reasons: Record<string, string[]>;
@@ -93,6 +100,16 @@ function commentBody(
   return [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n').trimEnd();
 }
 
+export function commentFactsOf(
+  verdict: Verdict,
+): Pick<Plan, 'authorOwesPush' | 'isResolvedCommentWithheld' | 'isCommentEditWithheld'> {
+  return {
+    authorOwesPush: verdict.holds(authorOwesPush),
+    isResolvedCommentWithheld: verdict.holds(resolvedCommentWithheld),
+    isCommentEditWithheld: verdict.holds(commentEditWithheld),
+  };
+}
+
 // `ages` are the ages that the verdict was decided with, for the deadlines
 // that the comment states.
 export function planOf(pr: PullRequest, verdict: Verdict, ages: PolicyAges): Plan {
@@ -105,8 +122,7 @@ export function planOf(pr: PullRequest, verdict: Verdict, ages: PolicyAges): Pla
     labels,
     comment: hasComment ? commentBody(pr, verdict, labels, ages) : null,
     shouldClose,
-    authorOwesPush: verdict.holds(authorOwesPush),
-    isResolvedCommentWithheld: verdict.holds(resolvedCommentWithheld),
+    ...commentFactsOf(verdict),
     reasons,
   };
 }

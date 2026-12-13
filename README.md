@@ -551,10 +551,7 @@ of the reconciler lacks `ages` and `baseFacts`.
 The command replays the rules over the reports, to get the plans that the
 runs would have had in write mode. A run in write mode leaves on the PR
 the labels of its plan, so the next run finds them there, and a shadow
-run finds none. For each run of a PR the command therefore calls
-`planGivenLabels()` with the `baseFacts` of the report, the labels of the
-plan that the replay gave for the run before as `carriedLabels`, and an
-answer for each fact that reads the age of a label. Such a fact holds when
+run finds none. A fact that reads the age of a label holds when
 the plans of the replay have had its label without a break for the number
 of days that the rule set declares for the fact. The rule set gives that
 number from the `ages` of the report. The first
@@ -581,13 +578,20 @@ call, so several such runs take several calls. A later call of
 directory is deleted again after each download, until GitHub no longer
 keeps the report.
 
-The second cost is that `planGivenLabels()` gives the presence of a
+The second cost is that the rules give the presence of a
 comment and not its text. The command takes the text from the report: it
 compares the `plan.comment` of two runs that follow each other, and only
 where each report plans the same labels and the same closing as the
 replay, because the text of a comment names both.
 
-The command prints, for each PR whose plan changed between two runs or
+The output starts with a table of the changes that the runs after the
+first run of each PR would have made in write mode: labels added and
+removed, comments created and edited, and closings, each with the number
+of PRs that it falls on. One column counts the changes of the runs in
+which `updatedAt` or the head commit of the PR differs from the run
+before, and the other the changes of the runs in which neither does.
+
+The command then prints, for each PR whose plan changed between two runs or
 that has a finding, one line for the first run and one line for each run
 in which the labels, the text of the comment or the closing changed. A
 line shows the labels, whether a comment is planned, and the closing. A

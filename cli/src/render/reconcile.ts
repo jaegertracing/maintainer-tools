@@ -19,7 +19,7 @@ import type {
   Reconciliation,
 } from '@jaegertracing/maintainer-tools-checks';
 
-const CHANGE_KINDS: readonly Change['kind'][] = [
+export const CHANGE_KINDS: readonly Change['kind'][] = [
   'add label',
   'remove label',
   'create comment',
@@ -152,8 +152,8 @@ export interface ReconcileReportEntry {
   // The value of every base fact of the rule set, by the name of the fact,
   // as `Reconciliation.baseFacts` defines them.
   baseFacts: BaseFacts;
-  // The plan without `isResolvedCommentWithheld`, because the changes
-  // already show whether a comment is posted.
+  // The plan without the fields that follow from the `baseFacts` of the
+  // entry.
   plan: Pick<Plan, 'labels' | 'comment' | 'shouldClose' | 'authorOwesPush' | 'reasons'>;
   changes: Change[];
 }

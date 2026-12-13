@@ -2,8 +2,8 @@
 // plan changed between two runs or that has a finding, its plans in write
 // mode in the order of the runs and then its findings.
 
-import type { Finding, PlanHistory, ReplayedRun } from '../plan-history.js';
-import { labelList } from './reconcile.js';
+import type { Finding, PlanHistory, ReplayedChange, ReplayedRun } from '../plan-history.js';
+import { CHANGE_KINDS, labelList } from './reconcile.js';
 
 function commentPhrase(
   { hasComment, commentText }: ReplayedRun['plan'],
@@ -46,6 +46,44 @@ function findingLine(finding: Finding): string {
   }
 }
 
+function changeCountCell(
+  histories: readonly PlanHistory[],
+  isPullRequestChanged: boolean,
+  kind?: ReplayedChange['kind'],
+): string {
+  const changesByPullRequest = histories
+    .map(({ changes }) =>
+      changes.filter(
+        (change) =>
+          change.isPullRequestChanged === isPullRequestChanged &&
+          (kind === undefined || change.kind === kind),
+      ),
+    )
+    .filter((changes) => changes.length > 0);
+  return `${changesByPullRequest.flat().length} on ${changesByPullRequest.length} pull request(s)`;
+}
+
+function changeLines(histories: readonly PlanHistory[]): string[] {
+  const row = (name: string, kind?: ReplayedChange['kind']): string =>
+    `| ${name} | ${changeCountCell(histories, true, kind)} | ${changeCountCell(histories, false, kind)} |`;
+  const unknownCommentTextCounts = histories
+    .map(({ countOfRunsWithUnknownCommentText }) => countOfRunsWithUnknownCommentText)
+    .filter((count) => count > 0);
+  return [
+    '## Changes of the runs in write mode',
+    '',
+    'The changes that the runs after the first run of each pull request would have made in write mode, without the comments that a run minimizes. A change goes in the "Changed pull request" column when `updatedAt` or the head commit of the pull request differs from the run before.',
+    '',
+    '| Change | Changed pull request | Unchanged pull request |',
+    '| --- | --- | --- |',
+    ...CHANGE_KINDS.filter((kind) => kind !== 'minimize comment').map((kind) => row(kind, kind)),
+    row('any'),
+    '',
+    `In ${unknownCommentTextCounts.reduce((sum, count) => sum + count, 0)} run(s) of ${unknownCommentTextCounts.length} pull request(s) an edit of the comment cannot be counted. The report of such a run or of an earlier run plans other labels or another closing than a run in write mode, so the reports do not give the two texts of the comment to compare.`,
+    '',
+  ];
+}
+
 export function renderPlanHistoryMarkdown(histories: readonly PlanHistory[]): string {
   const runs = new Set(
     histories.flatMap(({ entries }) => entries.map((entry) => entry.observedAt)),
@@ -58,6 +96,7 @@ export function renderPlanHistoryMarkdown(histories: readonly PlanHistory[]): st
     '',
     `${runs.size} run(s), ${histories.length} pull request(s), of which ${historiesToPrint.length} have a plan that changed or a finding.`,
     '',
+    ...changeLines(histories),
     ...historiesToPrint.flatMap(({ entries, runsWithNewPlan, findings }) => [
       `## ${entries[0]!.repo}#${entries[0]!.number}`,
       '',
