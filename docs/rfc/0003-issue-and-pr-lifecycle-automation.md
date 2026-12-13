@@ -189,7 +189,7 @@ The reconciler does four things in one run, and only the last one changes GitHub
 
 ### Checks of the rule set
 
-**Decision tables.** A fact for which no reason holds is false, so a missing rule is silent. A generator therefore writes, for each output, one row for each combination of the base facts that the output depends on. The tables are committed under [`docs/decision-tables/`](../decision-tables/README.md), and the reviewer of a new rule reads its consequences as a diff. A table is also the one place that shows all the rules of an output.
+**Decision tables.** A fact for which no reason holds is false, so a missing rule is silent. A generator therefore writes, for each output, one row for each combination of the base facts that the output depends on. The tables are committed under [`docs/decision-tables/`](../decision-tables/README.md), and the reviewer of a new rule reads its consequences as a diff.
 
 **The startup check.** The reconciler checks its rule set when it loads, and a rule set that fails the check does not run. The check reports six kinds of defect:
 

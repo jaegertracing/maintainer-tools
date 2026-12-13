@@ -11,13 +11,20 @@ import type { RuleSetViolationKind } from './violations.js';
 // Each seeded case below adds one bad rule to the policy.
 function validPolicy() {
   const policy = new Policy();
-  const dcoMissing = policy.baseFact('dco_missing', () => true, { changedBy: 'author' });
-  const ciFailing = policy.baseFact('ci_failing', () => true, { changedBy: 'author' });
+  const dcoMissing = policy.baseFact('dco_missing', () => true, {
+    changedBy: 'author',
+    description: '',
+  });
+  const ciFailing = policy.baseFact('ci_failing', () => true, {
+    changedBy: 'author',
+    description: '',
+  });
   const labelOnlyFailure = policy.baseFact('label_only_failure', () => true, {
     changedBy: 'maintainer',
+    description: '',
   });
-  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author' });
-  const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time' });
+  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author', description: '' });
+  const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time', description: '' });
   const ciFailingNotLabelOnly = policy
     .derivedFact('ci_failing_not_label_only')
     .when(ciFailing)
@@ -28,7 +35,7 @@ function validPolicy() {
   const staleLabelOutput = policy.label('stale').when(quiet);
   const staleLabelOld = policy.labelAge('stale_label_old', {
     of: [staleLabelOutput],
-    days: () => 14,
+    age: 'idleNoticeDays',
   });
   const quietExpired = policy.derivedFact('quiet_expired').when(quiet, staleLabelOld);
   policy.close.when(quietExpired);
@@ -36,7 +43,10 @@ function validPolicy() {
   const unapprovedIssueLabel = policy.label('unapproved-issue').when(dcoMissing, ciFailing);
   policy.exclusive(missingIssueLabel, unapprovedIssueLabel);
   const staleLabel = policy.labelCarried('stale_label', { of: staleLabelOutput });
-  const mergeableUnknown = policy.baseFact('mergeable_unknown', () => true, { changedBy: 'time' });
+  const mergeableUnknown = policy.baseFact('mergeable_unknown', () => true, {
+    changedBy: 'time',
+    description: '',
+  });
   const staleKept = policy.derivedFact('stale_kept').when(dcoMissing, staleLabel, mergeableUnknown);
   staleLabelOutput.when(staleKept);
   return {
@@ -88,7 +98,7 @@ const SEEDED_VIOLATIONS: readonly SeededViolation[] = [
     kind: 'rule that never holds',
     addBadRule: ({ policy }) =>
       policy.triageHidden.when(
-        new Policy().baseFact('needs_issue', () => true, { changedBy: 'author' }),
+        new Policy().baseFact('needs_issue', () => true, { changedBy: 'author', description: '' }),
       ),
     ruleInError: 'needs_issue ⇒ triage_hidden',
   },
@@ -177,16 +187,16 @@ test('the startup check accepts a rule set without a violation', () => {
 
 test('the startup check accepts a fact that no rule reads', () => {
   const policy = new Policy();
-  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author' });
+  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author', description: '' });
   policy.triageHidden.when(quiet);
-  policy.baseFact('month_old', () => true, { changedBy: 'time' });
+  policy.baseFact('month_old', () => true, { changedBy: 'time', description: '' });
   policy.derivedFact('blocked').when(quiet);
   assertRuleSetIsValid(loadRuleSet(policy));
 });
 
 test('the startup check rejects a derived fact that never holds', () => {
   const policy = new Policy();
-  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author' });
+  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author', description: '' });
   policy.derivedFact('blocked').when(quiet).unless(quiet);
   assert.throws(
     () => assertRuleSetIsValid(loadRuleSet(policy)),
@@ -206,8 +216,8 @@ test('the startup check rejects a derived fact that never holds', () => {
 
 test('the startup check rejects an output whose one reason reads only base facts that time changes', () => {
   const policy = new Policy();
-  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'time' });
-  const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time' });
+  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'time', description: '' });
+  const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time', description: '' });
   policy.triageHidden.when(monthOld, quiet);
   assert.throws(
     () => assertRuleSetIsValid(loadRuleSet(policy)),
@@ -224,10 +234,14 @@ test('the startup check rejects an output whose one reason reads only base facts
 
 test('the startup check reports an output that no person can clear and a rule of the same output that never holds', () => {
   const policy = new Policy();
-  const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time' });
-  const ciFailing = policy.baseFact('ci_failing', () => true, { changedBy: 'author' });
+  const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time', description: '' });
+  const ciFailing = policy.baseFact('ci_failing', () => true, {
+    changedBy: 'author',
+    description: '',
+  });
   const labelOnlyFailure = policy.baseFact('label_only_failure', () => true, {
     changedBy: 'maintainer',
+    description: '',
   });
   const ciFailingNotLabelOnly = policy
     .derivedFact('ci_failing_not_label_only')
@@ -258,7 +272,7 @@ test('the startup check reports an output that no person can clear and a rule of
 
 test('the check of the rules that never hold reuses the verdicts of an output', () => {
   const policy = new Policy();
-  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author' });
+  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author', description: '' });
   policy.triageHidden.when(quiet);
   const ruleSet = loadRuleSet(policy);
   let evaluatedCombinationCount = 0;

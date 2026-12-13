@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { PullRequest } from '@jaegertracing/maintainer-tools-checks';
+import { type PullRequest, ruleSet } from '@jaegertracing/maintainer-tools-checks';
 
 import { BUCKET_ORDER, classify, type ClassifyContext } from '../buckets.js';
 import { renderHtml } from './html.js';
@@ -358,6 +358,36 @@ test('the issue cell links each linked issue and names the other PRs of the same
     'data-tip="Issue acme/gadgets#9 (open)">acme/gadgets#9</a>',
     '<span class="issue-others">other PRs: <a href="https://github.com/acme/widgets/pull/2"',
     '<span class="issue-others">other PRs: <a href="https://github.com/acme/widgets/pull/1"',
+  ]) {
+    assert.ok(html.includes(expected), expected);
+  }
+});
+
+test('the chip of a base fact has the description of the fact as its tooltip', () => {
+  const pullRequests = [
+    pullRequest({ number: 1, mergeable: 'CONFLICTING', body: '' }),
+    pullRequest({ number: 2, files: ['src/example.ts'] }),
+    pullRequest({ number: 3, linkedIssues: [] }),
+  ];
+  const contextWithCollaborators: ClassifyContext = {
+    ...context,
+    openPullRequests: {
+      pullRequests,
+      quotaExemptLogins: new Set(),
+      collaborators: { 'acme/widgets': {} },
+    },
+  };
+  const html = renderHtml(
+    pullRequests.map((pr) => classify(pr, contextWithCollaborators)),
+    { viewer: 'maintainer-a', now, authorOpenCounts: new Map() },
+  );
+  const descriptionEmpty = ruleSet.baseFacts.find(({ name }) => name === 'description_empty')!;
+
+  for (const expected of [
+    '<span class="flag flag-HIDE" data-tip="The branch of the pull request has a conflict with its base branch.">MERGE-CONFLICT</span>',
+    `<span class="flag flag-HIDE" data-tip="${descriptionEmpty.description}">DESCRIPTION-EMPTY</span>`,
+    '<span class="flag flag-NO-TESTS" data-tip="The pull request changes source files and no test file,',
+    '<span class="flag flag-HIDE" data-tip="PR from an outside contributor links no open `help wanted` issue of the organization and does not carry the `no-issue-needed` label.">NO-APPROVED-ISSUE</span>',
   ]) {
     assert.ok(html.includes(expected), expected);
   }

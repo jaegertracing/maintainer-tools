@@ -34,17 +34,17 @@ function ruleSet() {
         details: holds ? 'Fix the build.' : undefined,
       };
     },
-    { changedBy: 'author' },
+    { changedBy: 'author', description: '' },
   );
   const labelOnlyFailure = policy.baseFact(
     'label_only_failure',
     (pr) => pr.labels.includes('label-gate'),
-    { changedBy: 'maintainer' },
+    { changedBy: 'maintainer', description: '' },
   );
   const stale = policy.baseFact(
     'stale',
     (pr, { now }) => pr.labels.includes('stale') && now.getTime() > 0,
-    { changedBy: 'author' },
+    { changedBy: 'author', description: '' },
   );
   const ciFailingNotLabelOnly = policy
     .derivedFact('ci_failing_not_label_only')
@@ -82,8 +82,11 @@ test('a veto wins over a reason, and the verdict names both', () => {
 
 test('a fact with the name of an output is not that output', () => {
   const policy = new Policy();
-  const triageHiddenFact = policy.baseFact('triage_hidden', () => true, { changedBy: 'author' });
-  const stale = policy.baseFact('stale', () => false, { changedBy: 'author' });
+  const triageHiddenFact = policy.baseFact('triage_hidden', () => true, {
+    changedBy: 'author',
+    description: '',
+  });
+  const stale = policy.baseFact('stale', () => false, { changedBy: 'author', description: '' });
   policy.derivedFact('weekly_digest').when(triageHiddenFact);
   policy.triageHidden.when(stale);
   policy.weeklyDigest.when(stale);
@@ -99,8 +102,11 @@ test('a fact with the name of an output is not that output', () => {
 
 test('an output with the name of a fact is not that fact', () => {
   const policy = new Policy();
-  const triageHiddenFact = policy.baseFact('triage_hidden', () => false, { changedBy: 'author' });
-  const stale = policy.baseFact('stale', () => true, { changedBy: 'author' });
+  const triageHiddenFact = policy.baseFact('triage_hidden', () => false, {
+    changedBy: 'author',
+    description: '',
+  });
+  const stale = policy.baseFact('stale', () => true, { changedBy: 'author', description: '' });
   policy.triageHidden.when(stale);
   policy.weeklyDigest.when(triageHiddenFact);
   const verdict = loadRuleSet(policy).evaluate(pullRequest([]), NOW);
@@ -149,14 +155,17 @@ test('base facts are evaluated like a pull request that has those values', () =>
 
 test('the plan given labels sets each carried label and asks the caller for each label age', () => {
   const policy = new Policy();
-  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author' });
-  const unsettled = policy.baseFact('unsettled', () => true, { changedBy: 'time' });
+  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author', description: '' });
+  const unsettled = policy.baseFact('unsettled', () => true, {
+    changedBy: 'time',
+    description: '',
+  });
   const staleLabelOutput = policy.label('stale').when(quiet);
   const staleLabel = policy.labelCarried('stale_label', { of: staleLabelOutput });
   staleLabelOutput.when(staleLabel, unsettled);
   const staleLabelOld = policy.labelAge('stale_label_old', {
     of: [staleLabelOutput],
-    days: () => 7,
+    age: 'idleCloseDays',
   });
   policy.close.when(quiet, staleLabelOld);
   const loadedRuleSet = loadRuleSet(policy);
@@ -187,7 +196,7 @@ test('the plan given labels sets each carried label and asks the caller for each
 
 test('a rule is evaluated after the rules of the derived fact that it reads', () => {
   const policy = new Policy();
-  const stale = policy.baseFact('stale', () => true, { changedBy: 'author' });
+  const stale = policy.baseFact('stale', () => true, { changedBy: 'author', description: '' });
   const blocked = policy.derivedFact('blocked');
   policy.triageHidden.when(blocked);
   blocked.when(stale);

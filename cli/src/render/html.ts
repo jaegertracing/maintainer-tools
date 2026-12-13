@@ -8,6 +8,7 @@
 import {
   issueUrl,
   refKey,
+  ruleSet,
   sameLogin,
   type PullRequest,
 } from '@jaegertracing/maintainer-tools-checks';
@@ -16,6 +17,7 @@ import {
   BUCKET_DESCRIPTIONS,
   BUCKET_LABELS,
   BUCKET_ORDER,
+  ROW_FLAGS_OF_BASE_FACTS,
   type Bucket,
   type ClassifiedPR,
 } from '../buckets.js';
@@ -515,40 +517,22 @@ function sameRepoLabel(ref: { owner: string; repo: string; number: number }, pr:
 // `title` attribute would work too, but browsers gate it behind a ~1-2s
 // hover delay we can't override; the CSS tooltip shows immediately. Keyed
 // by the chip's displayed
-// head text (see `renderFlag` and `renderHideReason` below). A flag of a
-// visible row and a reason in the hidden bucket that show the same fact
-// have the same text, so one entry describes both.
+// head text (see `renderFlag` and `renderHideReason` below). A chip that
+// shows one base fact has the description of that fact as its text. The hide
+// reason NO-APPROVED-ISSUE is the exception: it has the text below, which
+// describes the derived fact `needs_issue` that hides the pull request.
 const FLAG_DESCRIPTIONS: Record<string, string> = {
   DRAFT: 'Author opened this PR as a draft — not yet marked ready for review.',
   'BOT-AUTHORED': 'Opened by a bot account.',
   BLOCKER: 'Carries a `release-blocker` or `blocker` label.',
-  'MERGE-CONFLICT':
-    'Branch has merge conflicts with the base branch — needs a rebase before it can be reviewed.',
   QUESTION:
     'Carries the `awaiting-maintainer-input` label — the author is waiting on a maintainer to answer something.',
   'AUTHORS-TURN':
     'The next step is the author’s: a maintainer spoke last, a review thread has no answer of the author, a policy blocks the PR, or the PR has a conflict with the base branch.',
-  'MAINTAINER-SPOKE-LAST':
-    'A maintainer commented or reviewed last, and the author has not pushed or commented since.',
   'CHANGES-REQUESTED':
     'You submitted a Request changes review and the author has not pushed or commented since, so it is waiting on them.',
-  'NEEDS-LABEL':
-    'CI is failing only on a label-gate check (e.g. a missing changelog/kind label) — otherwise mergeable.',
   'NO-APPROVED-ISSUE':
     'PR from an outside contributor links no open `help wanted` issue of the organization and does not carry the `no-issue-needed` label.',
-  'NO-TESTS': 'Source files changed, but no test files were added or modified alongside them.',
-  'UNRESOLVED-FROM-REVIEWER':
-    'An unresolved review thread exists and the author has pushed new commits since the last reviewer comment.',
-  'RESOLVED-W/O-REPLY':
-    'The author resolved one or more review threads without replying to the reviewer’s last comment first.',
-  'DCO-MISSING': 'One or more non-merge commits are missing a `Signed-off-by` trailer.',
-  'CI-FAILING':
-    'A required CI check other than a label gate is failing. In a repository where no check is marked required, the status rollup is failing.',
-  'DESCRIPTION-EMPTY': 'PR description is empty or contains only unfilled template stubs.',
-  'OVER-QUOTA':
-    'Author has reached the new-contributor open-PR quota; this PR is on hold until an older one closes.',
-  'IS-DUPLICATE':
-    'An older open PR closes an issue that this PR closes, and the issue does not carry the `allow-multiple-prs` label.',
   'ISSUE-COLLISION':
     'Another open PR of this repository closes an issue of this repository that this PR closes, and the issue does not carry the `allow-multiple-prs` label. The count includes this PR, so `2` means one other PR is duplicating the work.',
   'SELF-FILED':
@@ -557,8 +541,7 @@ const FLAG_DESCRIPTIONS: Record<string, string> = {
     'A linked issue of this PR is already closed, so the PR is likely superseded or stale.',
 };
 
-function tipAttr(head: string): string {
-  const tooltip = FLAG_DESCRIPTIONS[head];
+function tipAttr(tooltip: string | undefined): string {
   return tooltip ? ` data-tip="${escape(tooltip)}"` : '';
 }
 
@@ -569,7 +552,9 @@ function tipAttr(head: string): string {
 function renderFlag(label: string): string {
   const head = (label.split(':')[0] ?? label).trim();
   const cls = head.replace(/[^A-Za-z0-9-]/g, '-');
-  return `<span class="flag flag-${cls}"${tipAttr(head)}>${escape(label)}</span>`;
+  const baseFact = ROW_FLAGS_OF_BASE_FACTS.find(([, flag]) => flag === head)?.[0];
+  const tooltip = baseFact?.description ?? FLAG_DESCRIPTIONS[head];
+  return `<span class="flag flag-${cls}"${tipAttr(tooltip)}>${escape(label)}</span>`;
 }
 
 // GitHub Copilot's latest review verdict as a chip linking to the review:
@@ -590,7 +575,9 @@ function renderCopilot(c: ClassifiedPR): string {
 // Normalize to a SHORT-DASH-CASE label.
 function renderHideReason(raw: string): string {
   const label = hideReasonLabel(raw);
-  return `<span class="flag flag-HIDE"${tipAttr(label)}>${escape(label)}</span>`;
+  const hidingBaseFact = ruleSet.baseFacts.find(({ name }) => raw === `hide:${name}`);
+  const tooltip = FLAG_DESCRIPTIONS[label] ?? hidingBaseFact?.description;
+  return `<span class="flag flag-HIDE"${tipAttr(tooltip)}>${escape(label)}</span>`;
 }
 
 // Inline favicon: a white funnel (the triage metaphor — many PRs in, a

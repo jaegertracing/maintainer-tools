@@ -13,9 +13,13 @@ The first columns are the base facts that can change the output. The next column
 
 The last two columns name the reasons and the vetoes that hold when every base fact with a dash is false. A base fact with a dash that is true can add a reason, but it does not change the output. Below the table are the rules of each derived fact that those columns name.
 
+## The listing of the facts and rules
+
+[`rules.md`](rules.md) is generated with the tables. It says what each base fact means and who can change it, and it lists every rule of the policy once.
+
 ## Updating the tables
 
-The test `packages/checks/src/decision-tables.test.ts` generates the tables and fails when a committed table differs. After a change of the rules, run this in `packages/checks` and commit the result:
+The test `packages/checks/src/decision-tables.test.ts` generates the tables and `rules.md` and fails when a committed file differs. After a change of the rules, run this in `packages/checks` and commit the result:
 
 ```
 pnpm run decision-tables
