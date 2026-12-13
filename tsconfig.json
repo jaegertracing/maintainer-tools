@@ -29,7 +29,7 @@
   "include": [
     "packages/*/src/**/*",
     "pr-weekly-digest/src/**/*",
-    "lifecycle-reconciler/src/**/*",
+    "pr-lifecycle/src/**/*",
     "cli/src/**/*"
   ],
   "exclude": ["**/dist/**", "**/node_modules/**"]

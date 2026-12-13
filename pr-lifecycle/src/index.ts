@@ -1,4 +1,4 @@
-// The entry point of the bundle of the `lifecycle-reconciler` action: the
+// The entry point of the bundle of the `pr-lifecycle` action: the
 // `reconcile` command alone, so that the bundle leaves out what the other
 // commands of the CLI depend on.
 

@@ -126,7 +126,7 @@ well-named identifiers cover that.
 - `codeql.yml` — JS/TS static analysis.
 - `dco_merge_group.yml` — fake DCO check that satisfies the required status
   in merge-queue runs (the real DCO check doesn't trigger from merge groups).
-- `lifecycle-reconciler.yml` — runs the `lifecycle-reconciler` action of the
+- `pr-lifecycle.yml` — runs the `pr-lifecycle` action of the
   default branch on this repository in shadow mode. A PR, issue or comment
   event only dispatches the workflow; the dispatched run does the work.
 

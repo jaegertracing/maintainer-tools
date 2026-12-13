@@ -3,7 +3,7 @@
 # The directory that `download-plans` writes, with one directory for each run.
 PLANS_DIR ?= plans
 # The workflow file whose runs `download-plans` lists.
-PLANS_WORKFLOW ?= lifecycle-reconciler.yml
+PLANS_WORKFLOW ?= pr-lifecycle.yml
 # The branch whose runs `download-plans` downloads, `main` by default. A
 # manual run of another branch uploads a plan too, and the target leaves it
 # out, because that run used the workflow file of its branch, which can set
@@ -40,7 +40,7 @@ reconcile:
 # downloaded, and a failed download can leave an empty directory.
 download-plans:
 	@test -n "$(REPO)" || { echo 'usage: make download-plans REPO=<owner>/<repo>' >&2; exit 2; }
-	set -e; artifact=lifecycle-reconciler-plan; listed_runs=0; runs_with_plan=0; \
+	set -e; artifact=pr-lifecycle-plan; listed_runs=0; runs_with_plan=0; \
 	has_plan() { [ -n "$$(find "$(PLANS_DIR)/$$1" -type f 2>/dev/null | head -n 1)" ]; }; \
 	for event in workflow_dispatch schedule; do \
 	  runs=$$(gh run list --repo "$(REPO)" --workflow "$(PLANS_WORKFLOW)" \
