@@ -490,6 +490,152 @@ of many runs show how the plan of a PR changes over time. That matters
 most for a shadow run: it writes no label, so a label that the rules plan,
 drop and plan again leaves no trace on the PR.
 
+The `plan-history` command of the CLI reads the reports of many runs from
+one directory, with the report of each run in a directory of its own.
+`make download-plans` downloads the reports of a repository into `plans/`.
+It takes the runs on the `main` branch that a dispatch or the schedule
+started, and it skips a run whose report an earlier call downloaded:
+
+```bash
+make download-plans REPO=jaegertracing/jaeger
+pnpm exec tsx cli/src/index.ts plan-history plans > plan-history.md
+```
+
+The target takes three more variables. `PLANS_DIR` is the directory that
+it writes. `PLANS_WORKFLOW` is the workflow file whose runs it lists,
+`lifecycle-reconciler.yml` by default. `PLANS_BRANCH` is the branch whose
+runs it downloads, `main` by default, and a repository with another
+default branch sets it to that branch. A manual run of another branch
+uploads a report too, and the target leaves it out, because that run used
+the workflow file of its branch, which can set other ages or pin another
+version of the action. The target fails when it finds no run on
+`PLANS_BRANCH`. Either the workflow runs on another branch, or no dispatch
+and no schedule has started it yet. The target also fails when it lists
+runs and none of them has a report, and it says how many runs it listed.
+The target lists the newest 1000 runs of each of the two events, so it
+downloads no report of an older run. The command fails with a message
+that names the directory when it is missing or holds no JSON file. It
+fails with a message that names the file when a file is not valid JSON,
+and when an entry of it lacks `observedAt`, `ages` or
+[`baseFacts`](#reconciler-shadow-run-cli). A report of an older version
+of the reconciler lacks `ages` and `baseFacts`.
+
+The command replays the rules over the reports, to get the plans that the
+runs would have had in write mode. A run in write mode leaves on the PR
+the labels of its plan, so the next run finds them there, and a shadow
+run finds none. For each run of a PR the command therefore calls
+`planGivenLabels()` with the `baseFacts` of the report, the labels of the
+plan that the replay gave for the run before as `carriedLabels`, and an
+answer for each fact that reads the age of a label. Such a fact holds when
+the plans of the replay have had its label without a break for the number
+of days that the rule set declares for the fact. The rule set gives that
+number from the `ages` of the report. The first
+report of a PR has no run before it, so the PR counts
+as carrying no label of the reconciler there. The command does not read
+[`labelsNow`](#reconciler-shadow-run-cli), so a PR that really carries a
+label gets the same plans as one that does not.
+
+The replay has two costs.
+
+The first cost is that the replay evaluates the rules of the CLI that runs
+`plan-history` and not the rules of the run that wrote the report, so a
+report that a run with other rules wrote is replayed under the rules of
+the CLI. The replay needs the value of every base fact of those rules, and
+the days of every label age from the `ages` of the report. The command
+therefore fails on a report whose `baseFacts` lack one of the facts or
+whose `ages` lack one of the ages, with a message that names the file and
+what it lacks, and it does not replay such a report with a wrong value. A
+report that was written before a base fact was added to the rules makes
+the command fail in this way. The directory of that run has to be deleted
+before `plan-history` is run again, and the error names one file for each
+call, so several such runs take several calls. A later call of
+`make download-plans` downloads the report of that run again, so the
+directory is deleted again after each download, until GitHub no longer
+keeps the report.
+
+The second cost is that `planGivenLabels()` gives the presence of a
+comment and not its text. The command takes the text from the report: it
+compares the `plan.comment` of two runs that follow each other, and only
+where each report plans the same labels and the same closing as the
+replay, because the text of a comment names both.
+
+The command prints, for each PR whose plan changed between two runs or
+that has a finding, one line for the first run and one line for each run
+in which the labels, the text of the comment or the closing changed. A
+line shows the labels, whether a comment is planned, and the closing. A
+run whose plan differs from the plan before it only in whether a comment
+is planned gets no line. A comment whose text differs from the comment of the plan above
+it is printed as `a comment with another text`. Below the plans the
+command lists four findings:
+
+- The labels of the plan or the text of its comment changed while
+  `updatedAt` and the head commit of the PR stayed
+  the same, so nothing on the PR explains the change. Something outside
+  the PR can cause it: a deadline that expired, a check that finished, a
+  base branch that moved, a linked issue that changed, or another PR of
+  the author or of the issue. The finding marks a defect of the rules only
+  when none of these causes applies. For example, a PR on which no person
+  has acted for `idleNoticeDays` gets `stale` and this finding, and the
+  rules intend that. A label that the rules keep on a PR that carries it
+  stays in the plans of the replay, so a run that only keeps a label gives
+  no finding. The closing is not compared, because the last finding
+  reports it.
+- A label whose age no rule reads flaps: the plan dropped it and had it
+  again within `--flap-hours`, 24 by default.
+- A label whose age a rule reads, which is `stale` under the rules of this
+  repository, was dropped and planned again, at any distance. In write
+  mode its age would have started again.
+- The replay closes the PR in a run and did not close it in the run
+  before. When the age of a label was old enough in that run, the finding
+  names the label and the run from which the plans have had it. A shadow
+  run does not report such a closing, because the rule reads the age of
+  the label on the PR, which the shadow run never adds. A closing for a
+  reason that reads no age of a label is reported without a label.
+
+The command cannot detect the following:
+
+- A plan that changes and changes back between two runs, because the
+  command sees a plan only at the time of a run.
+- Anything before the oldest report that GitHub still keeps (the start of
+  this section gives how long GitHub keeps a report), or before the oldest
+  run that `make download-plans` lists. A label that a PR carried before
+  its first report counts as absent, so the age of the label starts at the
+  first run that plans it, and a closing that was due earlier in write
+  mode is reported late or not at all. The same PR can get a false
+  finding of a changed plan. A PR that carries `stale` in its first
+  report, with a pending rollup, has no label in the replay of that run,
+  because the rules only keep `stale` there. When the rollup turns red
+  and nothing else on the PR changes, the replay plans `stale`, and the
+  command reports a changed plan. A run in write mode would have had
+  `stale` in both plans.
+- A plan that changes without a change of the PR while `updatedAt` moves
+  for another reason, such as a label that another workflow adds. The
+  command compares the PR by `updatedAt` and the head commit only.
+- What a run decided under rules that the CLI no longer has, because the
+  replay evaluates the rules of the CLI. The command fails on a report
+  that lacks a base fact of those rules.
+- A comment that appears or goes while the labels stay. The rules plan no
+  comment in a run that only keeps a label, and whether such a run takes
+  the comment from the PR is decided when the reconciler compares the plan
+  with the PR, which the replay does not do. The command therefore does
+  not compare whether a comment is planned. The rules of this repository
+  have no other such case: they plan the comment when they plan a blocking
+  label or when the PR is idle, and an idle PR always has `stale` planned.
+- A comment whose text changes in a run whose report plans other labels or
+  another closing than the replay, or in the run after it. Examples of
+  such a run are a run that only keeps a label, a first report in which
+  the PR carries a label that the rules only keep, a run in which the
+  replay closes the PR, and a run whose report closes the PR for the age
+  of a label that the PR really carries, such as the label of a replaced
+  action.
+- That a PR was closed. The command keeps reading the reports of a PR
+  after the run in which the replay closes it, and it reports the closing
+  again when a later plan stops closing the PR and a plan after that
+  closes it.
+- Most plan changes in the reports of runs in write mode. Such a run
+  changes `updatedAt` with every label and comment that it writes, so the
+  first finding rarely applies.
+
 ---
 
 ## `pr-weekly-digest` GitHub Action

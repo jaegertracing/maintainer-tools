@@ -4,6 +4,10 @@ dist/
 *.tsbuildinfo
 triage.html
 triage.xlsx
+# The reports that `make download-plans` downloads, and the report of the
+# `plan-history` command as the README writes it.
+/plans/
+/plan-history.md
 
 # Re-include ncc-bundled action entrypoints. GitHub JS actions ship as
 # `action.yml` + a committed `dist/index.js`; that bundle is the artifact users

@@ -157,7 +157,7 @@ export function derivedFactOrder(rules: readonly Rule[]): string[] {
   return order;
 }
 
-export function loadRuleSet(policy: Policy): RuleSet {
+export function loadRuleSet(policy: Pick<Policy, 'rules' | 'baseFacts' | 'exclusions'>): RuleSet {
   const { rules, baseFacts, exclusions } = policy;
   const derivedFactNames = derivedFactOrder(rules);
   const outputs = new Set(
