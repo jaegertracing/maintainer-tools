@@ -137,11 +137,6 @@ export interface PullRequest {
   // Status check rollup state from the head commit; STATUS_ROLLUP can be
   // EXPECTED | ERROR | FAILURE | PENDING | SUCCESS, or null if no checks.
   statusCheckRollup: 'EXPECTED' | 'ERROR' | 'FAILURE' | 'PENDING' | 'SUCCESS' | null;
-  // The last rollup state of the head commit that was neither PENDING nor
-  // EXPECTED. It is set only while `statusCheckRollup` is one of the two,
-  // from the list query or else from the pull request of an earlier fetch,
-  // and only `rollup_failing` reads it.
-  lastSettledRollup?: 'ERROR' | 'FAILURE' | 'SUCCESS';
   // Per-commit DCO inspection. A commit fails DCO if no message line matches
   // `Signed-off-by: <name> <email>` for the commit author. Merge commits
   // (`parents > 1`) are exempt — they're not authored by the contributor

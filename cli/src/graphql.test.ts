@@ -637,3 +637,20 @@ test('the list of open pull requests carries the mergeable state of each', async
   );
   assert.match(requests[0]!.query, /updatedAt\s+mergeable/);
 });
+
+test('the list of open pull requests with a label asks for the mergeable state of each', async (t) => {
+  const requests = mockGraphqlResponses(t, [
+    {
+      repository: {
+        pullRequests: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [],
+        },
+      },
+    },
+  ]);
+
+  await createGraphqlClient('test-token').listOpenPRsByLabel('example', 'repo', 'stale');
+
+  assert.match(requests[0]!.query, /updatedAt\s+mergeable/);
+});

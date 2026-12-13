@@ -21,6 +21,7 @@ const answers = {
           {
             number: listedPullRequest.number,
             updatedAt: listedPullRequest.updatedAt,
+            mergeable: 'MERGEABLE',
             closingIssuesReferences: noNodes,
             commits: { nodes: [{ commit: headCommit }] },
           },

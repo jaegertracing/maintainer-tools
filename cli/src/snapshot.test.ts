@@ -15,8 +15,6 @@ function pullRequest(number: number, login: string, body: string): PullRequest {
     number,
     author: { login, typename: 'User' },
     body,
-    commits: [{ sha: 'abc' }],
-    mergeable: 'MERGEABLE',
   } as PullRequest;
 }
 
@@ -35,6 +33,7 @@ const github: GraphqlClient = {
     pullRequests.map((pr) => ({
       number: pr.number,
       updatedAt: '2026-05-01T00:00:00Z',
+      mergeable: 'MERGEABLE' as const,
       headSha: 'abc',
       headRollup: 'SUCCESS',
       linkedIssues: [],
@@ -90,14 +89,15 @@ test('the snapshot has no collaborators of a repository when GitHub refuses the 
   assert.equal(snapshot.pullRequests.length, 3 * pullRequests.length);
 });
 
-test('the fetch of a single pull request keeps the settled answers of the cache', async () => {
+test('the fetch of a single pull request returns and caches it as GitHub answers', async () => {
   const cache = openCache(':memory:');
   const cachedPr = {
     ...pullRequest(1, 'alice', ''),
     updatedAt: '2026-05-01T00:00:00Z',
+    mergeable: 'CONFLICTING',
     statusCheckRollup: 'FAILURE',
   } as PullRequest;
-  cache.put({ ...cachedPr, mergeable: 'CONFLICTING' });
+  cache.put(cachedPr);
   const fetchedPr: PullRequest = {
     ...cachedPr,
     mergeable: 'UNKNOWN',
@@ -114,9 +114,8 @@ test('the fetch of a single pull request keeps the settled answers of the cache'
     },
   );
 
-  const settledPr = { ...fetchedPr, mergeable: 'CONFLICTING', lastSettledRollup: 'FAILURE' };
-  assert.deepEqual(snapshot.pullRequests, [settledPr]);
-  assert.deepEqual(cache.get('example', 'repo', 1)!.pr, settledPr);
+  assert.deepEqual(snapshot.pullRequests, [fetchedPr]);
+  assert.deepEqual(cache.get('example', 'repo', 1)!.pr, fetchedPr);
 });
 
 test('the snapshot has no merged counts when the run skips the quota', async () => {

@@ -70,7 +70,8 @@ const SCHEMA = `
 //  14 — added headCheckRuns[].isRequired, .kind, .startedAt and .databaseId;
 //       headCheckRuns holds every check context, so entries cached before
 //       it hold at most the first 100
-const SCHEMA_VERSION = 14;
+//  15 — removed lastSettledRollup
+const SCHEMA_VERSION = 15;
 function openCache(path) {
     const db = new node_sqlite__WEBPACK_IMPORTED_MODULE_0__.DatabaseSync(path);
     db.exec('PRAGMA journal_mode = WAL');
@@ -105,9 +106,9 @@ function openCache(path) {
                 return null;
             return { pr: parsed.pr, fetchedAt: new Date(row.fetched_at) };
         },
-        put(pr, fetchedAt = new Date()) {
+        put(pr) {
             const payload = { v: SCHEMA_VERSION, pr };
-            putStmt.run(pr.repo.owner, pr.repo.name, pr.number, pr.updatedAt, JSON.stringify(payload), fetchedAt.toISOString());
+            putStmt.run(pr.repo.owner, pr.repo.name, pr.number, pr.updatedAt, JSON.stringify(payload), new Date().toISOString());
         },
         getMergedCount(owner, repo, author, maxAgeMs) {
             const row = getMergedStmt.get(owner, repo, author);
