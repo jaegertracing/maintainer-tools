@@ -6,10 +6,20 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import {
+  DEFAULT_POLICY_AGES,
+  planGivenLabels,
+  reconcile as reconcilePullRequests,
+  ruleSet,
+} from '@jaegertracing/maintainer-tools-checks';
+import type { PullRequest } from '@jaegertracing/maintainer-tools-checks';
+
 import { renderReconcileHtml } from './render/reconcile-html.js';
-import { renderReconcileMarkdown } from './render/reconcile.js';
+import { renderReconcileJson, renderReconcileMarkdown } from './render/reconcile.js';
+import type { ReconcileReportEntry } from './render/reconcile.js';
 
 const TRIAGE_TESTDATA = fileURLToPath(new URL('../testdata/triage/', import.meta.url));
+const SNAPSHOT = `${TRIAGE_TESTDATA}snapshot.json`;
 const REPORT = fileURLToPath(new URL('../testdata/reconcile/report.json', import.meta.url));
 
 function reconcile(...args: string[]): SpawnSyncReturns<string> {
@@ -23,7 +33,7 @@ function reconcile(...args: string[]): SpawnSyncReturns<string> {
       '--config',
       `${TRIAGE_TESTDATA}config.json`,
       '--snapshot',
-      `${TRIAGE_TESTDATA}snapshot.json`,
+      SNAPSHOT,
       '--output',
       '-',
       ...args,
@@ -74,6 +84,75 @@ test('the Markdown report lists the changes of each changed pull request', () =>
   assert.match(run.stdout, /- Changes: add label `/);
 });
 
+test('reconcile --json-output writes the JSON report beside a report of another format', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'reconcile-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const jsonOutput = join(directory, 'kept', 'plan.json');
+
+  const run = reconcile('--format', 'md', '--json-output', jsonOutput);
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^# Shadow run of the reconciler/);
+  assert.equal(readFileSync(jsonOutput, 'utf8'), readFileSync(REPORT, 'utf8'));
+});
+
+test('the JSON report says when a pull request was observed and with which ages', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'reconcile-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const config = JSON.parse(readFileSync(`${TRIAGE_TESTDATA}config.json`, 'utf8')) as object;
+  const path = join(directory, 'config.json');
+  writeFileSync(path, JSON.stringify({ ...config, ages: { idleCloseDays: 5 } }));
+
+  const run = reconcile('--config', path, '--format', 'json');
+
+  assert.equal(run.status, 0, run.stderr);
+  const entries = JSON.parse(run.stdout) as ReconcileReportEntry[];
+  const {
+    baseFacts: _baseFacts,
+    plan: _plan,
+    changes: _changes,
+    ...entry
+  } = entries.find(({ number }) => number === 11)!;
+  assert.deepEqual(entry, {
+    repo: 'example/repo',
+    number: 11,
+    observedAt: '2026-06-01T12:00:00.000Z',
+    updatedAt: '2026-05-22T10:00:00Z',
+    headSha: 'a000011',
+    ages: { idleNoticeDays: 14, idleCloseDays: 5 },
+    labelsNow: [],
+  });
+});
+
+test('the JSON report carries the base facts from which each plan was decided', () => {
+  const snapshot = JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as {
+    pullRequests: PullRequest[];
+    now: string;
+  };
+  const reconciliations = reconcilePullRequests(
+    { pullRequests: snapshot.pullRequests, quotaExemptLogins: new Set() },
+    new Date(snapshot.now),
+    DEFAULT_POLICY_AGES,
+  );
+
+  const entries = JSON.parse(
+    renderReconcileJson(reconciliations, snapshot.now, DEFAULT_POLICY_AGES),
+  ) as ReconcileReportEntry[];
+
+  assert.deepEqual(
+    entries.map(({ baseFacts }) => baseFacts),
+    reconciliations.map(({ baseFacts }) => baseFacts),
+  );
+  // The plan of a report can be derived again from its base facts alone.
+  for (const { number, labelsNow, baseFacts, plan } of entries) {
+    assert.deepEqual(
+      planGivenLabels(ruleSet, baseFacts, labelsNow, ({ name }) => baseFacts[name]!),
+      { labels: plan.labels, hasComment: plan.comment !== null, shouldClose: plan.shouldClose },
+      `#${number}`,
+    );
+  }
+});
+
 const OBSERVED_AT = '2026-06-30T12:00:00Z';
 const reportsOfWriteRun: Array<[string, string]> = [
   ['Markdown', renderReconcileMarkdown([], OBSERVED_AT, true)],
@@ -93,16 +172,43 @@ test('the Markdown report shows the comment that a change posts', () => {
   assert.match(run.stdout, /Comment that would be posted:\n\n> <!-- jaeger-pr-lifecycle -->/);
 });
 
-test('reconcile refuses to write the report over the snapshot', () => {
-  const run = reconcile('--output', `${TRIAGE_TESTDATA}snapshot.json`);
-  assert.equal(run.status, 1);
-  assert.match(run.stderr, /The snapshot and the report cannot be the same file/);
-});
+const reportPathsThatAreRefused: [name: string, args: string[], error: RegExp][] = [
+  [
+    'the report over the snapshot',
+    ['--output', SNAPSHOT],
+    /The snapshot and the report cannot be the same file/,
+  ],
+  [
+    'the second JSON report over the snapshot',
+    ['--json-output', SNAPSHOT],
+    /The snapshot and the report cannot be the same file/,
+  ],
+  [
+    'both reports to one file',
+    ['--output', 'reconcile.md', '--json-output', './reconcile.md'],
+    /--output and --json-output cannot be the same file/,
+  ],
+  [
+    'the second JSON report to stdout',
+    ['--json-output', '-'],
+    /--json-output takes the path of a file/,
+  ],
+];
+
+for (const [name, args, error] of reportPathsThatAreRefused) {
+  test(`reconcile refuses to write ${name}`, () => {
+    const snapshotBefore = readFileSync(SNAPSHOT, 'utf8');
+    const run = reconcile(...args);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, error);
+    assert.equal(readFileSync(SNAPSHOT, 'utf8'), snapshotBefore);
+  });
+}
 
 test('reconcile refuses a snapshot that was gathered without the quota', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'reconcile-'));
   t.after(() => rmSync(directory, { recursive: true }));
-  const snapshot = JSON.parse(readFileSync(`${TRIAGE_TESTDATA}snapshot.json`, 'utf8')) as {
+  const snapshot = JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as {
     mergedCounts?: unknown;
   };
   delete snapshot.mergedCounts;
@@ -117,7 +223,7 @@ test('reconcile refuses a snapshot that was gathered without the quota', (t) => 
 test('reconcile refuses a snapshot that does not hold every open pull request', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'reconcile-'));
   t.after(() => rmSync(directory, { recursive: true }));
-  const snapshot = JSON.parse(readFileSync(`${TRIAGE_TESTDATA}snapshot.json`, 'utf8')) as object;
+  const snapshot = JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as object;
   const path = join(directory, 'snapshot.json');
   writeFileSync(path, JSON.stringify({ ...snapshot, isPartial: true }));
 

@@ -1,7 +1,8 @@
 // This file declares the concepts of the rule form. "Vocabulary of the rule
 // form" in ARCHITECTURE.md defines each term.
 
-import type { PullRequest, PredicateContext } from '../types.js';
+import { agesOf } from '../types.js';
+import type { PolicyAges, PullRequest, PredicateContext } from '../types.js';
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -150,7 +151,34 @@ export class BaseFact {
     // carries that label at the time of the run. Every other base fact has
     // none.
     readonly carriedLabelOutput?: OutputName,
+    // The days after which a label age holds, given the ages of a run, which
+    // only a label age has. A program that replays the rules from the
+    // reports of earlier runs has no label events, so it compares these days
+    // with the time for which the label has been planned.
+    readonly labelAgeDays?: (ages: PolicyAges) => number,
   ) {}
+}
+
+// The labels whose age a label age measures. A base fact that is no label
+// age has none.
+export function labelsOfLabelAge(baseFact: BaseFact): OwnedLabel[] {
+  return OWNED_LABELS.filter((label) => baseFact.ageOf.includes(labelOutputName(label)));
+}
+
+// The days after which the label age `baseFact` holds in a run with `ages`.
+// It throws when `ages` gives no finite number, because no time reaches NaN
+// days and the label age would never hold.
+export function daysOfLabelAge(baseFact: BaseFact, ages: PolicyAges): number {
+  if (baseFact.labelAgeDays === undefined) {
+    throw new Error(`the base fact ${baseFact.name} is no label age`);
+  }
+  const days = baseFact.labelAgeDays(ages);
+  if (!Number.isFinite(days)) {
+    throw new Error(
+      `the label age ${baseFact.name} has no finite number of days in the ages ${JSON.stringify(ages)}`,
+    );
+  }
+  return days;
 }
 
 // The start of the current unbroken period in which a pull request carries
@@ -293,11 +321,11 @@ export class Policy {
   // A label age: a base fact that holds when the pull request has carried
   // one of the labels of `of`, without a break, for at least `days`. The
   // number of days is a setting of the run, so `days` reads it from the
-  // context. It is how a rule reads the age of a label that the reconciler
-  // applied, and the startup check limits it to the notice form.
+  // ages of the run. It is how a rule reads the age of a label that the
+  // reconciler applied, and the startup check limits it to the notice form.
   labelAge(
     name: string,
-    { of, days }: { of: readonly Output[]; days: (context: PredicateContext) => number },
+    { of, days }: { of: readonly Output[]; days: (ages: PolicyAges) => number },
   ): BaseFact {
     const outputNames = of.map((output) => output.name);
     const labels = OWNED_LABELS.filter((label) => outputNames.includes(labelOutputName(label)));
@@ -311,11 +339,14 @@ export class Policy {
         const periodStart = labelPeriodStart(pr, labels);
         return (
           periodStart !== undefined &&
-          context.now.getTime() - Date.parse(periodStart) >= days(context) * MILLISECONDS_PER_DAY
+          context.now.getTime() - Date.parse(periodStart) >=
+            days(agesOf(context)) * MILLISECONDS_PER_DAY
         );
       },
       'time',
       outputNames,
+      undefined,
+      days,
     );
     this.#declaredBaseFacts.push(labelAge);
     return labelAge;

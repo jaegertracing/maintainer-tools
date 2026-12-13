@@ -65,6 +65,8 @@ repeats the definition.
 - **Label age**: a base fact that holds when a pull request has carried one
   of the labels of the reconciler, without a break, for a number of days.
   It is how a rule reads the age of a label that the reconciler applied.
+  The fact keeps the number of days as `labelAgeDays`, a function of the
+  ages of the run.
 - **Notice form**: the only form of rule that may read a label age: a
   reason that has a fact beside the age that reads no label of the
   reconciler. `idle_expired` holds when
@@ -129,10 +131,19 @@ repeats the definition.
   when their own labels are applied. A run can stop after it changed the
   labels and before it closed the pull request, and the next run must
   derive the same plan. For every combination of base facts the startup
-  check derives the plan, sets every label age and every carried label to
-  what that plan leaves, derives the plan again, and rejects a difference.
-  A label age is set to false when the plan keeps none of its labels, and a
-  carried label is set to whether the plan has its label. A veto on
+  check derives the plan. It then asks `planGivenLabels()` what the rules
+  plan once the labels of that plan are on the pull request, and it rejects
+  a combination for which the two plans differ. `planGivenLabels()`
+  evaluates the rule set after it has set two kinds of base facts. A
+  carried label is true when its label is among the labels that the caller
+  passes as `carriedLabels`, and false otherwise. A label age takes the
+  value that the caller returns for it. The check returns the value that
+  the label age has in the combination when the first plan has a label
+  whose age the fact measures, and false when the plan has none, because a
+  label that is not on the pull request has no age. The JSON report of the
+  `reconcile` command carries the base facts of every pull request, so that
+  a program which compares the reports of shadow runs asks the same
+  function what a run in write mode would have planned. A veto on
   `label:stale` that names a derived fact which holds once the PR carries
   `stale` is rejected here, because one run would add the label and the
   next would remove it. A veto that names the carried label itself is
@@ -192,8 +203,9 @@ decision table lists its base facts, in the order of those rules.
 - `policy.label(name)`, `policy.comment` and `policy.close` are the outputs
   of the reconciler. `policy.labelAge(name, { of, days })` declares a label
   age of the label outputs in `of`, where `days` reads the number of days
-  from the context of the run, and `policy.exclusive(left, right)`
-  declares two outputs exclusive.
+  from the setting `ages` of the run (see
+  [Configuration](README.md#configuration) in the README), and
+  `policy.exclusive(left, right)` declares two outputs exclusive.
 
 Every statement records data and evaluates nothing. `policy.ts` loads the
 policy as a rule set and exports the rule set and not the policy, so no other
@@ -474,7 +486,8 @@ inputs, so the action and the CLI share the gathering, the cache, the plan
 and the write path. Its committed bundle therefore holds the code of the
 CLI and of `packages/checks`. The action is composite and not a JavaScript
 action because the steps that restore and save the cache call the `gh` CLI
-and `actions/upload-artifact`.
+and `actions/upload-artifact`. One more step uploads the JSON report of the
+run as an artifact, so that the plans of many runs can be compared.
 
 The workflow that a repository copies to use the action is the one that
 this repository runs.

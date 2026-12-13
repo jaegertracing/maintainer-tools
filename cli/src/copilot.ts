@@ -4,7 +4,7 @@
 // severity is an `<img alt="Medium severity">`. This module turns the latest
 // such review into a small structured summary for the triage report.
 
-import { sameLogin, type PullRequest } from '@jaegertracing/maintainer-tools-checks';
+import { headShaOf, sameLogin, type PullRequest } from '@jaegertracing/maintainer-tools-checks';
 
 // GraphQL reports bot actors without the `[bot]` suffix that the REST API and
 // the web UI show, so both spellings are accepted.
@@ -59,7 +59,7 @@ export function recommendsApprovalOfHead(review: CopilotReview | null, pr: PullR
     review !== null &&
     review.headline === 'Approval recommended' &&
     review.commitSha !== undefined &&
-    review.commitSha === pr.commits.at(-1)?.sha
+    review.commitSha === headShaOf(pr)
   );
 }
 

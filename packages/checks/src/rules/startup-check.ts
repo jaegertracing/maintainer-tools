@@ -7,9 +7,21 @@
 // `allPossibleBaseFacts()` and `baseFactsAffecting()` are exported for the
 // generator of the decision tables, which enumerates the same combinations.
 
-import { derivedFactNamesWithRule } from './evaluate.js';
+import {
+  baseFactsGivenLabels,
+  derivedFactNamesWithRule,
+  planGivenLabels,
+  plannedOutputsOf,
+} from './evaluate.js';
 import type { BaseFacts, RuleSet, Verdict } from './evaluate.js';
-import { isSameConclusion, OutputName, RECONCILER_OUTPUT_NAMES, ruleText } from './model.js';
+import {
+  isSameConclusion,
+  labelOutputName,
+  OutputName,
+  OWNED_LABELS,
+  RECONCILER_OUTPUT_NAMES,
+  ruleText,
+} from './model.js';
 import type { BaseFact, Conclusion, Rule } from './model.js';
 import { InvalidRuleSetError } from './violations.js';
 import type { RuleSetViolation } from './violations.js';
@@ -264,10 +276,10 @@ function outputGroupsJoinedByLabels(
 
 // A run can stop after it changed the labels and before it closed the pull
 // request, and the next run must derive the same plan from that state. The
-// check therefore derives the plan of each combination again after it set
-// every base fact that reads a label to what the first plan leaves: a label
-// age does not hold once the plan keeps none of its labels, and a carried
-// label holds exactly when the plan has its label.
+// check therefore asks `planGivenLabels()` for the plan of each combination
+// once the labels of its first plan are on the pull request: a label age
+// keeps its value while the plan has one of its labels and does not hold
+// otherwise, and a carried label holds exactly when the plan has its label.
 function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[] {
   const baseFactNamesByOutput = new Map(
     RECONCILER_OUTPUT_NAMES.map((name) => [
@@ -282,28 +294,42 @@ function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[]
   );
   return outputGroupsJoinedByLabels(labelReadingFacts, baseFactNamesByOutput).flatMap((outputs) => {
     const names = [...new Set(outputs.flatMap((name) => baseFactNamesByOutput.get(name)!))];
-    const planOf = (verdict: Verdict): string =>
-      outputs.filter((name) => verdict.outputsThatHold.includes(name)).join(', ');
+    const planText = (outputsThatHold: readonly OutputName[]): string =>
+      outputs.filter((name) => outputsThatHold.includes(name)).join(', ');
     const combinations = allPossibleBaseFacts(names);
     const firstVerdicts = ruleSet.evaluateBaseFacts(combinations);
-    const combinationsAfterLabels = combinations.map((baseFacts, index) => {
-      const isInFirstPlan = (label: OutputName): boolean =>
-        firstVerdicts[index]!.outputsThatHold.includes(label);
-      const after = { ...baseFacts };
-      for (const { name, ageOf, carriedLabelOutput } of labelReadingFacts) {
-        if (!names.includes(name)) continue;
-        if (carriedLabelOutput) after[name] = isInFirstPlan(carriedLabelOutput);
-        else if (!ageOf.some(isInFirstPlan)) after[name] = false;
-      }
-      return after;
-    });
-    const secondVerdicts = ruleSet.evaluateBaseFacts(combinationsAfterLabels);
+    const labelsOfFirstPlan = (index: number) => {
+      const isInFirstPlan = (name: OutputName): boolean =>
+        firstVerdicts[index]!.outputsThatHold.includes(name);
+      return {
+        carriedLabels: plannedOutputsOf(firstVerdicts[index]!).labels,
+        labelAgeHolds: ({ name, ageOf }: BaseFact): boolean =>
+          combinations[index]![name] === true && ageOf.some(isInFirstPlan),
+      };
+    };
+    const secondPlanText = (index: number): string => {
+      const { carriedLabels, labelAgeHolds } = labelsOfFirstPlan(index);
+      const plan = planGivenLabels(ruleSet, combinations[index]!, carriedLabels, labelAgeHolds);
+      return planText([
+        ...plan.labels.map(labelOutputName),
+        ...(plan.hasComment ? [OutputName.Comment] : []),
+        ...(plan.shouldClose ? [OutputName.Close] : []),
+      ]);
+    };
     const index = combinations.findIndex(
-      (_, at) => planOf(firstVerdicts[at]!) !== planOf(secondVerdicts[at]!),
+      (_, at) => planText(firstVerdicts[at]!.outputsThatHold) !== secondPlanText(at),
     );
     if (index < 0) return [];
+    const { carriedLabels, labelAgeHolds } = labelsOfFirstPlan(index);
+    const baseFactsAfterLabels = baseFactsGivenLabels(
+      ruleSet,
+      combinations[index]!,
+      carriedLabels,
+      labelAgeHolds,
+    );
+    const [secondVerdict] = ruleSet.evaluateBaseFacts([baseFactsAfterLabels]);
     const changedNames = names.filter(
-      (name) => combinations[index]![name] !== combinationsAfterLabels[index]![name],
+      (name) => combinations[index]![name] !== baseFactsAfterLabels[name],
     );
     return [
       {
@@ -313,10 +339,10 @@ function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[]
             (rule) =>
               rule.premises.some((name) => changedNames.includes(name)) &&
               (firstVerdicts[index]!.rulesThatHold.includes(rule) ||
-                secondVerdicts[index]!.rulesThatHold.includes(rule)),
+                secondVerdict!.rulesThatHold.includes(rule)),
           )
           .map(ruleText),
-        detail: `${baseFactsText(combinations[index]!, names)} gives the plan [${planOf(firstVerdicts[index]!)}], and after the labels of that plan are applied, which gives ${baseFactsText(combinationsAfterLabels[index]!, changedNames)}, it gives [${planOf(secondVerdicts[index]!)}]`,
+        detail: `${baseFactsText(combinations[index]!, names)} gives the plan [${planText(firstVerdicts[index]!.outputsThatHold)}], and after the labels of that plan are applied, which gives ${baseFactsText(baseFactsAfterLabels, changedNames)}, it gives [${secondPlanText(index)}]`,
       },
     ];
   });
@@ -352,8 +378,10 @@ function ruleThatNeverHoldsViolations(ruleSet: RuleSet): RuleSetViolation[] {
 }
 
 // Each check that enumerates evaluates 2^n combinations for a conclusion that
-// depends on n base facts, which took about 1 s for 18 base facts and 5 s
-// for 20 on a laptop. Every consumer pays that time when it starts, so a
+// depends on n base facts, which takes about 1.5 s for 18 base facts and 6 s
+// for 20 on a laptop. The convergence check then calls `planGivenLabels()`
+// once for each combination, which takes about 1.9 s more for 18 base facts
+// and 8 s more for 20. Every consumer pays that time when it starts, so a
 // conclusion that depends on about 20 base facts needs another way to be
 // checked.
 function enumeratedViolations(ruleSet: RuleSet): RuleSetViolation[] {

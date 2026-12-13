@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { PullRequest } from '../types.js';
-import { loadRuleSet, supportingFacts } from './evaluate.js';
+import { loadRuleSet, planGivenLabels, supportingFacts } from './evaluate.js';
 import type { Verdict } from './evaluate.js';
 import { OutputName, Policy } from './model.js';
 import type { Conclusion } from './model.js';
@@ -145,6 +145,44 @@ test('base facts are evaluated like a pull request that has those values', () =>
   assert.deepEqual(verdict!.factsThatHold, ['ci_failing', 'ci_failing_not_label_only']);
   assert.deepEqual(verdict!.outputsThatHold, ['triage_hidden', 'weekly_digest']);
   assert.equal(verdict!.summary('ci_failing'), undefined);
+});
+
+test('the plan given labels sets each carried label and asks the caller for each label age', () => {
+  const policy = new Policy();
+  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author' });
+  const unsettled = policy.baseFact('unsettled', () => true, { changedBy: 'time' });
+  const staleLabelOutput = policy.label('stale').when(quiet);
+  const staleLabel = policy.labelCarried('stale_label', { of: staleLabelOutput });
+  staleLabelOutput.when(staleLabel, unsettled);
+  const staleLabelOld = policy.labelAge('stale_label_old', {
+    of: [staleLabelOutput],
+    days: () => 7,
+  });
+  policy.close.when(quiet, staleLabelOld);
+  const loadedRuleSet = loadRuleSet(policy);
+  const askedLabelAges: string[] = [];
+  const isStaleOld = ({ name, ageOf }: { name: string; ageOf: readonly OutputName[] }) => {
+    askedLabelAges.push(name);
+    return ageOf.includes(OutputName.LabelStale);
+  };
+
+  assert.deepEqual(planGivenLabels(loadedRuleSet, { quiet: true }, [], isStaleOld), {
+    labels: ['stale'],
+    hasComment: false,
+    shouldClose: true,
+  });
+  assert.deepEqual(askedLabelAges, ['stale_label_old']);
+  // The labels that the caller names decide a carried label, and the values
+  // that the base facts hold for it and for a label age do not.
+  const baseFactsCarryingStale = { unsettled: true, stale_label: true, stale_label_old: true };
+  assert.deepEqual(
+    planGivenLabels(loadedRuleSet, baseFactsCarryingStale, [], () => false),
+    { labels: [], hasComment: false, shouldClose: false },
+  );
+  assert.deepEqual(
+    planGivenLabels(loadedRuleSet, { unsettled: true }, ['stale'], () => false),
+    { labels: ['stale'], hasComment: false, shouldClose: false },
+  );
 });
 
 test('a rule is evaluated after the rules of the derived fact that it reads', () => {

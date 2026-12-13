@@ -230,6 +230,10 @@ export interface PullRequest {
   headCheckRuns?: HeadCheckRun[];
 }
 
+export function headShaOf(pr: PullRequest): string | null {
+  return pr.commits.at(-1)?.sha ?? null;
+}
+
 // One check run or one commit status of the head commit of a pull request.
 // `kind`, `isRequired`, `startedAt` and `databaseId` are absent in a snapshot
 // file saved before they existed.

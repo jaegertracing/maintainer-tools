@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { LabelEvent, PredicateContext, PullRequest } from '../types.js';
-import { labelPeriodStart, Policy } from './model.js';
+import type { LabelEvent, PolicyAges, PredicateContext, PullRequest } from '../types.js';
+import { daysOfLabelAge, labelPeriodStart, labelsOfLabelAge, Policy } from './model.js';
 
 const CHANGED_BY_AUTHOR = { changedBy: 'author' } as const;
 
@@ -128,7 +128,7 @@ test('a label age holds from the day on which the label is old enough', () => {
   const policy = new Policy();
   const flagLabelOld = policy.labelAge('flag_label_old', {
     of: [policy.label('missing-issue'), policy.label('unapproved-issue')],
-    days: () => 7,
+    days: (ages) => ages.idleCloseDays,
   });
   const holds = (days: number): boolean =>
     flagLabelOld.predicate(
@@ -136,10 +136,22 @@ test('a label age holds from the day on which the label is old enough', () => {
         labels: ['missing-issue'],
         labelEvents: [labelEvent('missing-issue', 'labeled', days)],
       } as PullRequest,
-      { now: NOW } as PredicateContext,
+      { now: NOW, ages: { idleCloseDays: 10 } },
     ) === true;
 
-  assert.deepEqual([holds(6), holds(7)], [false, true]);
+  assert.deepEqual([holds(9), holds(10)], [false, true]);
+  assert.equal(daysOfLabelAge(flagLabelOld, { idleNoticeDays: 14, idleCloseDays: 10 }), 10);
+  assert.deepEqual(labelsOfLabelAge(flagLabelOld), ['missing-issue', 'unapproved-issue']);
+  const quietFact = policy.baseFact('quiet', () => true, CHANGED_BY_AUTHOR);
+  assert.deepEqual(labelsOfLabelAge(quietFact), []);
+  assert.throws(
+    () => daysOfLabelAge(quietFact, { idleNoticeDays: 14, idleCloseDays: 10 }),
+    /the base fact quiet is no label age/,
+  );
+  assert.throws(
+    () => daysOfLabelAge(flagLabelOld, {} as PolicyAges),
+    /the label age flag_label_old has no finite number of days in the ages \{\}/,
+  );
   assert.throws(
     () => policy.labelAge('close_old', { of: [policy.close], days: () => 7 }),
     /the label age close_old measures an output that is not a label/,

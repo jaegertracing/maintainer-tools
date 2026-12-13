@@ -4,6 +4,7 @@
 // arguments.
 
 import { ruleSet } from '../policy.js';
+import type { BaseFacts } from '../rules/evaluate.js';
 import type { OpenPullRequests, PolicyAges, PullRequest } from '../types.js';
 import { changesOf } from './difference.js';
 import type { Change } from './difference.js';
@@ -13,6 +14,11 @@ import type { Plan } from './plan.js';
 export interface Reconciliation {
   pr: PullRequest;
   plan: Plan;
+  // The value of every base fact of the rule set, from which the plan was
+  // decided. `planGivenLabels()` takes them to say what the rules plan once
+  // other labels are on the pull request, which the plan of a run in shadow
+  // mode cannot show, because such a run applies no label.
+  baseFacts: BaseFacts;
   changes: Change[];
 }
 
@@ -22,8 +28,16 @@ export function reconcile(
   ages: PolicyAges,
 ): Reconciliation[] {
   return openPullRequests.pullRequests.map((pr) => {
-    const plan = planOf(pr, ruleSet.evaluate(pr, { now, openPullRequests, ages }), ages);
-    return { pr, plan, changes: changesOf(pr, plan) };
+    const verdict = ruleSet.evaluate(pr, { now, openPullRequests, ages });
+    const plan = planOf(pr, verdict, ages);
+    return {
+      pr,
+      plan,
+      baseFacts: Object.fromEntries(
+        ruleSet.baseFacts.map((baseFact) => [baseFact.name, verdict.holds(baseFact)]),
+      ),
+      changes: changesOf(pr, plan),
+    };
   });
 }
 
