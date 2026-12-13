@@ -142,6 +142,8 @@ function structuralViolations(ruleSet: RuleSet): RuleSetViolation[] {
   return violations;
 }
 
+type OutputEnumeration = { combinations: BaseFacts[]; verdicts: Verdict[] };
+
 function baseFactsText(baseFacts: BaseFacts, names: readonly string[]): string {
   return names.map((name) => `${name}=${baseFacts[name] ? 'yes' : 'no'}`).join(' ');
 }
@@ -178,7 +180,10 @@ function heldRuleTexts(ruleSet: RuleSet, verdict: Verdict, conclusion: Conclusio
 // values for which the output holds, and it looks for a combination for
 // which the output does not hold and which has the same values of the base
 // facts that only time changes.
-function outputThatNoPersonCanClearViolations(ruleSet: RuleSet): RuleSetViolation[] {
+function outputThatNoPersonCanClearViolations(
+  ruleSet: RuleSet,
+  enumerationOfOutput: (name: OutputName) => OutputEnumeration,
+): RuleSetViolation[] {
   const violations: RuleSetViolation[] = [];
   const changeSourceOf = new Map(
     ruleSet.baseFacts.map((baseFact) => [baseFact.name, baseFact.changedBy]),
@@ -189,8 +194,7 @@ function outputThatNoPersonCanClearViolations(ruleSet: RuleSet): RuleSetViolatio
     if (!ruleSet.rules.some((rule) => isSameConclusion(rule.conclusion, output))) continue;
     const affectingBaseFactNames = baseFactsAffecting(ruleSet.rules, output);
     const namesChangedByTime = affectingBaseFactNames.filter((name) => !isChangedByPerson(name));
-    const combinations = allPossibleBaseFacts(affectingBaseFactNames);
-    const verdicts = ruleSet.evaluateBaseFacts(combinations);
+    const { combinations, verdicts } = enumerationOfOutput(name);
     const timeValuesThatAllowClearing = new Set<string>();
     combinations.forEach((baseFacts, index) => {
       if (!verdicts[index]!.outputsThatHold.includes(output.name)) {
@@ -348,12 +352,18 @@ function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[]
   });
 }
 
-function ruleThatNeverHoldsViolations(ruleSet: RuleSet): RuleSetViolation[] {
+function ruleThatNeverHoldsViolations(
+  ruleSet: RuleSet,
+  enumerationOfOutput: (name: OutputName) => OutputEnumeration,
+): RuleSetViolation[] {
   const violations: RuleSetViolation[] = [];
   for (const conclusion of distinctConclusions(ruleSet.rules)) {
-    const verdicts = ruleSet.evaluateBaseFacts(
-      allPossibleBaseFacts(baseFactsAffecting(ruleSet.rules, conclusion)),
-    );
+    const verdicts =
+      conclusion.kind === 'output'
+        ? enumerationOfOutput(conclusion.name).verdicts
+        : ruleSet.evaluateBaseFacts(
+            allPossibleBaseFacts(baseFactsAffecting(ruleSet.rules, conclusion)),
+          );
     const rulesOfConclusion = ruleSet.rules.filter((rule) =>
       isSameConclusion(rule.conclusion, conclusion),
     );
@@ -377,7 +387,7 @@ function ruleThatNeverHoldsViolations(ruleSet: RuleSet): RuleSetViolation[] {
   return violations;
 }
 
-// Each check that enumerates evaluates 2^n combinations for a conclusion that
+// An enumeration evaluates 2^n combinations for a conclusion that
 // depends on n base facts, which takes about 1.5 s for 18 base facts and 6 s
 // for 20 on a laptop. The convergence check then calls `planGivenLabels()`
 // once for each combination, which takes about 1.9 s more for 18 base facts
@@ -385,11 +395,21 @@ function ruleThatNeverHoldsViolations(ruleSet: RuleSet): RuleSetViolation[] {
 // conclusion that depends on about 20 base facts needs another way to be
 // checked.
 function enumeratedViolations(ruleSet: RuleSet): RuleSetViolation[] {
+  const enumerationByOutput = new Map<OutputName, OutputEnumeration>();
+  const enumerationOfOutput = (name: OutputName): OutputEnumeration => {
+    if (!enumerationByOutput.has(name)) {
+      const output = { kind: 'output', name } as const;
+      const combinations = allPossibleBaseFacts(baseFactsAffecting(ruleSet.rules, output));
+      const verdicts = ruleSet.evaluateBaseFacts(combinations);
+      enumerationByOutput.set(name, { combinations, verdicts });
+    }
+    return enumerationByOutput.get(name)!;
+  };
   return [
     ...exclusiveOutputsThatBothHoldViolations(ruleSet),
-    ...outputThatNoPersonCanClearViolations(ruleSet),
+    ...outputThatNoPersonCanClearViolations(ruleSet, enumerationOfOutput),
     ...planThatDoesNotConvergeViolations(ruleSet),
-    ...ruleThatNeverHoldsViolations(ruleSet),
+    ...ruleThatNeverHoldsViolations(ruleSet, enumerationOfOutput),
   ];
 }
 
