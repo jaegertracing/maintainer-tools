@@ -32,8 +32,9 @@ export interface Plan {
   authorOwesPush: boolean;
   // Whether `resolved_comment_withheld` holds: GitHub has not settled an
   // input of the run, so the comment that nothing blocks the pull request
-  // waits. Only that comment waits: a planned comment is still posted or
-  // edited, and the notice is still minimized when the author owes a push.
+  // waits, or the author is a dependency bot, which never gets it. Only
+  // that comment is withheld: a planned comment is still posted or edited,
+  // and the notice is still minimized when the author owes a push.
   isResolvedCommentWithheld: boolean;
   // Why each output of the plan holds, as the premises of the reasons that
   // held, for the report.

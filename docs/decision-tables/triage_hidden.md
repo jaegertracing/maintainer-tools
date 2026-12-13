@@ -9,21 +9,22 @@ Generated from the rules by `pnpm run decision-tables`. Each column but the last
 | no | - | - | no | yes | - | - | - | - | - | - | - | - | - | **yes** | over_quota<br>authors_turn |  |
 | no | - | - | no | no | yes | - | - | - | - | - | - | - | - | **yes** | description_empty |  |
 | no | - | - | no | no | no | - | - | - | - | - | yes | - | - | **yes** | is_duplicate<br>authors_turn |  |
-| no | - | - | no | no | no | - | - | - | - | - | no | yes | - | **yes** | authors_turn |  |
-| no | - | - | no | no | no | - | - | - | - | - | no | no | yes | **yes** | authors_turn<br>unresolved_from_reviewer |  |
-| no | yes | yes | no | no | no | yes | yes | - | - | - | no | no | no | no |  |  |
-| no | yes | yes | no | no | no | yes | no | yes | - | - | no | no | no | no |  |  |
-| no | yes | yes | no | no | no | yes | no | no | yes | - | no | no | no | no |  |  |
+| no | - | - | no | no | no | - | - | - | - | - | no | - | yes | **yes** | authors_turn<br>unresolved_from_reviewer |  |
+| no | yes | yes | no | no | no | - | - | - | yes | - | no | - | no | no |  |  |
+| no | yes | yes | no | no | no | - | - | - | no | - | no | yes | no | **yes** | authors_turn |  |
+| no | yes | yes | no | no | no | yes | yes | - | no | - | no | no | no | no |  |  |
+| no | yes | yes | no | no | no | yes | no | yes | no | - | no | no | no | no |  |  |
 | no | yes | yes | no | no | no | yes | no | no | no | yes | no | no | no | no |  |  |
 | no | yes | yes | no | no | no | yes | no | no | no | no | no | no | no | **yes** | needs_issue<br>authors_turn |  |
-| no | yes | yes | no | no | no | no | - | - | - | - | no | no | no | no |  |  |
-| no | yes | no | no | no | no | - | - | - | - | - | no | no | no | **yes** | ci_failing_without_label_only_failure |  |
-| no | no | - | no | no | no | yes | yes | - | - | - | no | no | no | no |  |  |
-| no | no | - | no | no | no | yes | no | yes | - | - | no | no | no | no |  |  |
-| no | no | - | no | no | no | yes | no | no | yes | - | no | no | no | no |  |  |
+| no | yes | yes | no | no | no | no | - | - | no | - | no | no | no | no |  |  |
+| no | yes | no | no | no | no | - | - | - | - | - | no | - | no | **yes** | ci_failing_without_label_only_failure |  |
+| no | no | - | no | no | no | - | - | - | yes | - | no | - | no | no |  |  |
+| no | no | - | no | no | no | - | - | - | no | - | no | yes | no | **yes** | authors_turn |  |
+| no | no | - | no | no | no | yes | yes | - | no | - | no | no | no | no |  |  |
+| no | no | - | no | no | no | yes | no | yes | no | - | no | no | no | no |  |  |
 | no | no | - | no | no | no | yes | no | no | no | yes | no | no | no | no |  |  |
 | no | no | - | no | no | no | yes | no | no | no | no | no | no | no | **yes** | needs_issue<br>authors_turn |  |
-| no | no | - | no | no | no | no | - | - | - | - | no | no | no | no |  |  |
+| no | no | - | no | no | no | no | - | - | no | - | no | no | no | no |  |  |
 
 A derived fact that the last two columns name is decided by the rules below. The fact holds when one of its reasons, written `… ⇒ fact`, holds and none of its vetoes, written `… ⇒ not fact`, does.
 
@@ -36,11 +37,11 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `collaborators_not_gathered ⇒ not needs_issue`
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
-- `merge_conflict ⇒ author_owes_conflict_resolution`
-- `author_is_dependency_bot ⇒ not author_owes_conflict_resolution`
+- `author_is_dependency_bot ⇒ not author_owes_reply`
 - `needs_issue ⇒ blocked`
 - `is_duplicate ⇒ blocked`
 - `over_quota ⇒ blocked`
 - `author_owes_reply ⇒ authors_turn`
 - `blocked ⇒ authors_turn`
-- `author_owes_conflict_resolution ⇒ authors_turn`
+- `merge_conflict ⇒ authors_turn`
+- `author_is_dependency_bot ⇒ not authors_turn`
