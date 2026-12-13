@@ -10,7 +10,7 @@
 import { derivedFactNamesWithRule } from './evaluate.js';
 import type { BaseFacts, RuleSet, Verdict } from './evaluate.js';
 import { isSameConclusion, OutputName, RECONCILER_OUTPUT_NAMES, ruleText } from './model.js';
-import type { Conclusion, Rule } from './model.js';
+import type { BaseFact, Conclusion, Rule } from './model.js';
 import { InvalidRuleSetError } from './violations.js';
 import type { RuleSetViolation } from './violations.js';
 
@@ -60,40 +60,71 @@ export function baseFactsAffecting(rules: readonly Rule[], conclusion: Conclusio
   return [...baseFactNames];
 }
 
+// The label outputs that a base fact reads: the outputs whose age a label
+// age measures, or the output whose label a carried label reports.
+function labelsReadBy(baseFact: BaseFact): readonly OutputName[] {
+  return baseFact.carriedLabelOutput ? [baseFact.carriedLabelOutput] : baseFact.ageOf;
+}
+
 // A premise has no value when it is a derived fact without a rule or a fact
 // of another policy.
 function structuralViolations(ruleSet: RuleSet): RuleSetViolation[] {
   const violations: RuleSetViolation[] = [];
   const derivedFactNames = derivedFactNamesWithRule(ruleSet.rules);
-  const baseFactNames = new Set(ruleSet.baseFacts.map((baseFact) => baseFact.name));
-
-  const labelAges = new Map(
-    ruleSet.baseFacts
-      .filter((baseFact) => baseFact.ageOf.length > 0)
-      .map((baseFact) => [baseFact.name, baseFact.ageOf]),
-  );
+  const baseFactsByName = new Map(ruleSet.baseFacts.map((baseFact) => [baseFact.name, baseFact]));
+  const readsLabel = (name: string): boolean => {
+    const baseFact = baseFactsByName.get(name);
+    return baseFact !== undefined && labelsReadBy(baseFact).length > 0;
+  };
 
   for (const rule of ruleSet.rules) {
-    // A label age is what the reconciler wrote, read back. The notice form
-    // keeps a rule from holding on that alone: the age is a premise of a
-    // reason, beside a fact that says why the label is there.
-    const hasFactBesideLabelAge = rule.premises.some((name) => !labelAges.has(name));
+    // A label age and a carried label are what the reconciler wrote, read
+    // back. A reason that named only such facts would hold on what the
+    // reconciler wrote alone, and a veto that named a carried label would take
+    // the label away in the run after the one that added it; a veto that
+    // named a label age would withdraw its conclusion because of how long
+    // the pull request has carried a label, also when a fact that reads no
+    // label stands beside the age.
+    const isReasonWithPremiseThatReadsNoLabel =
+      !rule.isVeto && rule.premises.some((name) => !readsLabel(name));
     for (const name of rule.premises) {
-      const ageOf = labelAges.get(name);
-      if (ageOf && (rule.isVeto || !hasFactBesideLabelAge)) {
+      const baseFact = baseFactsByName.get(name);
+      if (baseFact && readsLabel(name) && !isReasonWithPremiseThatReadsNoLabel) {
         violations.push({
           kind: 'rule that reads an output',
           rules: [ruleText(rule)],
-          detail: `a rule reads the age of ${ageOf.join(' or ')} through ${name} outside the notice form, which is a reason with a fact beside the age`,
+          detail: baseFact.carriedLabelOutput
+            ? `a rule reads whether the pull request carries the label of ${baseFact.carriedLabelOutput} through ${name} outside the form of the carried label, which is a reason with a fact beside it that reads no label`
+            : `a rule reads the age of ${baseFact.ageOf.join(' or ')} through ${name} outside the notice form, which is a reason with a fact beside it that reads no label`,
         });
       }
-      if (!baseFactNames.has(name) && !derivedFactNames.has(name)) {
+      if (!baseFactsByName.has(name) && !derivedFactNames.has(name)) {
         violations.push({
           kind: 'rule that never holds',
           rules: [ruleText(rule)],
           detail: `a rule reads ${name}, which is not a base fact and has no rule`,
         });
       }
+    }
+  }
+
+  // Only the reasons of its own label read a carried label, so that no
+  // other output of the rule set changes when the reconciler applies that
+  // label. `changesOf()` also decides the comments from
+  // `resolved_comment_withheld`, which depends on a carried label, and the
+  // check does not cover that.
+  for (const { name, carriedLabelOutput } of ruleSet.baseFacts) {
+    if (!carriedLabelOutput) continue;
+    for (const outputName of Object.values(OutputName)) {
+      if (outputName === carriedLabelOutput) continue;
+      if (!baseFactsAffecting(ruleSet.rules, { kind: 'output', name: outputName }).includes(name)) {
+        continue;
+      }
+      violations.push({
+        kind: 'rule that reads an output',
+        rules: ruleSet.rules.filter((rule) => rule.premises.includes(name)).map(ruleText),
+        detail: `${outputName} depends on ${name}, which says whether the pull request carries the label of ${carriedLabelOutput}, and only a reason for ${carriedLabelOutput} reads it`,
+      });
     }
   }
   return violations;
@@ -203,59 +234,92 @@ function exclusiveOutputsThatBothHoldViolations(ruleSet: RuleSet): RuleSetViolat
   return violations;
 }
 
+// The outputs of the reconciler that can differ between the two plans, in
+// groups that the check enumerates one by one, because each base fact that
+// it enumerates doubles its time. A base fact that reads a label joins the
+// outputs that depend on it and the labels that it reads into one group, so
+// the labels of one group change no output of another. An output that is in
+// no group reads no label and cannot differ.
+function outputGroupsJoinedByLabels(
+  labelReadingFacts: readonly BaseFact[],
+  baseFactNamesByOutput: ReadonlyMap<OutputName, readonly string[]>,
+): OutputName[][] {
+  let groups: OutputName[][] = [];
+  for (const labelReadingFact of labelReadingFacts) {
+    const joinedOutputs = RECONCILER_OUTPUT_NAMES.filter(
+      (name) =>
+        baseFactNamesByOutput.get(name)!.includes(labelReadingFact.name) ||
+        labelsReadBy(labelReadingFact).includes(name),
+    );
+    const overlappingGroups = groups.filter((group) =>
+      group.some((name) => joinedOutputs.includes(name)),
+    );
+    groups = [
+      ...groups.filter((group) => !overlappingGroups.includes(group)),
+      [...new Set([...overlappingGroups.flat(), ...joinedOutputs])],
+    ];
+  }
+  return groups;
+}
+
 // A run can stop after it changed the labels and before it closed the pull
-// request. The next run must derive the same plan from that state. The check
-// therefore derives the plan of each combination again with the label ages
-// that the first plan leaves: a label age does not hold once the plan keeps
-// none of its labels.
+// request, and the next run must derive the same plan from that state. The
+// check therefore derives the plan of each combination again after it set
+// every base fact that reads a label to what the first plan leaves: a label
+// age does not hold once the plan keeps none of its labels, and a carried
+// label holds exactly when the plan has its label.
 function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[] {
-  const outputs = RECONCILER_OUTPUT_NAMES.filter((name) =>
-    ruleSet.rules.some((rule) => isSameConclusion(rule.conclusion, { kind: 'output', name })),
+  const baseFactNamesByOutput = new Map(
+    RECONCILER_OUTPUT_NAMES.map((name) => [
+      name,
+      baseFactsAffecting(ruleSet.rules, { kind: 'output', name }),
+    ]),
   );
-  const names = [
-    ...new Set(
-      outputs.flatMap((name) => baseFactsAffecting(ruleSet.rules, { kind: 'output', name })),
-    ),
-  ];
-  const labelAges = ruleSet.baseFacts.filter(
-    (baseFact) => baseFact.ageOf.length > 0 && names.includes(baseFact.name),
+  const labelReadingFacts = ruleSet.baseFacts.filter(
+    (baseFact) =>
+      labelsReadBy(baseFact).length > 0 &&
+      [...baseFactNamesByOutput.values()].some((names) => names.includes(baseFact.name)),
   );
-  if (labelAges.length === 0) return [];
-  const planOf = (verdict: Verdict): string =>
-    outputs.filter((name) => verdict.outputsThatHold.includes(name)).join(', ');
-  const combinations = allPossibleBaseFacts(names);
-  const firstVerdicts = ruleSet.evaluateBaseFacts(combinations);
-  const combinationsAfterLabels = combinations.map((baseFacts, index) => {
-    const after = { ...baseFacts };
-    for (const labelAge of labelAges) {
-      const keepsLabel = labelAge.ageOf.some((label) =>
-        firstVerdicts[index]!.outputsThatHold.includes(label),
-      );
-      if (!keepsLabel) after[labelAge.name] = false;
-    }
-    return after;
+  return outputGroupsJoinedByLabels(labelReadingFacts, baseFactNamesByOutput).flatMap((outputs) => {
+    const names = [...new Set(outputs.flatMap((name) => baseFactNamesByOutput.get(name)!))];
+    const planOf = (verdict: Verdict): string =>
+      outputs.filter((name) => verdict.outputsThatHold.includes(name)).join(', ');
+    const combinations = allPossibleBaseFacts(names);
+    const firstVerdicts = ruleSet.evaluateBaseFacts(combinations);
+    const combinationsAfterLabels = combinations.map((baseFacts, index) => {
+      const isInFirstPlan = (label: OutputName): boolean =>
+        firstVerdicts[index]!.outputsThatHold.includes(label);
+      const after = { ...baseFacts };
+      for (const { name, ageOf, carriedLabelOutput } of labelReadingFacts) {
+        if (!names.includes(name)) continue;
+        if (carriedLabelOutput) after[name] = isInFirstPlan(carriedLabelOutput);
+        else if (!ageOf.some(isInFirstPlan)) after[name] = false;
+      }
+      return after;
+    });
+    const secondVerdicts = ruleSet.evaluateBaseFacts(combinationsAfterLabels);
+    const index = combinations.findIndex(
+      (_, at) => planOf(firstVerdicts[at]!) !== planOf(secondVerdicts[at]!),
+    );
+    if (index < 0) return [];
+    const changedNames = names.filter(
+      (name) => combinations[index]![name] !== combinationsAfterLabels[index]![name],
+    );
+    return [
+      {
+        kind: 'plan that does not converge',
+        rules: ruleSet.rules
+          .filter(
+            (rule) =>
+              rule.premises.some((name) => changedNames.includes(name)) &&
+              (firstVerdicts[index]!.rulesThatHold.includes(rule) ||
+                secondVerdicts[index]!.rulesThatHold.includes(rule)),
+          )
+          .map(ruleText),
+        detail: `${baseFactsText(combinations[index]!, names)} gives the plan [${planOf(firstVerdicts[index]!)}], and after the labels of that plan are applied, which gives ${baseFactsText(combinationsAfterLabels[index]!, changedNames)}, it gives [${planOf(secondVerdicts[index]!)}]`,
+      },
+    ];
   });
-  const secondVerdicts = ruleSet.evaluateBaseFacts(combinationsAfterLabels);
-  const index = combinations.findIndex(
-    (_, at) => planOf(firstVerdicts[at]!) !== planOf(secondVerdicts[at]!),
-  );
-  if (index < 0) return [];
-  const changedLabelAges = labelAges
-    .filter(({ name }) => combinations[index]![name] !== combinationsAfterLabels[index]![name])
-    .map(({ name }) => name);
-  return [
-    {
-      kind: 'plan that does not converge',
-      rules: ruleSet.rules
-        .filter(
-          (rule) =>
-            rule.premises.some((name) => changedLabelAges.includes(name)) &&
-            firstVerdicts[index]!.rulesThatHold.includes(rule),
-        )
-        .map(ruleText),
-      detail: `${baseFactsText(combinations[index]!, names)} gives the plan [${planOf(firstVerdicts[index]!)}], and after the labels of that plan are applied it gives [${planOf(secondVerdicts[index]!)}], because ${changedLabelAges.join(', ')} no longer holds`,
-    },
-  ];
 }
 
 function ruleThatNeverHoldsViolations(ruleSet: RuleSet): RuleSetViolation[] {

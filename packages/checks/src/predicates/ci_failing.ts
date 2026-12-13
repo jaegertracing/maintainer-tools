@@ -199,6 +199,15 @@ export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
   };
 }
 
+// The rollup is PENDING while checks of the head commit run, which says
+// neither that they fail nor that they pass. EXPECTED does not count: a
+// required check that never reports leaves the rollup at EXPECTED for days,
+// and a `stale` label that was kept for that time would be old enough to
+// close the pull request.
+export function rollupPendingPredicate(pr: PullRequest): boolean {
+  return pr.statusCheckRollup === 'PENDING';
+}
+
 export function hasChangelogLabelPredicate(pr: PullRequest): boolean {
   return pr.labels.some((label) => label.startsWith(CHANGELOG_LABEL_PREFIX));
 }

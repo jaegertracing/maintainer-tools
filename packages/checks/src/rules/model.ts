@@ -145,6 +145,11 @@ export class BaseFact {
     // outputs is a "label age": it can hold only while the pull request
     // carries one of the labels. Every other base fact has none.
     readonly ageOf: readonly OutputName[] = [],
+    // The label output whose label the fact reports as present. A fact with
+    // such an output is a "carried label": it holds when the pull request
+    // carries that label at the time of the run. Every other base fact has
+    // none.
+    readonly carriedLabelOutput?: OutputName,
   ) {}
 }
 
@@ -314,6 +319,32 @@ export class Policy {
     );
     this.#declaredBaseFacts.push(labelAge);
     return labelAge;
+  }
+
+  // A carried label: a base fact that holds when the pull request carries
+  // the label of `of` at the time of the run. It is how a rule keeps a label
+  // while GitHub has not settled an input of that label, and the startup
+  // check limits it to a reason for the same label. The change source is
+  // the maintainer, who is able to remove the label by hand although the
+  // reconciler owns it. With time as the source, a reason that names only a
+  // carried label and an unsettled input would have no premise that a
+  // person changes, and the check for an output that no person can clear
+  // would reject it.
+  labelCarried(name: string, { of }: { of: Output }): BaseFact {
+    const label = OWNED_LABELS.find((ownedLabel) => labelOutputName(ownedLabel) === of.name);
+    if (label === undefined) {
+      throw new Error(`the carried label ${name} reads an output that is not a label`);
+    }
+    this.addFactName(name);
+    const labelCarried = new BaseFact(
+      name,
+      (pr) => pr.labels.includes(label),
+      'maintainer',
+      [],
+      of.name,
+    );
+    this.#declaredBaseFacts.push(labelCarried);
+    return labelCarried;
   }
 
   // Declares that the two outputs never hold for one pull request. The

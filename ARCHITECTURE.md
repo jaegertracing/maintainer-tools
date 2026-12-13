@@ -66,9 +66,18 @@ repeats the definition.
   of the labels of the reconciler, without a break, for a number of days.
   It is how a rule reads the age of a label that the reconciler applied.
 - **Notice form**: the only form of rule that may read a label age: a
-  reason that has another fact beside the age. `idle_expired` holds when
+  reason that has a fact beside the age that reads no label of the
+  reconciler. `idle_expired` holds when
   `idle` holds and the `stale` label is old enough, so the deadline ends
   when the fact that put the label there stops holding.
+- **Carried label**: a base fact that holds when a pull request carries one
+  given label of the reconciler at the time of the run. `policy.labelCarried()`
+  creates it for the output of the label. Only a reason for that label may
+  read it, with a fact beside it that reads no label of the reconciler:
+  `stale_kept_while_unsettled` holds
+  when the PR is quiet, carries `stale`, and its mergeable state is unknown.
+  Such a reason keeps a label while GitHub has not settled an input of it,
+  and it never adds one.
 - **Exclusive outputs**: two outputs that the policy declares never to hold
   for one pull request, such as `label:missing-issue` and
   `label:unapproved-issue`.
@@ -107,17 +116,30 @@ repeats the definition.
   `supportingFacts()` returns the supporting facts that have a summary.
 - **Violation** (`RuleSetViolation`): a defect that makes a rule set
   unusable. The kinds are a dependency cycle, a rule that reads an output,
-  which is a label age outside the notice form, two exclusive outputs that
-  both hold, an output that no person can clear, a plan that does not
-  converge, and a rule that never holds. The startup check rejects a rule
-  set that has one by throwing an `InvalidRuleSetError`, which lists the
-  violations.
+  two exclusive outputs that both hold, an output that no person can clear,
+  a plan that does not converge, and a rule that never holds. The startup
+  check rejects a rule set that has one by throwing an
+  `InvalidRuleSetError`, which lists the violations.
+- **Rule that reads an output**: a rule that names a label age or a carried
+  label outside the form of that fact. The startup check reports a veto
+  that names one, and a reason that names one when every premise of the
+  reason reads a label of the reconciler. It also reports a carried label
+  on which an output other than its own label depends.
 - **Plan that does not converge**: the outputs of the reconciler change
   when their own labels are applied. A run can stop after it changed the
   labels and before it closed the pull request, and the next run must
   derive the same plan. For every combination of base facts the startup
-  check derives the plan, sets to false every label age none of whose
-  labels the plan keeps, derives the plan again, and rejects a difference.
+  check derives the plan, sets every label age and every carried label to
+  what that plan leaves, derives the plan again, and rejects a difference.
+  A label age is set to false when the plan keeps none of its labels, and a
+  carried label is set to whether the plan has its label. A veto on
+  `label:stale` that names a derived fact which holds once the PR carries
+  `stale` is rejected here, because one run would add the label and the
+  next would remove it. A veto that names the carried label itself is
+  rejected before that, as a rule that reads an output. The check
+  enumerates only the outputs that depend on a label
+  age or on a carried label, and the labels that those facts read, because
+  no other output can differ between the two plans.
 - **Output that no person can clear**: an output that a person cannot stop
   from holding. The output holds for some values of the base facts that time
   changes, and with those values it holds whatever values the other base
@@ -375,8 +397,8 @@ The scan over a full cache, whose entry matches the list query, serves that
 entry with `FAILURE`, and the scan over an empty one fetches the PR and
 returns `PENDING`. An answer that GitHub has not settled is passed on as it
 is: a mergeable state of `UNKNOWN` while GitHub computes it, and a rollup
-of `PENDING` or `EXPECTED` while checks run. The scan does not replace
-either with an earlier answer.
+of `PENDING` while checks run. The scan does not replace either with an
+earlier answer.
 
 ### Who uses what
 
@@ -654,10 +676,29 @@ with `reconcile --write`.
   the comment, the closing. `reconcile()` in `reconciler/reconcile.ts` does
   both steps for every open PR.
 - **Resolved comment.** When the plan has no comment, `changesOf()` posts
-  the comment that nothing blocks the PR, unless `author_owes_push` holds,
-  which the `Plan` carries as `authorOwesPush`. In that case it posts
-  nothing and minimizes the comments of the reconciler, whatever the last
-  notice reported.
+  the comment that nothing blocks the PR, with two exceptions. When
+  `author_owes_push` holds, which the `Plan` carries as `authorOwesPush`,
+  it posts nothing and minimizes the comments of the reconciler, whatever
+  the last notice reported. Otherwise, when `resolved_comment_withheld`
+  holds, it makes no change to the comments, as the next item describes.
+- **Unsettled input.** GitHub has not settled an input of the run while
+  the mergeable state is `UNKNOWN`, for which the base fact
+  `mergeable_unknown` holds, or the rollup is `PENDING`, for which
+  `rollup_pending` holds. A rollup of `EXPECTED` does not count, because
+  it can last for days, and a `stale` label that was kept for that time
+  would be old enough to close the PR. Two rules of `policy.ts` keep a label
+  in a run with an unsettled input. A quiet PR that carries `stale` keeps it while
+  `mergeable_unknown` or `rollup_pending` holds, unless it carries
+  `do-not-expire`. A PR that carries `waiting-for-author` keeps it while
+  `mergeable_unknown` holds. The carried labels `stale_label` and
+  `waiting_for_author_label` say that the PR carries the label. The derived
+  fact `resolved_comment_withheld` holds while one of the two rules keeps a
+  label or `rollup_pending` holds. The `Plan` carries it as
+  `isResolvedCommentWithheld`, and `changesOf()` then makes no change to
+  the comments when the plan has no comment and `author_owes_push` does not
+  hold. The comment that nothing blocks the PR waits for a run in which
+  GitHub has settled the input. The JSON report has no field for
+  `isResolvedCommentWithheld`.
 - **Apply.** `applyChanges()` in `reconciler/apply.ts` makes the changes
   through a `ChangeWriter`, one PR after the other, with a pause after each
   change. A change that GitHub refuses ends the run, and the next run
