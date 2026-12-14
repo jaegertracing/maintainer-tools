@@ -198,9 +198,9 @@ policy.triageHidden.when(dcoMissing).when(mergeConflict);
 
 Every statement records data and evaluates nothing. `policy.ts` loads the
 policy as a rule set and exports the rule set and not the policy, so no other
-module can add a fact or a rule. It checks the rule set
-once when the package loads (`src/rules/startup-check.ts`): a violation
-stops every consumer before it queries GitHub. `policy.ts` also stops every consumer when
+module can add a fact or a rule. RFC 0003 says when the rule set is checked
+([Checks of the rule set](docs/rfc/0003-issue-and-pr-lifecycle-automation.md#checks-of-the-rule-set)).
+`policy.ts` stops every consumer when
 a check ID in `CHECK_IDS` is not the name of a base fact. The decision tables in
 [`docs/decision-tables/`](docs/decision-tables/README.md) are for a person, and no tool reads them. The test
 `src/decision-tables.test.ts` generates them from the same rule set and fails

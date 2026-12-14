@@ -27,7 +27,8 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "pnpm run check-rule-set && tsc -p tsconfig.json",
+    "check-rule-set": "tsx --test src/rule-set-is-valid.test.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "tsc-lint": "tsc -p tsconfig.json --noEmit",
     "decision-tables": "UPDATE_DECISION_TABLES=1 tsx --test src/decision-tables.test.ts"

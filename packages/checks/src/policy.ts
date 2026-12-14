@@ -5,7 +5,6 @@
 import { loadRuleSet } from './rules/evaluate.js';
 import { Policy } from './rules/model.js';
 import type { BaseFact } from './rules/model.js';
-import { assertRuleSetIsValid } from './rules/startup-check.js';
 import { CHECK_IDS } from './types.js';
 import type { CheckId } from './types.js';
 import {
@@ -334,10 +333,8 @@ policy.weeklyDigest
   .when(unresolvedFromReviewer);
 
 // The policy is not exported, so no other module can declare a fact or a
-// rule that this rule set does not contain. A rule set with a violation
-// stops every consumer when it loads, before the consumer queries GitHub.
+// rule that this rule set does not contain.
 export const ruleSet = loadRuleSet(policy);
-assertRuleSetIsValid(ruleSet);
 
 export function baseFactsByCheckId(baseFacts: readonly BaseFact[]): Record<CheckId, BaseFact> {
   const baseFactOfCheck = (id: CheckId): BaseFact => {
