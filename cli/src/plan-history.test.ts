@@ -139,7 +139,7 @@ const casesOfFindings: {
       entryOf(runAt(0), PENDING_ROLLUP),
       entryOf(runAt(0, 1), PENDING_ROLLUP, OLDER_PULL_REQUEST_OF_ISSUE),
     ],
-    findings: [{ kind: 'plan changed', changedAt: runAt(0, 1) }],
+    findings: [{ kind: 'unexplained change', changedAt: runAt(0, 1) }],
   },
   {
     name: 'a plan that changes after a comment gives no finding',
@@ -157,7 +157,7 @@ const casesOfFindings: {
       entryOf(runAt(0), WAITING_FOR_REPLY),
       entryOf(runAt(0, 1), { ...WAITING_FOR_REPLY, statusCheckRollup: 'FAILURE' }),
     ],
-    findings: [{ kind: 'plan changed', changedAt: runAt(0, 1) }],
+    findings: [{ kind: 'unexplained change', changedAt: runAt(0, 1) }],
   },
   {
     name: 'the comment of a report that closes for a label of a replaced action is not compared',
@@ -185,8 +185,8 @@ const casesOfFindings: {
       entryOf(runAt(0, 3), RED_ROLLUP),
     ],
     findings: [
-      { kind: 'plan changed', changedAt: runAt(0, 2) },
-      { kind: 'plan changed', changedAt: runAt(0, 3) },
+      { kind: 'unexplained change', changedAt: runAt(0, 2) },
+      { kind: 'unexplained change', changedAt: runAt(0, 3) },
       {
         kind: 'label age restarted',
         label: 'stale',
@@ -204,8 +204,8 @@ const casesOfFindings: {
       entryOf(runAt(0, 3), withStaleLabel(RED_ROLLUP, runAt(0))),
     ],
     findings: [
-      { kind: 'plan changed', changedAt: runAt(0, 2) },
-      { kind: 'plan changed', changedAt: runAt(0, 3) },
+      { kind: 'unexplained change', changedAt: runAt(0, 2) },
+      { kind: 'unexplained change', changedAt: runAt(0, 3) },
       {
         kind: 'label age restarted',
         label: 'stale',
@@ -231,7 +231,7 @@ const casesOfFindings: {
       entryOf(runAt(7), withStaleLabel(PENDING_ROLLUP, runAt(0))),
       entryOf(runAt(7, 1), withStaleLabel(NOTHING_OWED, runAt(0))),
     ],
-    findings: [{ kind: 'plan changed', changedAt: runAt(7, 1) }],
+    findings: [{ kind: 'unexplained change', changedAt: runAt(7, 1) }],
   },
   {
     name: 'a run that keeps stale does not restart the days, and the closing waits for the next run with a reason for stale',
@@ -248,7 +248,7 @@ const casesOfFindings: {
       entryOf(runAt(0), withStaleLabel(PENDING_ROLLUP, runAt(0))),
       entryOf(runAt(7), withStaleLabel(RED_ROLLUP, runAt(0))),
     ],
-    findings: [{ kind: 'plan changed', changedAt: runAt(7) }],
+    findings: [{ kind: 'unexplained change', changedAt: runAt(7) }],
   },
   {
     name: 'the closing is due after the idleCloseDays of the entries',
@@ -267,7 +267,7 @@ const casesOfFindings: {
       entryOf(runAt(8), withNewHeadCommit(RED_ROLLUP)),
     ],
     findings: [
-      { kind: 'plan changed', changedAt: runAt(5) },
+      { kind: 'unexplained change', changedAt: runAt(5) },
       {
         kind: 'label age restarted',
         label: 'stale',
@@ -313,8 +313,8 @@ const casesOfFindings: {
     ],
     flapHours: 2,
     findings: [
-      { kind: 'plan changed', changedAt: runAt(0, 2) },
-      { kind: 'plan changed', changedAt: runAt(0, 3.5) },
+      { kind: 'unexplained change', changedAt: runAt(0, 2) },
+      { kind: 'unexplained change', changedAt: runAt(0, 3.5) },
       {
         kind: 'label flapped',
         label: 'waiting-for-author',
@@ -485,6 +485,107 @@ for (const { name, entries, changes, countOfRunsWithUnknownCommentText = 0 } of 
   });
 }
 
+// The reports of the next two states plan the same two labels, so the
+// replay knows the text of each comment. The conflict is in the text only.
+const WAITING_FOR_REPLY_WITH_CONFLICT: PullRequest = {
+  ...WAITING_FOR_REPLY,
+  mergeable: 'CONFLICTING',
+};
+const WAITING_FOR_REPLY_WITH_UNKNOWN_MERGEABLE_STATE: PullRequest = {
+  ...WAITING_FOR_REPLY,
+  mergeable: 'UNKNOWN',
+};
+
+const casesOfWithheldEdits: {
+  name: string;
+  entries: ReconcileReportEntry[];
+  findings: Finding[];
+  runsToPrint: string[];
+}[] = [
+  {
+    name: 'a text that alternates with an unknown mergeable state is no change',
+    entries: [
+      entryOf(runAt(0), WAITING_FOR_REPLY_WITH_CONFLICT),
+      entryOf(runAt(0, 1), WAITING_FOR_REPLY_WITH_UNKNOWN_MERGEABLE_STATE),
+      entryOf(runAt(0, 2), WAITING_FOR_REPLY_WITH_CONFLICT),
+    ],
+    findings: [],
+    runsToPrint: [runAt(0)],
+  },
+  {
+    name: 'an edit that a run withholds is a finding at the first later run that makes it',
+    entries: [
+      entryOf(runAt(0), WAITING_FOR_REPLY_WITH_CONFLICT),
+      entryOf(runAt(0, 1), {
+        ...WAITING_FOR_REPLY_WITH_UNKNOWN_MERGEABLE_STATE,
+        statusCheckRollup: 'FAILURE',
+      }),
+      entryOf(runAt(0, 2), { ...WAITING_FOR_REPLY_WITH_CONFLICT, statusCheckRollup: 'FAILURE' }),
+    ],
+    findings: [{ kind: 'unexplained change', changedAt: runAt(0, 2) }],
+    runsToPrint: [runAt(0), runAt(0, 2)],
+  },
+];
+
+for (const { name, entries, findings, runsToPrint } of casesOfWithheldEdits) {
+  test(`what a run leaves on the pull request: ${name}`, () => {
+    const [history] = planHistoriesOf(entries, { flapHours: DEFAULT_FLAP_HOURS });
+    assert.deepEqual(history!.findings, findings);
+    assert.deepEqual(
+      history!.runsToPrint.map(({ observedAt }) => observedAt),
+      runsToPrint,
+    );
+  });
+}
+
+test('the line of a run that drops a label and withholds the edit of the comment has no other text', () => {
+  const entries = [
+    entryOf(runAt(0), { ...WAITING_FOR_REPLY_WITH_CONFLICT, linkedIssues: [], body: '' }),
+    entryOf(runAt(0, 1), WAITING_FOR_REPLY_WITH_UNKNOWN_MERGEABLE_STATE),
+    entryOf(runAt(0, 2), WAITING_FOR_REPLY_WITH_CONFLICT),
+  ];
+
+  const report = renderPlanHistoryMarkdown(
+    planHistoriesOf(entries, { flapHours: DEFAULT_FLAP_HOURS }),
+  );
+
+  assert.ok(
+    report.includes(
+      [
+        `- ${runAt(0)}: labels \`missing-issue\`, \`stale\`, \`waiting-for-author\`; a comment`,
+        `- ${runAt(0, 1)}: labels \`stale\`, \`waiting-for-author\`; a comment`,
+        `- ${runAt(0, 2)}: labels \`stale\`, \`waiting-for-author\`; a comment with another text`,
+        '',
+      ].join('\n'),
+    ),
+    report,
+  );
+});
+
+test('the line below a run that plans no comment and posts the resolved comment has no other text', () => {
+  const entries = [
+    entryOf(runAt(0), RED_ROLLUP),
+    entryOf(runAt(0, 1), NOTHING_OWED),
+    entryOf(runAt(0, 2), RED_ROLLUP),
+  ];
+
+  const report = renderPlanHistoryMarkdown(
+    planHistoriesOf(entries, { flapHours: DEFAULT_FLAP_HOURS }),
+  );
+
+  assert.ok(
+    report.includes(
+      [
+        `- ${runAt(0)}: labels \`stale\`; a comment`,
+        `- ${runAt(0, 1)}: labels none; no comment`,
+        `- ${runAt(0, 2)}: labels \`stale\`; a comment`,
+        '',
+      ].join('\n'),
+    ),
+    report,
+  );
+});
+
 test('the findings follow the rule set that plan-history is given', () => {
   const entries = [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(7), RED_ROLLUP)];
   const ruleSetWithoutClosingUnderChangelogLabel = loadRuleSet({
@@ -558,7 +659,7 @@ test('a closing for a reason that reads no label age is a finding, and a line of
   assert.deepEqual(
     findingsOf(entries, { flapHours: DEFAULT_FLAP_HOURS }, ruleSetThatClosesDuplicate),
     [
-      { kind: 'plan changed', changedAt: runAt(0, 1) },
+      { kind: 'unexplained change', changedAt: runAt(0, 1) },
       { kind: 'closing due', dueAt: runAt(0, 1) },
     ],
   );
@@ -698,7 +799,7 @@ const PULL_REQUESTS_OF_SNAPSHOT: { states: PullRequest[]; options?: EntryOptions
 // intended change of the output, regenerate `history.md`:
 //
 //   UPDATE_PLAN_HISTORY=1 pnpm exec tsx --test cli/src/plan-history.test.ts
-test('plan-history prints the plan changes and the findings of the kept reports', (t) => {
+test('plan-history prints the runs with changes and the findings of the kept reports', (t) => {
   const directory = temporaryDirectory(t);
   RUNS_OF_SNAPSHOT.forEach((observedAt, run) => {
     const entries = PULL_REQUESTS_OF_SNAPSHOT.map(({ states, options }, index) =>

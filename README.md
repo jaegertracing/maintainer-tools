@@ -505,10 +505,12 @@ directory is deleted again after each download, until GitHub no longer
 keeps the report.
 
 The second cost is that the rules give the presence of a
-comment and not its text. The command takes the text from the report: it
-compares the `plan.comment` of two runs that follow each other, and only
-where each report plans the same labels and the same closing as the
-replay, because the text of a comment names both.
+comment and not its text. The command takes the text from the
+`plan.comment` of the report, and only where the report plans the same
+labels and the same closing as the replay, because the text of a comment
+names both. It compares the texts that two runs that follow each other
+leave posted in write mode. A run that makes no change to the comment
+leaves the text of the run before it.
 
 The output starts with a table of the changes that the runs after the
 first run of each PR would have made in write mode: labels added and
@@ -517,8 +519,8 @@ of PRs that it falls on. One column counts the changes of the runs in
 which `updatedAt` or the head commit of the PR differs from the run
 before, and the other the changes of the runs in which neither does.
 
-The command then prints, for each PR whose plan changed between two runs or
-that has a finding, one line for the first run and one line for each run
+The command then prints, for each PR that a run in write mode would have
+changed after its first run or that has a finding, one line for the first run and one line for each run
 in which the labels, the text of the comment or the closing changed. A
 line shows the labels, whether a comment is planned, and the closing. A
 run whose plan differs from the plan before it only in whether a comment
@@ -526,8 +528,8 @@ is planned gets no line. A comment whose text differs from the comment of the pl
 it is printed as `a comment with another text`. Below the plans the
 command lists four findings:
 
-- The labels of the plan or the text of its comment changed while
-  `updatedAt` and the head commit of the PR stayed
+- A run in write mode would have changed the labels or the text of the
+  comment while `updatedAt` and the head commit of the PR stayed
   the same, so nothing on the PR explains the change. Something outside
   the PR can cause it: a deadline that expired, a check that finished, a
   base branch that moved, a linked issue that changed, or another PR of
@@ -560,14 +562,15 @@ The command cannot detect the following:
   its first report counts as absent, so the age of the label starts at the
   first run that plans it, and a closing that was due earlier in write
   mode is reported late or not at all. The same PR can get a false
-  finding of a changed plan. A PR that carries `stale` in its first
+  finding of an unexplained change. A PR that carries `stale` in its first
   report, with a pending rollup, has no label in the replay of that run,
   because the rules only keep `stale` there. When the rollup turns red
   and nothing else on the PR changes, the replay plans `stale`, and the
-  command reports a changed plan. A run in write mode would have had
+  command reports an unexplained change. A run in write mode would have had
   `stale` in both plans.
-- A plan that changes without a change of the PR while `updatedAt` moves
-  for another reason, such as a label that another workflow adds. The
+- A change of the labels or the comment that nothing on the PR explains,
+  in a run in which `updatedAt` moves for another reason, such as a label
+  that another workflow adds. The
   command compares the PR by `updatedAt` and the head commit only.
 - What a run decided under rules that the CLI no longer has, because the
   replay evaluates the rules of the CLI. The command fails on a report
@@ -590,7 +593,7 @@ The command cannot detect the following:
   after the run in which the replay closes it, and it reports the closing
   again when a later plan stops closing the PR and a plan after that
   closes it.
-- Most plan changes in the reports of runs in write mode. Such a run
+- Most such changes in the reports of runs in write mode. Such a run
   changes `updatedAt` with every label and comment that it writes, so the
   first finding rarely applies.
 

@@ -1,6 +1,6 @@
 // `maintainer-tools plan-history` subcommand. It reads the JSON reports that
-// runs of the reconciler kept and reports, for each pull request, how its
-// plan changed from run to run. A shadow run writes no label, so this
+// runs of the reconciler kept and reports, for each pull request, what a
+// run in write mode would have changed from run to run. A shadow run writes no label, so this
 // history is the only place where a label that would come and go in write
 // mode can be seen.
 
@@ -28,8 +28,8 @@ export const DEFAULT_FLAP_HOURS = 24;
 const PLAN_HISTORY_HELP = `Usage: maintainer-tools plan-history <directory> [options]
 
 Read every JSON report of the reconciler under the directory, one for each
-run, and print as Markdown how the plan of each pull request changed between
-the runs, with the findings about those changes.
+run, and print as Markdown what a run in write mode would have changed on
+each pull request between the runs, with the findings about those changes.
 
 Options:
   --flap-hours <n>  A label that is dropped and planned again within this
@@ -55,17 +55,32 @@ export interface ReplayedPlan extends Pick<
   commentText?: string;
 }
 
+// The newest comment of the reconciler on the pull request. Its text is
+// undefined when no report gives it.
+interface NewestReconcilerComment {
+  text: string | undefined;
+}
+
+type CommentChange = NonNullable<ReturnType<typeof commentDecision>['change']>;
+
 export interface ReplayedRun {
   observedAt: string;
   plan: ReplayedPlan;
+  // What the run does with the comment in write mode.
+  commentChangeKind?: CommentChange['kind'];
+  // The comment that the run leaves on the pull request in write mode. Its
+  // text is not the text of the plan when the run makes no change, as with
+  // an edit that the plan withholds.
+  newestReconcilerComment?: NewestReconcilerComment;
 }
 
 // What the history of the plans of one pull request shows about a run in
 // write mode. Every time is the `observedAt` of a run.
 export type Finding =
-  // The labels or the comment of the plan changed in the run at
-  // `changedAt`, and nothing on the pull request did since the run before.
-  | { kind: 'plan changed'; changedAt: string }
+  // The run at `changedAt` leaves other labels or another text of the
+  // comment on the pull request than the run before, and nothing on the
+  // pull request changed between the two runs.
+  | { kind: 'unexplained change'; changedAt: string }
   // A label whose age no rule reads left the plan and was back within
   // `flapHours`.
   | { kind: 'label flapped'; label: OwnedLabel; droppedAt: string; plannedAgainAt: string }
@@ -96,9 +111,10 @@ export interface PlanHistoryOptions {
 export interface PlanHistory {
   // The entries of one pull request, in the order of their runs.
   entries: ReconcileReportEntry[];
-  // The first run, and every run whose plan differs from the plan of the
-  // run before.
-  runsWithNewPlan: ReplayedRun[];
+  // The runs that the report lists: the first run, and every run that
+  // leaves other labels, another text of the comment or another closing
+  // than the run before.
+  runsToPrint: ReplayedRun[];
   findings: Finding[];
   // The changes of the runs after the first run of the pull request.
   changes: ReplayedChange[];
@@ -112,17 +128,13 @@ function hasSameLabels(left: readonly OwnedLabel[], right: readonly OwnedLabel[]
   return [...left].sort().join() === [...right].sort().join();
 }
 
-// `hasComment` is not compared. A run that keeps a label only because the
-// pull request carries it plans no comment, and whether such a run takes
-// the comment from the pull request is decided by the comparison of the
-// plan with the pull request, which the rule set does not hold. The closing is not compared
-// either, because it has a finding of its own.
-function hasSameLabelsAndCommentText(left: ReplayedPlan, right: ReplayedPlan): boolean {
+// The closing is not compared, because it has a finding of its own.
+function leavesSameLabelsAndCommentText(left: ReplayedRun, right: ReplayedRun): boolean {
+  const leftText = left.newestReconcilerComment?.text;
+  const rightText = right.newestReconcilerComment?.text;
   return (
-    hasSameLabels(left.labels, right.labels) &&
-    (left.commentText === undefined ||
-      right.commentText === undefined ||
-      left.commentText === right.commentText)
+    hasSameLabels(left.plan.labels, right.plan.labels) &&
+    (leftText === undefined || rightText === undefined || leftText === rightText)
   );
 }
 
@@ -136,44 +148,51 @@ function hoursBetween(earlier: string, later: string): number {
 const UNKNOWN_PLANNED_TEXT = 'unknown text of the plan';
 const UNKNOWN_POSTED_TEXT = 'unknown text of the posted comment';
 
-// The changes of the runs of one pull request in write mode, from the plans
-// of the replay. The pull request has no comment of the reconciler before
-// its first run, which posts the comment of its plan and counts no change.
+// What a run with `plan` does with the comment in write mode, on a pull
+// request that carries `labelsBefore` and the comment `posted`.
+function commentChangeOf(
+  plan: ReplayedPlan,
+  labelsBefore: readonly OwnedLabel[],
+  posted: NewestReconcilerComment | undefined,
+): CommentChange | undefined {
+  const postedBody = posted && (posted.text ?? UNKNOWN_POSTED_TEXT);
+  return commentDecision(
+    {
+      ...plan,
+      comment: plan.hasComment ? (plan.commentText ?? UNKNOWN_PLANNED_TEXT) : null,
+    },
+    {
+      hasCommentOfReconciler: posted !== undefined,
+      // A run in write mode posts its comment in the run that adds a label
+      // that the comment explains.
+      toldAuthorAboutPlannedLabels: wasToldAboutLabels(
+        plan.labels,
+        labelsBefore,
+        () => posted !== undefined,
+      ),
+      newestComment:
+        postedBody === undefined ? undefined : { body: postedBody, isOfReconciler: true },
+      newestVisibleBody: postedBody,
+    },
+  ).change;
+}
+
+// The changes of the runs of one pull request in write mode. The first run
+// counts no change.
 function replayedChangesOf(
   entries: readonly ReconcileReportEntry[],
   runs: readonly ReplayedRun[],
 ): Pick<PlanHistory, 'changes' | 'countOfRunsWithUnknownCommentText'> {
   const changes: ReplayedChange[] = [];
   let countOfRunsWithUnknownCommentText = 0;
-  // The newest comment of the reconciler that the runs so far left on the
-  // pull request. Its text is undefined when no report gives it.
-  let posted: { text: string | undefined } | undefined;
-  for (const [index, { observedAt, plan }] of runs.entries()) {
+  for (const [index, { observedAt, plan, commentChangeKind }] of runs.entries()) {
     const entry = entries[index]!;
     const entryBefore = entries[index - 1];
-    const labelsBefore = runs[index - 1]?.plan.labels ?? [];
-    const postedBody = posted && (posted.text ?? UNKNOWN_POSTED_TEXT);
-    const { change } = commentDecision(
-      {
-        ...plan,
-        comment: plan.hasComment ? (plan.commentText ?? UNKNOWN_PLANNED_TEXT) : null,
-      },
-      {
-        hasCommentOfReconciler: posted !== undefined,
-        // A run in write mode posts its comment in the run that adds a label.
-        toldAuthorAboutPlannedLabels: wasToldAboutLabels(
-          plan.labels,
-          labelsBefore,
-          () => posted !== undefined,
-        ),
-        newestComment:
-          postedBody === undefined ? undefined : { body: postedBody, isOfReconciler: true },
-        newestVisibleBody: postedBody,
-      },
-    );
+    const runBefore = runs[index - 1];
+    const labelsBefore = runBefore?.plan.labels ?? [];
     const isEditWithUnknownText =
-      change?.kind === 'edit comment' &&
-      (posted?.text === undefined || plan.commentText === undefined);
+      commentChangeKind === 'edit comment' &&
+      (runBefore?.newestReconcilerComment?.text === undefined || plan.commentText === undefined);
     if (entryBefore !== undefined) {
       const kinds: ReplayedChange['kind'][] = [
         ...plan.labels
@@ -182,7 +201,7 @@ function replayedChangesOf(
         ...labelsBefore
           .filter((label) => !plan.labels.includes(label))
           .map(() => 'remove label' as const),
-        ...(change && !isEditWithUnknownText ? [change.kind] : []),
+        ...(commentChangeKind && !isEditWithUnknownText ? [commentChangeKind] : []),
         ...(plan.shouldClose ? ['close' as const] : []),
       ];
       const isPullRequestChanged =
@@ -192,14 +211,14 @@ function replayedChangesOf(
     }
     // A run in write mode closes the pull request, so no later run changes it.
     if (plan.shouldClose) break;
-    if (change) posted = { text: plan.hasComment ? plan.commentText : change.body };
   }
   return { changes, countOfRunsWithUnknownCommentText };
 }
 
 // The plans of one pull request in write mode and their findings, from its
 // entries in the order of their runs. The first run has no run before it,
-// so its pull request counts as carrying no label of the reconciler.
+// so its pull request counts as carrying no label and no comment of the
+// reconciler.
 function replayRuns(
   entries: readonly ReconcileReportEntry[],
   { flapHours }: PlanHistoryOptions,
@@ -242,14 +261,29 @@ function replayRuns(
       ...commentFactsOf(verdict),
       ...(isPlanOfReport && commentText !== null ? { commentText } : {}),
     };
-    runs.push({ observedAt, plan });
+    const runBefore = runs[index - 1];
+    const commentChange = commentChangeOf(
+      plan,
+      planBefore.labels,
+      runBefore?.newestReconcilerComment,
+    );
+    const run: ReplayedRun = {
+      observedAt,
+      plan,
+      commentChangeKind: commentChange?.kind,
+      newestReconcilerComment: commentChange
+        ? { text: plan.hasComment ? plan.commentText : commentChange.body }
+        : runBefore?.newestReconcilerComment,
+    };
+    runs.push(run);
     if (
       entryBefore !== undefined &&
+      runBefore !== undefined &&
       entryBefore.updatedAt === entry.updatedAt &&
       entryBefore.headSha === entry.headSha &&
-      !hasSameLabelsAndCommentText(planBefore, plan)
+      !leavesSameLabelsAndCommentText(runBefore, run)
     ) {
-      findings.push({ kind: 'plan changed', changedAt: observedAt });
+      findings.push({ kind: 'unexplained change', changedAt: observedAt });
     }
     for (const label of OWNED_LABELS) {
       if (!plan.labels.includes(label)) {
@@ -329,12 +363,12 @@ export function planHistoriesOf(
       const { runs, findings } = replayRuns(entriesOfPullRequest, options, ruleSet);
       return {
         entries: entriesOfPullRequest,
-        runsWithNewPlan: runs.filter(({ plan }, index) => {
-          const planBefore = runs[index - 1]?.plan;
+        runsToPrint: runs.filter((run, index) => {
+          const runBefore = runs[index - 1];
           return (
-            planBefore === undefined ||
-            !hasSameLabelsAndCommentText(planBefore, plan) ||
-            planBefore.shouldClose !== plan.shouldClose
+            runBefore === undefined ||
+            !leavesSameLabelsAndCommentText(runBefore, run) ||
+            runBefore.plan.shouldClose !== run.plan.shouldClose
           );
         }),
         findings,
