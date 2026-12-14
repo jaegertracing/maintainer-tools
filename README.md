@@ -472,7 +472,9 @@ state and no rollup of a PR comes from the cache, so a run reads both as
 GitHub reports them, with the cache and without it. Besides the
 PRs, the cache also keeps the number of merged PRs of an author for 24
 hours, so a run with the cache can decide `pr-quota-reached` from a count
-that is up to 24 hours old. `ARCHITECTURE.md` lists the other cases in
+that is up to 24 hours old. It keeps the permission of an account for 24
+hours too, so a run sees a grant or a revocation up to 24 hours late.
+`ARCHITECTURE.md` lists the other cases in
 which a run with the cache differs.
 
 The cache does not save the requests for the issues of the
@@ -834,7 +836,7 @@ An issue of a part-of reference has to be approved as any linked issue.
 
 The triage CLI decides this from the linked issues of the PR and from the
 collaborators of the repository. It does not read the `missing-issue` label that a workflow
-of `jaegertracing/jaeger` manages. When GitHub refuses the list of collaborators of a repository, the
+of `jaegertracing/jaeger` manages. When a permission lookup fails for a repository, the
 CLI cannot tell a maintainer from an outside contributor, so it flags no PR
 of that repository.
 
@@ -903,10 +905,10 @@ The triage report flags a PR on which it is the turn of the author as
 thread without an answer of the author, `hide:merge_conflict`, or the
 reason of the policy that blocks the PR. The flag does not come from the
 `waiting-for-author` label.
-When GitHub refuses the list of collaborators of a repository, the CLI knows
+When a permission lookup fails for a repository, the CLI knows
 no maintainer and requires no issue there. It is then the turn of an author
 only for an unanswered review thread, a conflict, a duplicate PR or a PR
-over the quota, because those four need no list of collaborators.
+over the quota, because those four need no permission.
 
 ---
 

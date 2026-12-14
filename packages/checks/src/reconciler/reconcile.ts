@@ -44,25 +44,32 @@ export function reconcile(
 // The reconciliations of a run in write mode. A closing cannot be taken
 // back, and the facts of a pull request can come from the cache, so each
 // pull request that the plan closes is fetched again with
-// `fetchPullRequest` and the plans are derived once more.
+// `fetchPullRequest` and the plans are derived again. `fetchPullRequest` can
+// change what the pull requests share, such as the permission of an account,
+// so the function fetches and derives again until every pull request that
+// the plans close has been fetched again.
 export async function reconcileBeforeWrite(
   openPullRequests: OpenPullRequests,
   now: Date,
   ages: PolicyAges,
   fetchPullRequest: (pr: PullRequest) => Promise<PullRequest>,
 ): Promise<Reconciliation[]> {
-  const reconciliations = reconcile(openPullRequests, now, ages);
   const refetchedByUrl = new Map<string, PullRequest>();
-  for (const { pr, plan } of reconciliations) {
-    if (plan.shouldClose) refetchedByUrl.set(pr.url, await fetchPullRequest(pr));
+  for (;;) {
+    const reconciliations = reconcile(
+      {
+        ...openPullRequests,
+        pullRequests: openPullRequests.pullRequests.map((pr) => refetchedByUrl.get(pr.url) ?? pr),
+      },
+      now,
+      ages,
+    );
+    const closingsToFetchAgain = reconciliations.filter(
+      ({ pr, plan }) => plan.shouldClose && !refetchedByUrl.has(pr.url),
+    );
+    if (closingsToFetchAgain.length === 0) return reconciliations;
+    for (const { pr } of closingsToFetchAgain) {
+      refetchedByUrl.set(pr.url, await fetchPullRequest(pr));
+    }
   }
-  if (refetchedByUrl.size === 0) return reconciliations;
-  return reconcile(
-    {
-      ...openPullRequests,
-      pullRequests: openPullRequests.pullRequests.map((pr) => refetchedByUrl.get(pr.url) ?? pr),
-    },
-    now,
-    ages,
-  );
 }

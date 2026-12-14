@@ -87,10 +87,11 @@ export interface OpenPullRequests {
   mergedCounts?: Record<string, number>;
   // The logins whose pull requests are within every quota.
   quotaExemptLogins: ReadonlySet<string>;
-  // The permission of each collaborator of each repository, keyed by
-  // `owner/repo` and then by login. A repository whose collaborators the run
-  // did not gather has no entry. Absent in a snapshot file from before the
-  // field existed, and for a consumer that gathers no collaborators.
+  // The permission in each repository of each account that a predicate can
+  // ask about, keyed by `owner/repo` and then by login. A repository whose
+  // permissions the run did not gather has no entry. Absent in a snapshot
+  // file from before the field existed, and for a consumer that gathers no
+  // permissions.
   collaborators?: Record<string, Record<string, RepositoryPermission>>;
 }
 
@@ -280,8 +281,17 @@ export interface LabelEvent {
   at: string;
 }
 
-// What a collaborator may do in a repository, in GitHub's terms.
-export type RepositoryPermission = 'ADMIN' | 'MAINTAIN' | 'WRITE' | 'TRIAGE' | 'READ';
+// What an account may do in a repository, in GitHub's terms. `NONE` is the
+// permission of an account without access and of a login that is not a user.
+export const REPOSITORY_PERMISSIONS = [
+  'ADMIN',
+  'MAINTAIN',
+  'WRITE',
+  'TRIAGE',
+  'READ',
+  'NONE',
+] as const;
+export type RepositoryPermission = (typeof REPOSITORY_PERMISSIONS)[number];
 
 // One changed file's line counts. `changeType` is GitHub's PatchStatus enum,
 // lowercased.

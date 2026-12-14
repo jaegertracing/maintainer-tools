@@ -233,6 +233,9 @@ importers:
       '@octokit/graphql-schema':
         specifier: 15.26.0
         version: 15.26.0
+      '@octokit/request':
+        specifier: 10.0.9
+        version: 10.0.9
 
   pr-lifecycle:
     dependencies:

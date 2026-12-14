@@ -5,7 +5,7 @@ import { ruleSet } from '../policy.js';
 import { planGivenLabels } from '../rules/evaluate.js';
 import type { OwnedLabel } from '../rules/model.js';
 import { DEFAULT_POLICY_AGES } from '../types.js';
-import type { PullRequest } from '../types.js';
+import type { PullRequest, RepositoryPermission } from '../types.js';
 import { approvedIssue, carrying, NOW, pullRequest, quietFor } from './pull-request-fixture.js';
 import { reconcile, reconcileBeforeWrite } from './reconcile.js';
 import type { Reconciliation } from './reconcile.js';
@@ -178,21 +178,26 @@ test('the plan of a pull request is the plan given the labels and the label ages
   );
 });
 
+const expiredPullRequestFields = {
+  linkedIssues: [],
+  ...quietFor(30),
+  ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
+};
+
 test('a pull request that the plan closes is decided again from fresh facts', async () => {
-  const expired = {
-    linkedIssues: [],
-    ...quietFor(30),
-    ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
-  };
   // The cache holds both pull requests without an issue. The author of the
   // first one has linked an approved issue since.
   const cached = [
-    pullRequest({ number: 1, url: 'https://github.com/example/repo/pull/1', ...expired }),
+    pullRequest({
+      number: 1,
+      url: 'https://github.com/example/repo/pull/1',
+      ...expiredPullRequestFields,
+    }),
     pullRequest({
       number: 2,
       url: 'https://github.com/example/repo/pull/2',
       author: { login: 'another-contributor', typename: 'User' },
-      ...expired,
+      ...expiredPullRequestFields,
     }),
     pullRequest({
       number: 3,
@@ -220,5 +225,56 @@ test('a pull request that the plan closes is decided again from fresh facts', as
   assert.deepEqual(
     reconciliations.map(({ plan }) => plan.shouldClose),
     [false, true, false],
+  );
+});
+
+test('a pull request that the plan closes only after another one was fetched again is fetched again too', async () => {
+  const permissions: Record<string, RepositoryPermission> = {
+    maintainer: 'ADMIN',
+    'another-maintainer': 'ADMIN',
+  };
+  const fetchedPullRequestNumbers: number[] = [];
+  const reconciliations = await reconcileBeforeWrite(
+    {
+      pullRequests: [
+        pullRequest({
+          number: 1,
+          url: 'https://github.com/example/repo/pull/1',
+          ...expiredPullRequestFields,
+        }),
+        pullRequest({
+          number: 2,
+          url: 'https://github.com/example/repo/pull/2',
+          author: { login: 'maintainer', typename: 'User' },
+          ...expiredPullRequestFields,
+        }),
+        pullRequest({
+          number: 3,
+          url: 'https://github.com/example/repo/pull/3',
+          author: { login: 'another-maintainer', typename: 'User' },
+          ...expiredPullRequestFields,
+        }),
+      ],
+      quotaExemptLogins: new Set(),
+      collaborators: { 'example/repo': permissions },
+    },
+    NOW,
+    DEFAULT_POLICY_AGES,
+    async (pr: PullRequest) => {
+      fetchedPullRequestNumbers.push(pr.number);
+      // Fetching a pull request again finds that the author of the next one
+      // can no longer write.
+      if (pr.number === 1) permissions.maintainer = 'READ';
+      if (pr.number === 2) permissions['another-maintainer'] = 'READ';
+      // The author of the third pull request has pushed since the run
+      // gathered it.
+      return pr.number === 3 ? { ...pr, ...quietFor(0) } : pr;
+    },
+  );
+
+  assert.deepEqual(fetchedPullRequestNumbers, [1, 2, 3]);
+  assert.deepEqual(
+    reconciliations.map(({ plan }) => plan.shouldClose),
+    [true, true, false],
   );
 });

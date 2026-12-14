@@ -581,8 +581,8 @@ GitHub, cache, clock ──▶ gatherSnapshot() ──▶ TriageSnapshot ──�
 - **Gathering** is the only layer that talks to GitHub, uses the SQLite
   cache or reads the clock. `gatherSnapshot()` returns a `TriageSnapshot`:
   the open PRs as fetched, the merged-PR counts of the authors that can
-  exceed a quota, the permission of each collaborator, the viewer, and the
-  time of the run.
+  exceed a quota, the permission of each account that the rules ask about,
+  the viewer, and the time of the run.
   A PR carries the issues that GitHub closes when it is merged and the
   issues of its part-of references, as `linkedIssues`, each with its
   state, labels, title and author. A PR also

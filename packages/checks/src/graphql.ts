@@ -10,10 +10,12 @@
 // need. Cache eviction is keyed by `updatedAt` — see cache.ts.
 
 import { graphql, type withCustomRequest } from '@octokit/graphql';
+import { request } from '@octokit/request';
 import { retryRequest } from './retry.js';
 import { partOfIssueRefs, refKey } from './issue-refs.js';
 import { sameLogin } from './logins.js';
 import { ACTIONS_BOT_LOGIN, isPolicyComment } from './policy-comments.js';
+import { REPOSITORY_PERMISSIONS } from './types.js';
 import type {
   AuthorAssociation,
   AuthorTypename,
@@ -73,8 +75,11 @@ export interface GraphqlClient {
   // an exact `issueCount` without paginating — far cheaper than walking
   // closed PRs page-by-page.
   countMergedPRs(owner: string, repo: string, author: string): Promise<number>;
-  // The permission of every collaborator of `owner/repo`, by login.
-  fetchCollaborators(owner: string, repo: string): Promise<Record<string, RepositoryPermission>>;
+  fetchRepositoryPermission(
+    owner: string,
+    repo: string,
+    login: string,
+  ): Promise<RepositoryPermission>;
 }
 
 interface PullRequestNode {
@@ -583,17 +588,6 @@ const LIST_BY_LABEL_QUERY = `
 
 const VIEWER_QUERY = `query Viewer { viewer { login } }`;
 
-const COLLABORATORS_QUERY = `
-  query Collaborators($owner: String!, $repo: String!, $cursor: String) {
-    repository(owner: $owner, name: $repo) {
-      collaborators(first: 100, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
-        edges { permission node { login } }
-      }
-    }
-  }
-`;
-
 // `first: 1` (not 0 — GraphQL search rejects 0) and we read only issueCount;
 // the actual node is discarded. issueCount is the authoritative total.
 const MERGED_COUNT_QUERY = `
@@ -770,7 +764,7 @@ async function fetchRemainingCheckContexts(
 }
 
 export function createGraphqlClient(token: string): GraphqlClient {
-  const gql = graphql.defaults({
+  const requestDefaults = {
     headers: { authorization: `token ${token}` },
     request: {
       hook: (
@@ -778,27 +772,41 @@ export function createGraphqlClient(token: string): GraphqlClient {
         options: Parameters<typeof graphql.defaults>[0] & { url: string },
       ) => countedRequest(() => retryRequest(() => request(options))),
     },
-  });
+  };
+  const gql = graphql.defaults(requestDefaults);
 
   // A request that was retried counts once.
   let requests = 0;
-  // The budgets that the responses reported, by their reset time. The
+  // The budgets that the responses reported, by their resource and their
+  // reset time, because the budget of the REST requests and the budget of
+  // the GraphQL requests can reset at the same time. The
   // responses of concurrent requests arrive in any order, so a budget keeps
   // the lowest and the highest figures and not the first and the last.
   const budgets = new Map<
     string,
     { lowestPointsUsed: number; highestPointsUsed: number; lowestPointsRemaining: number }
   >();
+  // GitHub also charges a request that it answers with an error, and Octokit
+  // throws such an answer with its headers.
   const countedRequest = async <T>(send: () => Promise<T>): Promise<T> => {
     requests++;
-    const response = await send();
-    const headers = (response as { headers?: Record<string, string | undefined> }).headers;
+    const response = await send().catch((error: unknown) => {
+      countBudgetOf((error as { response?: object } | null)?.response);
+      throw error;
+    });
+    countBudgetOf(response);
+    return response;
+  };
+  const countBudgetOf = (response: unknown): void => {
+    const headers = (response as { headers?: Record<string, string | undefined> } | undefined)
+      ?.headers;
     const resetTime = headers?.['x-ratelimit-reset'];
     if (resetTime !== undefined) {
       const pointsUsed = Number(headers?.['x-ratelimit-used']);
       const pointsRemaining = Number(headers?.['x-ratelimit-remaining']);
-      const budget = budgets.get(resetTime);
-      budgets.set(resetTime, {
+      const budgetKey = `${headers?.['x-ratelimit-resource']} ${resetTime}`;
+      const budget = budgets.get(budgetKey);
+      budgets.set(budgetKey, {
         lowestPointsUsed: Math.min(budget?.lowestPointsUsed ?? pointsUsed, pointsUsed),
         highestPointsUsed: Math.max(budget?.highestPointsUsed ?? pointsUsed, pointsUsed),
         lowestPointsRemaining: Math.min(
@@ -807,7 +815,6 @@ export function createGraphqlClient(token: string): GraphqlClient {
         ),
       });
     }
-    return response;
   };
 
   return {
@@ -837,30 +844,43 @@ export function createGraphqlClient(token: string): GraphqlClient {
       return data.search.issueCount;
     },
 
-    async fetchCollaborators(owner, repo) {
-      const permissions: Record<string, RepositoryPermission> = {};
-      let cursor: string | null = null;
-      do {
-        const data: {
-          repository: {
-            collaborators: {
-              pageInfo: { hasNextPage: boolean; endCursor: string | null };
-              edges: Array<{ permission: RepositoryPermission; node: { login: string } }>;
-            } | null;
-          };
-        } = await gql(COLLABORATORS_QUERY, { owner, repo, cursor });
-        const { collaborators } = data.repository;
-        // An absent list must not be read as an empty one: a maintainer
-        // would then be treated as an outside contributor.
-        if (!collaborators) {
-          throw new Error(`GitHub returned no list of collaborators for ${owner}/${repo}`);
-        }
-        for (const { permission, node } of collaborators.edges) {
-          permissions[node.login] = permission;
-        }
-        cursor = collaborators.pageInfo.hasNextPage ? collaborators.pageInfo.endCursor : null;
-      } while (cursor);
-      return permissions;
+    // Every answer that is not a permission fails the call, because a
+    // maintainer must not be treated as an outside contributor for a
+    // request that GitHub refused.
+    async fetchRepositoryPermission(owner, repo, login) {
+      const failure = (reason: string, cause?: unknown): Error =>
+        new Error(
+          `GitHub did not report the permission of ${login} in ${owner}/${repo}: ${reason}`,
+          { cause },
+        );
+      // An answer without a body has no role.
+      let role: { permission?: string; role_name?: string } | undefined;
+      try {
+        ({ data: role } = await request(
+          'GET /repos/{owner}/{repo}/collaborators/{username}/permission',
+          { ...requestDefaults, owner, repo, username: login },
+        ));
+      } catch (error) {
+        const { status, message, response } = error as {
+          status?: number;
+          message?: string;
+          response?: { data?: { message?: string } };
+        };
+        if (status === 404 && response?.data?.message?.endsWith(' is not a user')) return 'NONE';
+        throw failure(`HTTP ${status}: ${message}`, error);
+      }
+      // `role_name` alone tells `maintain` and `triage` apart, and for a
+      // custom role it holds the name of that role, so the other permissions
+      // come from `permission`.
+      const permission = (
+        role?.role_name === 'maintain' || role?.role_name === 'triage'
+          ? role.role_name
+          : role?.permission
+      )?.toUpperCase();
+      if (!permission || !(REPOSITORY_PERMISSIONS as readonly string[]).includes(permission)) {
+        throw failure(`the role ${role?.role_name} with the base role ${role?.permission}`);
+      }
+      return permission as RepositoryPermission;
     },
 
     // The issues of the part-of references are fetched in the same call as
