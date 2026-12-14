@@ -120,8 +120,8 @@ const CASES: readonly {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [
         requiredCheck('unit', 'failure'),
-        requiredCheck('lint', 'cancelled'),
-        requiredCheck('e2e', 'action_required'),
+        requiredCheck('lint', 'timed_out'),
+        requiredCheck('e2e', 'failure'),
         requiredCheck('build', 'startup_failure'),
         requiredCheck('docs', 'failure'),
       ],
@@ -131,14 +131,192 @@ const CASES: readonly {
     summary: 'Required CI check(s) failing: unit, lint, e2e and 2 more',
   },
   {
-    name: 'no check is marked required and the rollup fails',
+    name: 'a required check was cancelled',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('unit', 'cancelled'), requiredCheck('lint', 'success')],
+    },
+    ciFailing: false,
+    labelOnlyFailure: false,
+    summary: 'No required CI check is failing',
+  },
+  {
+    name: 'a required check waits for a maintainer',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('unit', 'action_required'), requiredCheck('lint', 'success')],
+    },
+    ciFailing: false,
+    labelOnlyFailure: false,
+    summary: 'No required CI check is failing',
+  },
+  {
+    name: 'a required check failed and its later run was cancelled',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('unit', 'cancelled', LATER_CHECK_STARTED_AT),
+        requiredCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    ciFailing: true,
+    labelOnlyFailure: false,
+    summary: 'Required CI check(s) failing: unit',
+  },
+  {
+    name: 'a required check failed and its later run waits for a maintainer',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('unit', 'action_required', LATER_CHECK_STARTED_AT),
+        requiredCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    ciFailing: true,
+    labelOnlyFailure: false,
+    summary: 'Required CI check(s) failing: unit',
+  },
+  {
+    name: 'a required check failed and a later optional run of its name was cancelled',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        optionalCheck('unit', 'cancelled', LATER_CHECK_STARTED_AT),
+        requiredCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    ciFailing: true,
+    labelOnlyFailure: false,
+    summary: 'Required CI check(s) failing: unit',
+  },
+  {
+    name: 'the only required check was cancelled and an optional one fails',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('unit', 'cancelled'),
+        optionalCheck('Coverage Gate', 'failure'),
+      ],
+    },
+    ciFailing: false,
+    labelOnlyFailure: false,
+    summary: 'No required CI check is failing',
+  },
+  {
+    name: 'the only required check was skipped and an optional one fails',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('unit', 'skipped'), optionalCheck('Coverage Gate', 'failure')],
+    },
+    ciFailing: false,
+    labelOnlyFailure: false,
+    summary: 'No required CI check is failing',
+  },
+  {
+    name: 'a required check failed and its later run was skipped, beside an optional check that fails',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('gate', 'skipped', LATER_CHECK_STARTED_AT),
+        requiredCheck('gate', 'failure', EARLIER_CHECK_STARTED_AT),
+        optionalCheck('unit', 'failure'),
+      ],
+    },
+    ciFailing: true,
+    labelOnlyFailure: false,
+    summary: 'Required CI check(s) failing: gate',
+  },
+  {
+    name: 'a required check failed and its later run is stale',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('gate', 'stale', LATER_CHECK_STARTED_AT),
+        requiredCheck('gate', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    ciFailing: true,
+    labelOnlyFailure: false,
+    summary: 'Required CI check(s) failing: gate',
+  },
+  {
+    name: 'no check is marked required and a check failed and was skipped in a later run',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        optionalCheck('unit', 'skipped', LATER_CHECK_STARTED_AT),
+        optionalCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    ciFailing: true,
+    labelOnlyFailure: false,
+    summary: 'CI check(s) failing: unit',
+  },
+  {
+    name: 'no check is marked required and the only check that did not pass was cancelled',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [optionalCheck('unit', 'success'), optionalCheck('publish', 'cancelled')],
+    },
+    ciFailing: false,
+    labelOnlyFailure: false,
+    summary: 'No CI check is failing',
+  },
+  {
+    name: 'no check is marked required and the only failed check passed in a later run',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        optionalCheck('unit', 'success', LATER_CHECK_STARTED_AT),
+        optionalCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    ciFailing: false,
+    labelOnlyFailure: false,
+    summary: 'No CI check is failing',
+  },
+  {
+    name: 'no check is marked required and the label gate passed after it failed',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        optionalCheck('check-label', 'success', LATER_CHECK_STARTED_AT),
+        optionalCheck('check-label', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    ciFailing: false,
+    labelOnlyFailure: false,
+    summary: 'No CI check is failing',
+  },
+  {
+    name: 'no check is marked required, and the label gate and another check fail',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [optionalCheck('check-label', 'failure'), optionalCheck('unit', 'failure')],
+    },
+    ciFailing: true,
+    labelOnlyFailure: false,
+    summary: 'CI check(s) failing: check-label, unit',
+  },
+  {
+    name: 'a required check timed out',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('unit', 'timed_out'), requiredCheck('lint', 'success')],
+    },
+    ciFailing: true,
+    labelOnlyFailure: false,
+    summary: 'Required CI check(s) failing: unit',
+  },
+  {
+    name: 'no check is marked required and a check fails',
     pr: {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [optionalCheck('unit', 'failure')],
     },
     ciFailing: true,
     labelOnlyFailure: false,
-    summary: 'CI status rollup is FAILURE',
+    summary: 'CI check(s) failing: unit',
   },
   {
     name: 'no check is marked required, and another pull request of the repository has a required check',
@@ -163,7 +341,7 @@ const CASES: readonly {
     ],
     ciFailing: true,
     labelOnlyFailure: false,
-    summary: 'CI status rollup is FAILURE',
+    summary: 'CI check(s) failing: Coverage Gate',
   },
   {
     name: 'the checks carry no `isRequired`, and another pull request of the repository has a required check',
@@ -174,7 +352,7 @@ const CASES: readonly {
     otherPullRequests: [{ repo: REPO, headCheckRuns: [requiredCheck('unit', 'success')] }],
     ciFailing: true,
     labelOnlyFailure: false,
-    summary: 'CI status rollup is FAILURE',
+    summary: 'CI check(s) failing: unit',
   },
   {
     // The later run stands first, so that the order of the list decides
@@ -339,7 +517,7 @@ const CASES: readonly {
     },
     ciFailing: true,
     labelOnlyFailure: true,
-    summary: 'CI only failing on label gate check(s)',
+    summary: 'CI only failing on label gate check(s): check-label',
   },
   {
     name: 'the checks carry no `isRequired` and their list is truncated',
@@ -452,13 +630,129 @@ const ROLLUP_FAILING_CASES: readonly {
       statusCheckRollup: 'FAILURE',
       headCheckRuns: [
         requiredCheck('unit', 'failure'),
-        optionalCheck('lint', 'cancelled'),
+        optionalCheck('lint', 'startup_failure'),
         requiredCheck('e2e', 'timed_out'),
         optionalCheck('docs', 'failure'),
       ],
     },
     rollupFailing: true,
     summary: 'CI check(s) failing: unit, lint, e2e and 1 more',
+  },
+  {
+    name: 'the only check that did not pass was cancelled in its latest run',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('unit', 'success'), optionalCheck('publish', 'cancelled')],
+    },
+    rollupFailing: false,
+    summary: 'No CI check is failing',
+  },
+  {
+    name: 'the only check that did not pass waits for a maintainer',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('unit', 'success'),
+        optionalCheck('publish', 'action_required'),
+      ],
+    },
+    rollupFailing: false,
+    summary: 'No CI check is failing',
+  },
+  {
+    name: 'a check failed and its later run was cancelled',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        optionalCheck('unit', 'cancelled', LATER_CHECK_STARTED_AT),
+        optionalCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: unit',
+  },
+  {
+    name: 'a required check failed and a later optional run of its name was cancelled',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        optionalCheck('unit', 'cancelled', LATER_CHECK_STARTED_AT),
+        requiredCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: unit',
+  },
+  {
+    name: 'a check timed out in its latest run',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('unit', 'success'), optionalCheck('publish', 'timed_out')],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: publish',
+  },
+  {
+    name: 'only the label gate fails in its latest run',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('check-label', 'failure'), requiredCheck('unit', 'success')],
+    },
+    rollupFailing: false,
+    summary: 'CI only failing on label gate check(s): check-label',
+  },
+  {
+    name: 'the label gate and another check fail in their latest runs',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('check-label', 'failure'), requiredCheck('unit', 'failure')],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: unit',
+  },
+  {
+    name: 'the list of checks is truncated and shows only the label gate failing',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRunsTruncated: true,
+      headCheckRuns: [requiredCheck('check-label', 'failure'), requiredCheck('unit', 'success')],
+    },
+    rollupFailing: true,
+    summary: 'CI status rollup is FAILURE',
+  },
+  {
+    name: 'a check failed and its later run was skipped',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        optionalCheck('unit', 'skipped', LATER_CHECK_STARTED_AT),
+        optionalCheck('unit', 'failure', EARLIER_CHECK_STARTED_AT),
+      ],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: unit',
+  },
+  {
+    name: 'a required check failed and its later run was skipped, beside an optional check that fails',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        requiredCheck('gate', 'skipped', LATER_CHECK_STARTED_AT),
+        requiredCheck('gate', 'failure', EARLIER_CHECK_STARTED_AT),
+        optionalCheck('unit', 'failure'),
+      ],
+    },
+    rollupFailing: true,
+    summary: 'CI check(s) failing: gate, unit',
+  },
+  {
+    name: 'the only run of a check was skipped',
+    pr: {
+      statusCheckRollup: 'SUCCESS',
+      headCheckRuns: [requiredCheck('unit', 'success'), optionalCheck('publish', 'skipped')],
+    },
+    rollupFailing: false,
+    summary: 'No CI check is failing',
   },
   {
     name: 'every check passes',
@@ -493,6 +787,30 @@ const ROLLUP_FAILING_CASES: readonly {
     summary: 'CI status rollup is FAILURE',
   },
 ];
+
+// `check-label` is the job of the label gate in jaegertracing/jaeger and
+// jaegertracing/jaeger-ui.
+const CHECK_NAME_CASES: readonly { name: string; isLabelGate: boolean }[] = [
+  { name: 'check-label', isLabelGate: true },
+  { name: 'Verify PR Label', isLabelGate: true },
+  { name: 'label-check', isLabelGate: true },
+  { name: 'check-label-rendering', isLabelGate: false },
+  { name: 'Spell check labels', isLabelGate: false },
+  { name: 'unit (pkg/labelcheck)', isLabelGate: false },
+  { name: 'e2e / check-labeler-config', isLabelGate: false },
+];
+
+for (const { name, isLabelGate } of CHECK_NAME_CASES) {
+  test(`a failing check named "${name}" ${isLabelGate ? 'is' : 'is not'} a label gate`, () => {
+    const pr = {
+      repo: REPO,
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [optionalCheck(name, 'failure')],
+    } as PullRequest;
+    assert.partialDeepStrictEqual(rollupFailingPredicate(pr), { holds: !isLabelGate });
+    assert.equal(labelOnlyFailurePredicate(pr, { now: new Date(0) }), isLabelGate);
+  });
+}
 
 for (const { name, pr, rollupFailing, summary } of ROLLUP_FAILING_CASES) {
   test(`rollup_failing is ${rollupFailing} when ${name}`, () => {
@@ -570,6 +888,34 @@ const ROLLUP_PENDING_CASES: readonly {
       headCheckRuns: [optionalCheck('Coverage Gate', 'failure'), UNFINISHED_CHECK_RUN],
     },
     rollupPending: false,
+  },
+  {
+    name: 'a check run is unfinished beside a label gate that fails in its latest run',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [requiredCheck('check-label', 'failure'), UNFINISHED_CHECK_RUN],
+    },
+    rollupPending: true,
+  },
+  {
+    name: 'a check run is unfinished beside a check run that was cancelled',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [optionalCheck('publish', 'cancelled'), UNFINISHED_CHECK_RUN],
+    },
+    rollupPending: true,
+  },
+  {
+    name: 'an unfinished check run was followed by a check run of the same name that was cancelled',
+    pr: {
+      statusCheckRollup: 'FAILURE',
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURES,
+        { ...UNFINISHED_CHECK_RUN, startedAt: EARLIER_CHECK_STARTED_AT, databaseId: 11 },
+        { ...UNFINISHED_CHECK_RUN, conclusion: 'cancelled', databaseId: 12 },
+      ],
+    },
+    rollupPending: true,
   },
   {
     name: 'an unfinished check run was followed by a check run of the same name that passed',

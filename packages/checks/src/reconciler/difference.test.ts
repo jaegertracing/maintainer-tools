@@ -599,6 +599,49 @@ const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[
     changes: [],
   },
   {
+    name: 'a quiet pull request whose only check that did not pass was cancelled is neither stale nor told',
+    pr: pullRequest({
+      ...withRedRollup,
+      headCheckRuns: [
+        { name: 'unit', conclusion: 'success', startedAt: daysAgo(30) },
+        { name: 'publish', conclusion: 'cancelled', startedAt: daysAgo(30) },
+      ],
+    }),
+    changes: [],
+  },
+  {
+    name: 'a quiet pull request whose only check that did not pass waits for a maintainer is neither stale nor told',
+    pr: pullRequest({
+      ...withRedRollup,
+      headCheckRuns: [
+        { name: 'unit', conclusion: 'success', startedAt: daysAgo(30) },
+        { name: 'publish', conclusion: 'action_required', startedAt: daysAgo(30) },
+      ],
+    }),
+    changes: [],
+  },
+  {
+    name: 'a quiet pull request whose label gate failed before the changelog label and did not run again is neither stale nor told',
+    pr: pullRequest({
+      ...withRedRollup,
+      headCheckRuns: [
+        { name: 'check-label', conclusion: 'failure', startedAt: daysAgo(30) },
+        { name: 'unit', conclusion: 'success', startedAt: daysAgo(30) },
+      ],
+    }),
+    changes: [],
+  },
+  {
+    name: 'a quiet pull request with a conflict and a failed label gate is labelled stale',
+    pr: pullRequest({
+      ...withConflict,
+      statusCheckRollup: 'FAILURE',
+      labels: [CHANGELOG_LABEL, 'waiting-for-author'],
+      headCheckRuns: [{ name: 'check-label', conclusion: 'failure', startedAt: daysAgo(30) }],
+    }),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
     name: 'a quiet pull request with a red rollup and no changelog label is not stale',
     pr: pullRequest({ ...withRedRollup, labels: [] }),
     changes: [],
@@ -970,6 +1013,28 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
       headCheckRuns: [
         ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURE,
         { ...UNFINISHED_UNIT_CHECK, kind: 'StatusContext' },
+      ],
+    }),
+    changes: ['remove label stale', 'create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'a stale pull request keeps the label and its notice when the check that failed was cancelled in a later run',
+    pr: pullRequest({
+      ...staleFor(withRedRollup),
+      headCheckRuns: [
+        { kind: 'CheckRun', name: 'unit', conclusion: 'failure', startedAt: daysAgo(30) },
+        { kind: 'CheckRun', name: 'unit', conclusion: 'cancelled', startedAt: daysAgo(29) },
+      ],
+    }),
+    changes: [],
+  },
+  {
+    // A limitation: the check never passed on the head commit.
+    name: 'a check whose only run was cancelled counts as settled, so a stale pull request loses the label and is told that nothing blocks it',
+    pr: pullRequest({
+      ...staleFor(withRedRollup),
+      headCheckRuns: [
+        { kind: 'CheckRun', name: 'unit', conclusion: 'cancelled', startedAt: daysAgo(29) },
       ],
     }),
     changes: ['remove label stale', 'create comment', 'minimize comment c1'],

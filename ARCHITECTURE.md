@@ -314,15 +314,12 @@ GitHub shows the rules of a branch to an administrator only, so a
 repository counts as having required checks when a context of one of the
 PRs in `openPullRequests` is marked required. In such a repository a PR on
 which no required check has reported is not failing, because its required
-checks have not run. Both facts read the status rollup, which covers every
-check, in two cases: neither the PR itself nor a PR of its repository in
-`openPullRequests` has a required context, or the contexts of the PR carry
-no `isRequired` because a snapshot file was saved without it. A consumer
-that evaluates a PR without `openPullRequests`, as `pr-weekly-digest` does,
-therefore reads the rollup only for a PR that has no required context of
-its own. The rules belong to the base branch, and a PR does not carry its
-base branch, so a PR against a branch without rules is treated like one
-against a branch that has them.
+checks have not run. The description of `ci_failing` in
+[`docs/decision-tables/rules.md`](docs/decision-tables/rules.md) says what
+both facts read where no check is known to be required. The rules belong
+to the base branch, and a PR does not carry its base branch, so a PR
+against a branch without rules is treated like one against a branch that
+has them.
 
 ## The cache
 
