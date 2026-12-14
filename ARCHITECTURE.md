@@ -739,11 +739,10 @@ with `reconcile --write`.
   each mutation once, because a comment that is created twice notifies
   the author twice.
 
-A change to the comment is one of three. A new comment is posted when the
-author was not told about a reason, when the PR is closed, and when nothing
-blocks the PR any more, and the older policy comments of the bot of GitHub
-Actions are then minimized. The existing comment is edited when the author knows every
-reason and only the text differs. The author counts as told about a label
+A change to the comment is one of three: a new comment, an edit of the
+existing one, or a minimized one. `commentDecision()` in
+`reconciler/difference.ts` decides which of the three a run makes.
+The author counts as told about a label
 when a policy comment is newer than the label, which is why a PR carries
 its label events. `policy-comments.ts` recognizes a policy comment: one
 with the marker of the reconciler, one with the marker of a replaced
@@ -756,8 +755,8 @@ its reports.
 
 `cli/src/plan-history.ts` is the `plan-history` command. It reads the JSON
 reports of many runs as `ReconcileReportEntry` values, the type that
-`render/reconcile.ts` writes them from. For each run of a PR it calls
-`planGivenLabels()` with the base facts of the report and the labels of
+`render/reconcile.ts` writes them from. For each run of a PR it evaluates
+the rule set with the base facts of the report and the labels of
 the plan of the run before, so the plans of a run in write mode come from the rule
 set and the command holds no rule and no label name. `findingsOf()`
 derives the findings of one PR from those plans as data, and it takes the

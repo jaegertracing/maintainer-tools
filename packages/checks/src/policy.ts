@@ -301,6 +301,14 @@ export const resolvedCommentWithheld = policy
   .when(rollupPending)
   .when(authorIsDependencyBot);
 
+// The notice has a line for the conflict and a line for the failed checks.
+// Each line leaves the planned text while GitHub has not settled its input
+// and can be back in the next run, so an edit would make the notice alternate.
+export const commentEditWithheld = policy
+  .derivedFact('comment_edit_withheld')
+  .when(mergeableUnknown)
+  .when(rollupPending);
+
 // The comment tells the author why the pull request is blocked. An idle
 // pull request is closed after a notice, so the notice has to exist.
 policy.comment.when(blocked).when(idle).unless(authorIsDependencyBot);

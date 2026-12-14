@@ -45,28 +45,35 @@ function sameBody(left: string, right: string): boolean {
 // GitHub notifies the author of a new comment and not of an edited one. The
 // author was therefore told about a label when a policy comment exists that
 // was created after the pull request got the label. A label that this run
-// adds has no such comment yet.
-function wasToldAboutLabels(
+// adds has no such comment yet. `hasNoticeAfterLabelOf` says whether such a
+// comment exists for the labels of one group.
+export function wasToldAboutLabels(
+  plannedLabels: readonly OwnedLabel[],
+  carriedLabels: readonly string[],
+  hasNoticeAfterLabelOf: (group: readonly OwnedLabel[]) => boolean,
+): boolean {
+  return NOTICE_LABEL_GROUPS.filter((group) =>
+    group.some((label) => plannedLabels.includes(label)),
+  ).every(
+    (group) => group.some((label) => carriedLabels.includes(label)) && hasNoticeAfterLabelOf(group),
+  );
+}
+
+function hasPolicyCommentAfterLabelOf(
   pr: PullRequest,
-  plan: Plan,
+  group: readonly OwnedLabel[],
   policyComments: readonly PolicyComment[],
 ): boolean {
-  const groups = NOTICE_LABEL_GROUPS.filter((group) =>
-    group.some((label) => plan.labels.includes(label)),
+  const periodStart = labelPeriodStart(pr, group);
+  // No event dates the label when the events were not gathered or when
+  // more than 100 followed it. Any policy comment then counts as its
+  // notice, or the pull request would get a new comment on every run.
+  if (periodStart === undefined) return policyComments.length > 0;
+  return policyComments.some(
+    (comment) =>
+      Date.parse(comment.createdAt) + MILLISECONDS_NOTICE_MAY_PRECEDE_LABEL >=
+      Date.parse(periodStart),
   );
-  return groups.every((group) => {
-    if (!group.some((label) => pr.labels.includes(label))) return false;
-    const periodStart = labelPeriodStart(pr, group);
-    // No event dates the label when the events were not gathered or when
-    // more than 100 followed it. Any policy comment then counts as its
-    // notice, or the pull request would get a new comment on every run.
-    if (periodStart === undefined) return policyComments.length > 0;
-    return policyComments.some(
-      (comment) =>
-        Date.parse(comment.createdAt) + MILLISECONDS_NOTICE_MAY_PRECEDE_LABEL >=
-        Date.parse(periodStart),
-    );
-  });
 }
 
 // Of two comments with the same time, the later one in the thread is the
@@ -81,45 +88,62 @@ function newestComment(comments: readonly PolicyComment[]): PolicyComment | unde
   );
 }
 
-function minimizeChangesExcept(
-  commentToKeep: PolicyComment | undefined,
-  comments: readonly PolicyComment[],
-): Change[] {
-  return comments
-    .filter((comment) => comment.id !== commentToKeep?.id)
-    .map((comment) => ({ kind: 'minimize comment', id: comment.id }));
+// The comments that the bot posted on a pull request, as far as
+// `commentDecision()` reads them. They are the record of what the author
+// was told, minimized or not.
+export interface PostedComments {
+  hasCommentOfReconciler: boolean;
+  toldAuthorAboutPlannedLabels: boolean;
+  // The newest comment, minimized or not.
+  newestComment?: { body: string; isOfReconciler: boolean };
+  // The body of the newest visible comment. Only a visible one is edited
+  // or kept.
+  newestVisibleBody?: string;
+}
+
+export interface CommentDecision {
+  change?: { kind: 'create comment' | 'edit comment'; body: string };
+  // The comments of the bot that stay visible. A run minimizes the others.
+  keeps: 'all' | 'none' | 'newest' | 'newest visible';
 }
 
 // A new comment is the last entry of the thread and notifies the author. An
 // edited comment does neither, and on a long thread GitHub may fold it away.
-function newCommentInPlaceOf(body: string, visibleComments: readonly PolicyComment[]): Change[] {
-  return [{ kind: 'create comment', body }, ...minimizeChangesExcept(undefined, visibleComments)];
+function newCommentInPlaceOfOthers(body: string): CommentDecision {
+  return { change: { kind: 'create comment', body }, keeps: 'none' };
 }
 
-function commentChanges(pr: PullRequest, plan: Plan): Change[] {
-  const policyComments = policyCommentsOf(pr);
-  // The comments that the bot posted are the record of what the author was
-  // told, minimized or not. Only a visible one is edited or kept.
-  const commentsOfBot = policyComments.filter((comment) => comment.isOfActionsBot);
-  const visibleComments = commentsOfBot.filter((comment) => !comment.isMinimized);
-  const newestCommentOfBot = newestComment(commentsOfBot);
+// What a run does with the comments of the bot. The reconciler decides it
+// from the comments of the pull request, and `plan-history` from the
+// comments that its replay of the runs before left.
+export function commentDecision(
+  plan: Pick<
+    Plan,
+    | 'comment'
+    | 'shouldClose'
+    | 'authorOwesPush'
+    | 'isResolvedCommentWithheld'
+    | 'isCommentEditWithheld'
+  >,
+  posted: PostedComments,
+): CommentDecision {
   // A run that stopped after it posted its comment has posted the text
   // already, and the next run only minimizes the comments before it.
   const isPosted = (body: string): boolean =>
-    newestCommentOfBot !== undefined && sameBody(newestCommentOfBot.body, body);
+    posted.newestComment !== undefined && sameBody(posted.newestComment.body, body);
   if (plan.comment === null) {
     // The author is told that nothing blocks the pull request any more. A
     // pull request that has no comment of the reconciler was never told
     // otherwise by it, and the comment of a replaced action is left as it is.
-    if (!commentsOfBot.some((comment) => comment.isOfReconciler)) return [];
+    if (!posted.hasCommentOfReconciler) return { keeps: 'all' };
     // A pull request without a comment of the plan can still owe a push, for
     // example when a person commented on a stale pull request and nobody
     // pushed. Something blocks it then, so nothing is posted.
-    if (plan.authorOwesPush) return minimizeChangesExcept(undefined, visibleComments);
-    if (plan.isResolvedCommentWithheld) return [];
+    if (plan.authorOwesPush) return { keeps: 'none' };
+    if (plan.isResolvedCommentWithheld) return { keeps: 'all' };
     return isPosted(RESOLVED_COMMENT_BODY)
-      ? minimizeChangesExcept(newestCommentOfBot, visibleComments)
-      : newCommentInPlaceOf(RESOLVED_COMMENT_BODY, visibleComments);
+      ? { keeps: 'newest' }
+      : newCommentInPlaceOfOthers(RESOLVED_COMMENT_BODY);
   }
   if (plan.shouldClose) {
     // The reason has to stand next to the closing, at the end of the thread.
@@ -128,25 +152,48 @@ function commentChanges(pr: PullRequest, plan: Plan): Change[] {
     // one. The comment that closes therefore counts as posted whatever
     // reasons it lists.
     const isClosingPosted =
-      newestCommentOfBot?.isOfReconciler === true &&
-      newestCommentOfBot.body.includes(CLOSING_SENTENCE);
-    return isClosingPosted
-      ? minimizeChangesExcept(newestCommentOfBot, visibleComments)
-      : newCommentInPlaceOf(plan.comment, visibleComments);
+      posted.newestComment?.isOfReconciler === true &&
+      posted.newestComment.body.includes(CLOSING_SENTENCE);
+    return isClosingPosted ? { keeps: 'newest' } : newCommentInPlaceOfOthers(plan.comment);
   }
-  if (!wasToldAboutLabels(pr, plan, policyComments)) {
-    return newCommentInPlaceOf(plan.comment, visibleComments);
-  }
+  if (!posted.toldAuthorAboutPlannedLabels) return newCommentInPlaceOfOthers(plan.comment);
   // The author knows every reason, so a change of the text is no news. A
   // comment that a maintainer posted or that a person minimized told the
   // author, and it stays the notice.
-  const commentToKeep = newestComment(visibleComments);
-  if (!commentToKeep) return [];
+  if (posted.newestVisibleBody === undefined) return { keeps: 'all' };
+  return plan.isCommentEditWithheld || sameBody(posted.newestVisibleBody, plan.comment)
+    ? { keeps: 'newest visible' }
+    : { change: { kind: 'edit comment', body: plan.comment }, keeps: 'newest visible' };
+}
+
+function commentChanges(pr: PullRequest, plan: Plan): Change[] {
+  const policyComments = policyCommentsOf(pr);
+  const commentsOfBot = policyComments.filter((comment) => comment.isOfActionsBot);
+  const visibleComments = commentsOfBot.filter((comment) => !comment.isMinimized);
+  const newestCommentOfBot = newestComment(commentsOfBot);
+  const newestVisibleComment = newestComment(visibleComments);
+  const { change, keeps } = commentDecision(plan, {
+    hasCommentOfReconciler: commentsOfBot.some((comment) => comment.isOfReconciler),
+    toldAuthorAboutPlannedLabels: wasToldAboutLabels(plan.labels, pr.labels, (group) =>
+      hasPolicyCommentAfterLabelOf(pr, group, policyComments),
+    ),
+    newestComment: newestCommentOfBot,
+    newestVisibleBody: newestVisibleComment?.body,
+  });
+  const keptComments: readonly (PolicyComment | undefined)[] = {
+    all: visibleComments,
+    none: [],
+    newest: [newestCommentOfBot],
+    'newest visible': [newestVisibleComment],
+  }[keeps];
   return [
-    ...(sameBody(commentToKeep.body, plan.comment)
-      ? []
-      : [{ kind: 'edit comment', id: commentToKeep.id, body: plan.comment } as const]),
-    ...minimizeChangesExcept(commentToKeep, visibleComments),
+    ...(change?.kind === 'create comment' ? [{ kind: change.kind, body: change.body }] : []),
+    ...(change?.kind === 'edit comment' && newestVisibleComment
+      ? [{ kind: change.kind, id: newestVisibleComment.id, body: change.body }]
+      : []),
+    ...visibleComments
+      .filter((comment) => !keptComments.includes(comment))
+      .map((comment) => ({ kind: 'minimize comment' as const, id: comment.id })),
   ];
 }
 

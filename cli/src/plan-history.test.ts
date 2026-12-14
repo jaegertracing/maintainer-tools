@@ -27,6 +27,7 @@ import {
   findingsOf,
   MILLISECONDS_PER_HOUR,
   planHistoriesOf,
+  type ReplayedChange,
 } from './plan-history.js';
 import { renderPlanHistoryMarkdown } from './render/plan-history.js';
 import { renderReconcileJson } from './render/reconcile.js';
@@ -327,6 +328,160 @@ const casesOfFindings: {
 for (const { name, entries, flapHours = DEFAULT_FLAP_HOURS, findings } of casesOfFindings) {
   test(name, () => {
     assert.deepEqual(findingsOf(entries, { flapHours }), findings);
+  });
+}
+
+// A quiet pull request without an issue is blocked, so its plan has the same
+// three labels and a comment whatever its mergeable state and its rollup
+// are. Only the text of the comment follows them.
+const WITHOUT_ISSUE: Partial<PullRequest> = { ...QUIET_FIELDS, linkedIssues: [], body: '' };
+const WITHOUT_ISSUE_WITH_CONFLICT = pullRequest({ ...WITHOUT_ISSUE, mergeable: 'CONFLICTING' });
+const WITHOUT_ISSUE_WITH_UNKNOWN_MERGEABLE_STATE = pullRequest({
+  ...WITHOUT_ISSUE,
+  mergeable: 'UNKNOWN',
+});
+
+const RED_ROLLUP_WITH_CONFLICT: PullRequest = { ...RED_ROLLUP, mergeable: 'CONFLICTING' };
+const PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT = pullRequest({
+  labels: ['changelog:bug-fix'],
+  statusCheckRollup: 'FAILURE',
+  mergeable: 'CONFLICTING',
+});
+
+const casesOfChanges: {
+  name: string;
+  entries: ReconcileReportEntry[];
+  changes: ReplayedChange[];
+  countOfRunsWithUnknownCommentText?: number;
+}[] = [
+  {
+    name: 'a label that the plan gains is added with a new comment',
+    entries: [entryOf(runAt(0), NOTHING_OWED), entryOf(runAt(0, 1), RED_ROLLUP)],
+    changes: [
+      { kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'a pull request that a push unblocks loses its label and is told that nothing blocks it',
+    entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), withNewHeadCommit(NOTHING_OWED))],
+    changes: [
+      { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: true },
+      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true },
+    ],
+  },
+  {
+    name: 'a pull request whose rollup turns green is told that nothing blocks it',
+    entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), NOTHING_OWED)],
+    changes: [
+      { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'a pull request whose checks run again is not told that nothing blocks it',
+    entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), PENDING_ROLLUP)],
+    changes: [],
+  },
+  {
+    name: 'a change after a comment is one of a changed pull request',
+    entries: [entryOf(runAt(0), MAINTAINER_SPOKE_LAST), entryOf(runAt(0, 1), AUTHOR_REPLIED)],
+    changes: [{ kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: true }],
+  },
+  {
+    name: 'a comment whose text changes under the same labels is edited',
+    entries: [
+      entryOf(runAt(0), WAITING_FOR_REPLY),
+      entryOf(runAt(0, 1), { ...WAITING_FOR_REPLY, statusCheckRollup: 'FAILURE' }),
+    ],
+    changes: [{ kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: false }],
+  },
+  {
+    name: 'a closing posts a new comment, and no run changes the pull request after it',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(7), RED_ROLLUP),
+      entryOf(runAt(8), NOTHING_OWED),
+    ],
+    changes: [
+      { kind: 'create comment', changedAt: runAt(7), isPullRequestChanged: false },
+      { kind: 'close', changedAt: runAt(7), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'a text that alternates with an unknown mergeable state is not edited',
+    entries: [
+      entryOf(runAt(0), WITHOUT_ISSUE_WITH_CONFLICT),
+      entryOf(runAt(0, 1), WITHOUT_ISSUE_WITH_UNKNOWN_MERGEABLE_STATE),
+      entryOf(runAt(0, 2), WITHOUT_ISSUE_WITH_CONFLICT),
+      entryOf(runAt(0, 3), WITHOUT_ISSUE_WITH_UNKNOWN_MERGEABLE_STATE),
+      entryOf(runAt(0, 4), WITHOUT_ISSUE_WITH_CONFLICT),
+    ],
+    changes: [],
+  },
+  {
+    name: 'an edit that waits for the mergeable state is made in the first run that knows it',
+    entries: [
+      entryOf(runAt(0), WITHOUT_ISSUE_WITH_CONFLICT),
+      entryOf(runAt(0, 1), {
+        ...WITHOUT_ISSUE_WITH_UNKNOWN_MERGEABLE_STATE,
+        statusCheckRollup: 'FAILURE',
+      }),
+      entryOf(runAt(0, 2), { ...WITHOUT_ISSUE_WITH_CONFLICT, statusCheckRollup: 'FAILURE' }),
+    ],
+    changes: [{ kind: 'edit comment', changedAt: runAt(0, 2), isPullRequestChanged: false }],
+  },
+  {
+    name: 'a run whose report closes for a label of a replaced action has an unknown text of the comment',
+    entries: [
+      entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(6.5))),
+      entryOf(runAt(1), withStaleLabel(RED_ROLLUP, daysAgo(6.5))),
+    ],
+    changes: [],
+    countOfRunsWithUnknownCommentText: 1,
+  },
+  {
+    name: 'an edit of a comment that was created with an unknown text cannot be counted',
+    entries: [
+      entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(8))),
+      entryOf(runAt(0, 1), RED_ROLLUP_WITH_CONFLICT),
+    ],
+    changes: [{ kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false }],
+    countOfRunsWithUnknownCommentText: 1,
+  },
+  {
+    name: 'after an edit to an unknown text, the next run cannot be counted either',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(0, 1), withStaleLabel(RED_ROLLUP_WITH_CONFLICT, daysAgo(8))),
+      entryOf(runAt(0, 2), RED_ROLLUP_WITH_CONFLICT),
+    ],
+    changes: [{ kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false }],
+    countOfRunsWithUnknownCommentText: 2,
+  },
+  {
+    name: 'an edit of a comment that was created while the replay kept a label cannot be counted',
+    entries: [
+      entryOf(runAt(0), PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT),
+      entryOf(runAt(20), {
+        ...PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT,
+        mergeable: 'UNKNOWN',
+      }),
+      entryOf(runAt(20, 1), PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT),
+    ],
+    changes: [
+      { kind: 'add label', changedAt: runAt(20), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(20), isPullRequestChanged: false },
+    ],
+    countOfRunsWithUnknownCommentText: 1,
+  },
+];
+
+for (const { name, entries, changes, countOfRunsWithUnknownCommentText = 0 } of casesOfChanges) {
+  test(`in write mode, ${name}`, () => {
+    const [history] = planHistoriesOf(entries, { flapHours: DEFAULT_FLAP_HOURS });
+    assert.deepEqual(history!.changes, changes);
+    assert.equal(history!.countOfRunsWithUnknownCommentText, countOfRunsWithUnknownCommentText);
   });
 }
 

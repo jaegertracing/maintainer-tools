@@ -42,7 +42,12 @@ export {
   ruleSet,
   unresolvedFromReviewer,
 } from './policy.js';
-export { planGivenLabels, supportingFacts } from './rules/evaluate.js';
+export {
+  planGivenLabels,
+  plannedOutputsOf,
+  supportingFacts,
+  verdictGivenLabels,
+} from './rules/evaluate.js';
 export type { BaseFacts, RuleSet, Verdict } from './rules/evaluate.js';
 export { daysOfLabelAge, labelsOfLabelAge, OutputName, OWNED_LABELS } from './rules/model.js';
 export type { OwnedLabel } from './rules/model.js';
@@ -50,7 +55,9 @@ export { policyCommentsOf } from './policy-comments.js';
 export { lastActivityByPersonAt } from './predicates/idle.js';
 export { reconcile, reconcileBeforeWrite } from './reconciler/reconcile.js';
 export type { Reconciliation } from './reconciler/reconcile.js';
+export { commentDecision, wasToldAboutLabels } from './reconciler/difference.js';
 export type { Change } from './reconciler/difference.js';
+export { commentFactsOf } from './reconciler/plan.js';
 export { applyChanges } from './reconciler/apply.js';
 export { createChangeWriter } from './reconciler/graphql-writer.js';
 export { ACTIONS_BOT_LOGIN } from './policy-comments.js';

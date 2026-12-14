@@ -1074,6 +1074,111 @@ for (const { name, pr, changes: expected } of casesOfUnsettledInput) {
   });
 }
 
+// A quiet pull request without an issue that got its labels and its
+// notice 3 days ago. The notice lists the missing issue, the silence, and
+// the conflict or the failed checks of `reason`.
+function toldWithoutIssue(
+  reason: Partial<PullRequest>,
+  carried = carrying(3, 'missing-issue', 'stale', 'waiting-for-author'),
+): PullRequest {
+  const pr = pullRequest({
+    ...withoutIssue,
+    ...quietFor(30),
+    ...reason,
+    labels: [...(reason.labels ?? []), ...carried.labels!],
+    labelEvents: carried.labelEvents,
+  });
+  return { ...pr, comments: [reconcilerComment('c1', 3, plan(pr).comment!)] };
+}
+const toldOfConflict = toldWithoutIssue({ mergeable: 'CONFLICTING' });
+// The author of a pull request with a changelog label owes no issue, so it
+// does not carry `waiting-for-author`.
+const carriedWithChangelogLabel = carrying(3, 'missing-issue', 'stale');
+const toldOfFailedChecks = toldWithoutIssue(
+  { statusCheckRollup: 'FAILURE', labels: [CHANGELOG_LABEL] },
+  carriedWithChangelogLabel,
+);
+const toldOfNeither = toldWithoutIssue({ labels: [CHANGELOG_LABEL] }, carriedWithChangelogLabel);
+// The conflict keeps this one idle and waiting for its author.
+const toldOfConflictAndFailedChecks = toldWithoutIssue({
+  mergeable: 'CONFLICTING',
+  statusCheckRollup: 'FAILURE',
+  labels: [CHANGELOG_LABEL],
+});
+const toldWhileMergeableStateWasUnknown = toldWithoutIssue({ mergeable: 'UNKNOWN' });
+
+const casesOfNoticeWhoseTextChanges: { name: string; pr: PullRequest; changes: string[] }[] = [
+  {
+    name: 'a notice that lists a conflict is not edited while the mergeable state is unknown',
+    pr: { ...toldOfConflict, mergeable: 'UNKNOWN' },
+    changes: [],
+  },
+  {
+    name: 'a notice that lists the failed checks is not edited while the checks run again',
+    pr: { ...toldOfFailedChecks, statusCheckRollup: 'PENDING' },
+    changes: [],
+  },
+  {
+    name: 'a notice that lists the failed checks is not edited while a check run is unfinished under a rollup that is red only for a superseded run',
+    pr: {
+      ...toldOfFailedChecks,
+      headCheckRuns: [
+        ...LABEL_GATE_RUNS_WITH_SUPERSEDED_FAILURE,
+        { ...UNFINISHED_UNIT_CHECK, kind: 'CheckRun' },
+      ],
+    },
+    changes: [],
+  },
+  {
+    name: 'a notice is not edited for a red rollup that GitHub has settled while the mergeable state is unknown',
+    pr: { ...toldOfNeither, statusCheckRollup: 'FAILURE', mergeable: 'UNKNOWN' },
+    changes: [],
+  },
+  {
+    name: 'a notice is edited for a red rollup in the first run in which GitHub has settled the mergeable state',
+    pr: { ...toldOfNeither, statusCheckRollup: 'FAILURE' },
+    changes: ['edit comment c1'],
+  },
+  {
+    name: 'a notice that was posted while the mergeable state was unknown is edited when GitHub has settled it as a conflict',
+    pr: { ...toldWhileMergeableStateWasUnknown, mergeable: 'CONFLICTING' },
+    changes: ['edit comment c1'],
+  },
+  {
+    name: 'an older visible notice is minimized while the mergeable state is unknown, and the newest is not edited',
+    pr: {
+      ...toldOfConflict,
+      mergeable: 'UNKNOWN',
+      comments: [reconcilerComment('c0', 3, EARLIER_NOTICE), ...toldOfConflict.comments],
+    },
+    changes: ['minimize comment c0'],
+  },
+  {
+    name: 'a label that the author was not told about gets a new comment while the mergeable state is unknown',
+    pr: {
+      ...toldOfConflict,
+      mergeable: 'UNKNOWN',
+      labelEvents: carrying(2, 'missing-issue', 'stale', 'waiting-for-author').labelEvents,
+    },
+    changes: ['create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'a pull request whose notice period has passed is closed with a new comment while the checks run',
+    pr: {
+      ...toldOfConflictAndFailedChecks,
+      statusCheckRollup: 'PENDING',
+      labelEvents: carrying(8, 'missing-issue', 'stale', 'waiting-for-author').labelEvents,
+    },
+    changes: ['create comment', 'minimize comment c1', 'close'],
+  },
+];
+
+for (const { name, pr, changes: expected } of casesOfNoticeWhoseTextChanges) {
+  test(name, () => {
+    assert.deepEqual(changes(pr), expected);
+  });
+}
+
 // The three runs of this test show that a `stale` label is not kept through
 // a rollup of EXPECTED. Each run sees the labels that the run before it left.
 test('a pull request with a required check that has not reported loses stale when its issue is approved, and a conflict 5 days later closes nothing', () => {

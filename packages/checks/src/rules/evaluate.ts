@@ -258,10 +258,21 @@ export function planGivenLabels(
   carriedLabels: readonly OwnedLabel[],
   labelAgeHolds: (labelAge: BaseFact) => boolean,
 ): PlannedOutputs {
+  return plannedOutputsOf(verdictGivenLabels(ruleSet, baseFacts, carriedLabels, labelAgeHolds));
+}
+
+// The verdict behind `planGivenLabels()`, for a caller that also reads a
+// fact that is no output.
+export function verdictGivenLabels(
+  ruleSet: RuleSet,
+  baseFacts: BaseFacts,
+  carriedLabels: readonly OwnedLabel[],
+  labelAgeHolds: (labelAge: BaseFact) => boolean,
+): Verdict {
   const [verdict] = ruleSet.evaluateBaseFacts([
     baseFactsGivenLabels(ruleSet, baseFacts, carriedLabels, labelAgeHolds),
   ]);
-  return plannedOutputsOf(verdict!);
+  return verdict!;
 }
 
 // Returns the base facts that make `output` hold in a verdict and have a
