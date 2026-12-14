@@ -760,8 +760,8 @@ The triage report flags a PR on which it is the turn of the author as
 the cause, such as `hide:maintainer_spoke_last`.
 When a permission lookup fails for a repository, the CLI knows
 no maintainer and requires no issue there. It is then the turn of an author
-only for an unanswered review thread, a conflict, a duplicate PR or a PR
-over the quota, because those four need no permission.
+only for the reasons that need no permission, such as an unanswered review
+thread or a conflict.
 
 ---
 

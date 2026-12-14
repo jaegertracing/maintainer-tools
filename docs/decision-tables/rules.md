@@ -56,6 +56,7 @@ A derived fact holds when one of its reasons, written `… ⇒ fact`, holds and 
 - `author_is_dependency_bot ⇒ not author_owes_reply`
 - `rollup_failing ∧ has_changelog_label ⇒ author_owes_push`
 - `merge_conflict ⇒ author_owes_push`
+- `dco_missing ⇒ author_owes_push`
 - `author_is_dependency_bot ⇒ not author_owes_push`
 - `needs_issue ⇒ author_owes_issue`
 - `maintainer_took_part ⇒ not author_owes_issue`
@@ -76,6 +77,7 @@ A derived fact holds when one of its reasons, written `… ⇒ fact`, holds and 
 - `is_duplicate ⇒ authors_turn`
 - `over_quota ⇒ authors_turn`
 - `merge_conflict ⇒ authors_turn`
+- `dco_missing ⇒ authors_turn`
 - `author_is_dependency_bot ⇒ not authors_turn`
 - `waiting_for_author_label ∧ mergeable_unknown ⇒ waiting_for_author_kept_while_unsettled`
 - `stale_kept_while_unsettled ⇒ resolved_comment_withheld`
