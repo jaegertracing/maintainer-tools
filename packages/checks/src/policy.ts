@@ -53,12 +53,12 @@ export const dcoMissing = policy.baseFact('dco_missing', dcoMissingPredicate, {
 const ciFailing = policy.baseFact('ci_failing', ciFailingPredicate, {
   changedBy: 'author',
   description:
-    'A required check of the latest commit fails. Where its checks do not say which of them are required, or no pull request of the repository in the run has a required check, the status rollup of that commit fails.',
+    'A required check of the latest commit fails. Where its checks do not say which of them are required, or no pull request of the repository in the run has a required check, any check of that commit fails, or its status rollup fails where the list of its checks is not complete.',
 });
 const rollupFailing = policy.baseFact('rollup_failing', rollupFailingPredicate, {
   changedBy: 'author',
   description:
-    'A check of the latest commit fails in its newest run, or the status rollup of that commit fails where the list of its checks is not complete.',
+    'A check of the latest commit, other than one that only verifies the labels of the pull request, fails in the latest run that counts, or the status rollup of that commit fails where the list of its checks is not complete.',
 });
 const hasChangelogLabel = policy.baseFact('has_changelog_label', hasChangelogLabelPredicate, {
   changedBy: 'maintainer',
@@ -67,7 +67,7 @@ const hasChangelogLabel = policy.baseFact('has_changelog_label', hasChangelogLab
 export const labelOnlyFailure = policy.baseFact('label_only_failure', labelOnlyFailurePredicate, {
   changedBy: 'maintainer',
   description:
-    'A required check of the latest commit fails, and every required check that fails only verifies the labels of the pull request. Where the status rollup decides `ci_failing`, that rollup fails, the list of the checks of the commit is complete, a check of the list fails, and every check that fails only verifies the labels of the pull request.',
+    'A required check of the latest commit fails, and every required check that fails only verifies the labels of the pull request. Where no check is known to be required, the list of the checks of the commit is complete, a check of the list fails, and every check that fails only verifies the labels of the pull request.',
 });
 export const mergeConflict = policy.baseFact('merge_conflict', mergeConflictPredicate, {
   changedBy: 'author',
@@ -155,7 +155,8 @@ const mergeableUnknown = policy.baseFact('mergeable_unknown', mergeableUnknownPr
 });
 const rollupPending = policy.baseFact('rollup_pending', rollupPendingPredicate, {
   changedBy: 'time',
-  description: 'Checks of the latest commit are running, and no finished check fails.',
+  description:
+    'Checks of the latest commit are running, and no finished check fails other than one that only verifies the labels of the pull request.',
 });
 const missingIssueLabel = policy.baseFact('missing_issue_label', missingIssueLabelPredicate, {
   changedBy: 'author',

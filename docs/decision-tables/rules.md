@@ -9,10 +9,10 @@ A predicate reads the pull request and decides whether a base fact holds. The la
 | Base fact | Holds when | Changed by |
 | --- | --- | --- |
 | `dco_missing` | A commit of the pull request that is not a merge commit has no `Signed-off-by` line. | author |
-| `ci_failing` | A required check of the latest commit fails. Where its checks do not say which of them are required, or no pull request of the repository in the run has a required check, the status rollup of that commit fails. | author |
-| `rollup_failing` | A check of the latest commit fails in its newest run, or the status rollup of that commit fails where the list of its checks is not complete. | author |
+| `ci_failing` | A required check of the latest commit fails. Where its checks do not say which of them are required, or no pull request of the repository in the run has a required check, any check of that commit fails, or its status rollup fails where the list of its checks is not complete. | author |
+| `rollup_failing` | A check of the latest commit, other than one that only verifies the labels of the pull request, fails in the latest run that counts, or the status rollup of that commit fails where the list of its checks is not complete. | author |
 | `has_changelog_label` | The pull request carries a label whose name starts with `changelog:`. | maintainer |
-| `label_only_failure` | A required check of the latest commit fails, and every required check that fails only verifies the labels of the pull request. Where the status rollup decides `ci_failing`, that rollup fails, the list of the checks of the commit is complete, a check of the list fails, and every check that fails only verifies the labels of the pull request. | maintainer |
+| `label_only_failure` | A required check of the latest commit fails, and every required check that fails only verifies the labels of the pull request. Where no check is known to be required, the list of the checks of the commit is complete, a check of the list fails, and every check that fails only verifies the labels of the pull request. | maintainer |
 | `merge_conflict` | The branch of the pull request has a conflict with its base branch. | author |
 | `over_quota` | The author has more open pull requests in the repository than the quota for new contributors allows, and this one is not among the oldest that the quota admits. | author |
 | `is_duplicate` | An older open pull request of the same repository closes an issue of that repository that this one closes, and the issue does not carry the `allow-multiple-prs` label. | author |
@@ -29,7 +29,7 @@ A predicate reads the pull request and decides whether a base fact holds. The la
 | `quiet` | For the days of the `idleNoticeDays` age, no person has commented on the pull request, reviewed it or pushed to it, and no review thread that waits for the author has a new comment. | author |
 | `do_not_expire` | The pull request carries the `do-not-expire` label. | maintainer |
 | `mergeable_unknown` | GitHub has not yet computed whether the branch of the pull request has a conflict with its base branch. | time |
-| `rollup_pending` | Checks of the latest commit are running, and no finished check fails. | time |
+| `rollup_pending` | Checks of the latest commit are running, and no finished check fails other than one that only verifies the labels of the pull request. | time |
 | `missing_issue_label` | The pull request carries the `missing-issue` label. | author |
 | `no_tests_for_code_change` | The pull request changes source files and no test file, and it carries none of the labels `docs`, `documentation`, `ci`, `trivial` and `chore`. | author |
 | `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is, GitHub Copilot included. | author |

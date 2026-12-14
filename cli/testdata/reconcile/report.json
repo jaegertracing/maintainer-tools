@@ -333,7 +333,7 @@
     "baseFacts": {
       "dco_missing": false,
       "ci_failing": true,
-      "rollup_failing": true,
+      "rollup_failing": false,
       "has_changelog_label": false,
       "label_only_failure": true,
       "merge_conflict": false,

@@ -4,19 +4,24 @@ import type { HeadCheckRun, OpenPullRequests, PredicateContext, PullRequest } fr
 // Check names that are purely pre-merge label gates — they fail only because
 // a changelog/kind/release label has not been applied yet, which is a
 // maintainer responsibility, not a contributor CI failure.
-const LABEL_GATE_PATTERNS = [/check.?label/i, /verify.?pr.?label/i, /label.?check/i];
+const LABEL_GATE_PATTERNS = [/^check.?label$/i, /^verify.?pr.?label$/i, /^label.?check$/i];
 
 // A maintainer classifies a pull request for the release notes with one
 // label that has this prefix, and the label gate of the Jaeger repositories
 // fails on a pull request without one.
 const CHANGELOG_LABEL_PREFIX = 'changelog:';
 
-const FAILING_CONCLUSIONS = new Set([
-  'failure',
-  'action_required',
-  'timed_out',
+// `cancelled`, `action_required`, `skipped` and `stale` are left out, because
+// none of them says that the commit is broken.
+const FAILING_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure']);
+
+// A later run with one of these conclusions would hide the failed or
+// unfinished run before it.
+const CONCLUSIONS_THAT_SUPERSEDE_NOTHING = new Set([
   'cancelled',
-  'startup_failure',
+  'action_required',
+  'skipped',
+  'stale',
 ]);
 
 // A summary names at most this many checks, because the triage report and the
@@ -61,9 +66,13 @@ function isSupersededBy(check: HeadCheckRun, other: HeadCheckRun): boolean {
 // on the commit for good. A check run and a status of one name stay apart,
 // because GitHub requires both.
 function latestOfEachName(checks: HeadCheckRun[]): HeadCheckRun[] {
-  return checks.filter(
+  const supersedingChecks = checks.filter(
     (check) =>
-      !checks.some(
+      check.conclusion === null || !CONCLUSIONS_THAT_SUPERSEDE_NOTHING.has(check.conclusion),
+  );
+  return supersedingChecks.filter(
+    (check) =>
+      !supersedingChecks.some(
         (other) =>
           other.kind === check.kind && other.name === check.name && isSupersededBy(check, other),
       ),
@@ -72,6 +81,10 @@ function latestOfEachName(checks: HeadCheckRun[]): HeadCheckRun[] {
 
 function requiredChecksOfHeadCommit(pr: PullRequest): HeadCheckRun[] {
   return latestOfEachName(pr.headCheckRuns?.filter((check) => check.isRequired) ?? []);
+}
+
+function hasRequiredCheck(pr: PullRequest): boolean {
+  return pr.headCheckRuns?.some((check) => check.isRequired) ?? false;
 }
 
 const reposWithRequiredChecksOf = new WeakMap<OpenPullRequests, Set<string>>();
@@ -89,9 +102,7 @@ function hasRepositoryRequiredChecks(
   let reposWithRequiredChecks = reposWithRequiredChecksOf.get(openPullRequests);
   if (!reposWithRequiredChecks) {
     reposWithRequiredChecks = new Set(
-      openPullRequests.pullRequests
-        .filter((other) => requiredChecksOfHeadCommit(other).length > 0)
-        .map(repositoryOf),
+      openPullRequests.pullRequests.filter(hasRequiredCheck).map(repositoryOf),
     );
     reposWithRequiredChecksOf.set(openPullRequests, reposWithRequiredChecks);
   }
@@ -106,24 +117,22 @@ function decidingRequiredChecks(
     (check) => check.isRequired !== undefined,
   );
   if (!isGatheredWithIsRequired) return undefined;
-  const requiredChecks = requiredChecksOfHeadCommit(pr);
-  return requiredChecks.length > 0 || hasRepositoryRequiredChecks(pr, context)
-    ? requiredChecks
+  return hasRequiredCheck(pr) || hasRepositoryRequiredChecks(pr, context)
+    ? requiredChecksOfHeadCommit(pr)
     : undefined;
 }
 
-// A cache entry from before `headCheckRuns` existed has no list of checks.
-// It counts as a real CI failure, so that a broken PR is not shown as one
-// that only needs a label.
-function isLabelOnlyFailureOfRollup(pr: PullRequest): boolean {
-  const failingChecks = pr.headCheckRuns?.filter(isFailing);
-  // A truncated list may leave out a check that fails, so it counts as a
-  // real CI failure too.
-  return (
-    failingChecks !== undefined &&
-    pr.headCheckRunsTruncated !== true &&
-    areAllLabelGates(failingChecks)
-  );
+// A cache entry from before `headCheckRuns` existed has no list of checks,
+// and a truncated list may leave out a check that fails, so neither decides.
+function failingChecksOfCompleteList(pr: PullRequest): HeadCheckRun[] | undefined {
+  if (pr.headCheckRuns === undefined || pr.headCheckRunsTruncated === true) return undefined;
+  return latestOfEachName(pr.headCheckRuns).filter(isFailing);
+}
+
+function summaryOfRollup(pr: PullRequest): string {
+  return pr.statusCheckRollup
+    ? `CI status rollup is ${pr.statusCheckRollup}`
+    : 'No CI status checks reported';
 }
 
 function summaryOfNames(checks: HeadCheckRun[]): string {
@@ -135,26 +144,28 @@ function summaryOfNames(checks: HeadCheckRun[]): string {
   return unnamedCount > 0 ? `${names} and ${unnamedCount} more` : names;
 }
 
-function ciFailingOfRollup(pr: PullRequest): BaseFactValue {
-  const rollup = pr.statusCheckRollup;
-  if (!isRollupFailing(rollup)) {
+function ciFailingOfEveryCheck(pr: PullRequest): BaseFactValue {
+  const rollupFails = isRollupFailing(pr.statusCheckRollup);
+  const failingChecks = failingChecksOfCompleteList(pr);
+  if (failingChecks === undefined) return { holds: rollupFails, summary: summaryOfRollup(pr) };
+  if (failingChecks.length === 0) {
     return {
       holds: false,
-      summary: rollup ? `CI status rollup is ${rollup}` : 'No CI status checks reported',
+      summary: rollupFails ? 'No CI check is failing' : summaryOfRollup(pr),
     };
   }
   return {
     holds: true,
-    summary: isLabelOnlyFailureOfRollup(pr)
-      ? 'CI only failing on label gate check(s)'
-      : `CI status rollup is ${rollup}`,
+    summary: areAllLabelGates(failingChecks)
+      ? `CI only failing on label gate check(s): ${summaryOfNames(failingChecks)}`
+      : `CI check(s) failing: ${summaryOfNames(failingChecks)}`,
   };
 }
 
 export function ciFailingPredicate(pr: PullRequest, context: PredicateContext): BaseFactValue {
   const requiredChecks = decidingRequiredChecks(pr, context);
-  if (requiredChecks === undefined) return ciFailingOfRollup(pr);
-  if (requiredChecks.length === 0) {
+  if (requiredChecks === undefined) return ciFailingOfEveryCheck(pr);
+  if (!hasRequiredCheck(pr)) {
     return { holds: false, summary: 'No required CI check has reported' };
   }
   const failingChecks = requiredChecks.filter(isFailing);
@@ -170,27 +181,22 @@ export function ciFailingPredicate(pr: PullRequest, context: PredicateContext): 
 }
 
 export function labelOnlyFailurePredicate(pr: PullRequest, context: PredicateContext): boolean {
-  const requiredChecks = decidingRequiredChecks(pr, context);
-  if (requiredChecks === undefined)
-    return isRollupFailing(pr.statusCheckRollup) && isLabelOnlyFailureOfRollup(pr);
-  return areAllLabelGates(requiredChecks.filter(isFailing));
+  const failingChecks =
+    decidingRequiredChecks(pr, context)?.filter(isFailing) ?? failingChecksOfCompleteList(pr);
+  return failingChecks !== undefined && areAllLabelGates(failingChecks);
 }
 
 function rollupFailingOfRollup(pr: PullRequest): BaseFactValue {
   const holds = isRollupFailing(pr.statusCheckRollup);
   return {
     holds,
-    summary: pr.statusCheckRollup
-      ? `CI status rollup is ${pr.statusCheckRollup}`
-      : 'No CI status checks reported',
+    summary: summaryOfRollup(pr),
     details: holds ? ROLLUP_FAILING_DETAILS : undefined,
   };
 }
 
-// A truncated list may leave out a check that fails, so it decides nothing.
-function failingChecksOfCompleteList(pr: PullRequest): HeadCheckRun[] | undefined {
-  if (pr.headCheckRuns === undefined || pr.headCheckRunsTruncated === true) return undefined;
-  return latestOfEachName(pr.headCheckRuns).filter(isFailing);
+function withoutLabelGates(checks: HeadCheckRun[]): HeadCheckRun[] {
+  return checks.filter((check) => !isLabelGate(check.name));
 }
 
 // GitHub keeps the rollup failing after a failed check passed in a later
@@ -198,12 +204,20 @@ function failingChecksOfCompleteList(pr: PullRequest): HeadCheckRun[] | undefine
 export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
   const failingChecks = failingChecksOfCompleteList(pr);
   if (failingChecks === undefined) return rollupFailingOfRollup(pr);
-  if (failingChecks.length === 0) {
-    return { holds: false, summary: 'No CI check is failing', details: undefined };
+  const failingChecksExceptLabelGates = withoutLabelGates(failingChecks);
+  if (failingChecksExceptLabelGates.length === 0) {
+    return {
+      holds: false,
+      summary:
+        failingChecks.length > 0
+          ? `CI only failing on label gate check(s): ${summaryOfNames(failingChecks)}`
+          : 'No CI check is failing',
+      details: undefined,
+    };
   }
   return {
     holds: true,
-    summary: `CI check(s) failing: ${summaryOfNames(failingChecks)}`,
+    summary: `CI check(s) failing: ${summaryOfNames(failingChecksExceptLabelGates)}`,
     details: ROLLUP_FAILING_DETAILS,
   };
 }
@@ -214,9 +228,12 @@ export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
 // failing rollup, and not PENDING, while a check is running on a commit
 // that has a failed check run.
 export function rollupPendingPredicate(pr: PullRequest): boolean {
+  const failingChecks = failingChecksOfCompleteList(pr);
   return (
     pr.statusCheckRollup === 'PENDING' ||
-    (failingChecksOfCompleteList(pr)?.length === 0 && hasUnfinishedCheckRunUnderFailingRollup(pr))
+    (failingChecks !== undefined &&
+      withoutLabelGates(failingChecks).length === 0 &&
+      hasUnfinishedCheckRunUnderFailingRollup(pr))
   );
 }
 
