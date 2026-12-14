@@ -13,7 +13,7 @@ import { ruleSet as checksRuleSet } from './policy.js';
 import type { RuleSet } from './rules/evaluate.js';
 import { isSameConclusion, OutputName, premiseText, ruleText } from './rules/model.js';
 import type { Conclusion, Rule } from './rules/model.js';
-import { allPossibleBaseFacts, baseFactsAffecting } from './rules/startup-check.js';
+import { allPossibleBaseFacts, baseFactsAffecting } from './rules/rule-set-check.js';
 
 const DECISION_TABLES_DIRECTORY = fileURLToPath(
   new URL('../../../docs/decision-tables/', import.meta.url),

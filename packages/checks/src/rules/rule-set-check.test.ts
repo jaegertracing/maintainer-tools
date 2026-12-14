@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { loadRuleSet } from './evaluate.js';
 import { Policy } from './model.js';
-import { assertRuleSetIsValid } from './startup-check.js';
+import { assertRuleSetIsValid } from './rule-set-check.js';
 import { InvalidRuleSetError } from './violations.js';
 import type { RuleSetViolationKind } from './violations.js';
 
@@ -181,11 +181,11 @@ const SEEDED_VIOLATIONS: readonly SeededViolation[] = [
   },
 ];
 
-test('the startup check accepts a rule set without a violation', () => {
+test('the rule-set check accepts a rule set without a violation', () => {
   assertRuleSetIsValid(loadRuleSet(validPolicy().policy));
 });
 
-test('the startup check accepts a fact that no rule reads', () => {
+test('the rule-set check accepts a fact that no rule reads', () => {
   const policy = new Policy();
   const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author', description: '' });
   policy.triageHidden.when(quiet);
@@ -194,7 +194,7 @@ test('the startup check accepts a fact that no rule reads', () => {
   assertRuleSetIsValid(loadRuleSet(policy));
 });
 
-test('the startup check rejects a derived fact that never holds', () => {
+test('the rule-set check rejects a derived fact that never holds', () => {
   const policy = new Policy();
   const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author', description: '' });
   policy.derivedFact('blocked').when(quiet).unless(quiet);
@@ -214,7 +214,7 @@ test('the startup check rejects a derived fact that never holds', () => {
   );
 });
 
-test('the startup check rejects an output whose one reason reads only base facts that time changes', () => {
+test('the rule-set check rejects an output whose one reason reads only base facts that time changes', () => {
   const policy = new Policy();
   const quiet = policy.baseFact('quiet', () => true, { changedBy: 'time', description: '' });
   const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time', description: '' });
@@ -232,7 +232,7 @@ test('the startup check rejects an output whose one reason reads only base facts
   );
 });
 
-test('the startup check reports an output that no person can clear and a rule of the same output that never holds', () => {
+test('the rule-set check reports an output that no person can clear and a rule of the same output that never holds', () => {
   const policy = new Policy();
   const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time', description: '' });
   const ciFailing = policy.baseFact('ci_failing', () => true, {
@@ -292,7 +292,7 @@ test('the check of the rules that never hold reuses the verdicts of an output', 
 // `waiting_for_author_label`, which is outside the group, becomes true. The
 // expected violation is the one that the same bad rule gives without that
 // carried label.
-test('the startup check reports the same violation for a group when a carried label of another group becomes true', () => {
+test('the rule-set check reports the same violation for a group when a carried label of another group becomes true', () => {
   const { policy, quiet, mergeableUnknown, staleLabelOutput, staleKept } = validPolicy();
   const waitingLabelOutput = policy.label('waiting-for-author').when(quiet);
   const waitingLabel = policy.labelCarried('waiting_for_author_label', {
@@ -321,7 +321,7 @@ test('the startup check reports the same violation for a group when a carried la
 });
 
 for (const seeded of SEEDED_VIOLATIONS) {
-  test(`the startup check rejects ${seeded.name}`, () => {
+  test(`the rule-set check rejects ${seeded.name}`, () => {
     const valid = validPolicy();
     seeded.addBadRule(valid);
     assert.throws(

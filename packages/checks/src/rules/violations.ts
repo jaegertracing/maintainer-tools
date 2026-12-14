@@ -1,5 +1,5 @@
 // The violations that stop a rule set from being used. The evaluator reports
-// a dependency cycle when it loads a policy, and the startup check reports
+// a dependency cycle when it loads a policy, and the rule-set check reports
 // the others.
 
 export type RuleSetViolationKind =

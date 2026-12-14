@@ -1,4 +1,4 @@
-// The startup check rejects a rule set that has a violation. It checks the
+// The rule-set check rejects a rule set that has a violation. It checks the
 // structure of the rules first, and then it enumerates the values of the
 // base facts. A dependency cycle is reported earlier, by `derivedFactOrder()`
 // when the rule set is loaded, because nothing can be evaluated without an
