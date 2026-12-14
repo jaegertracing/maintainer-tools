@@ -222,6 +222,56 @@ test('the startup check rejects an output whose one reason reads only base facts
   );
 });
 
+test('the startup check reports an output that no person can clear and a rule of the same output that never holds', () => {
+  const policy = new Policy();
+  const monthOld = policy.baseFact('month_old', () => true, { changedBy: 'time' });
+  const ciFailing = policy.baseFact('ci_failing', () => true, { changedBy: 'author' });
+  const labelOnlyFailure = policy.baseFact('label_only_failure', () => true, {
+    changedBy: 'maintainer',
+  });
+  const ciFailingNotLabelOnly = policy
+    .derivedFact('ci_failing_not_label_only')
+    .when(ciFailing)
+    .unless(labelOnlyFailure);
+  policy.triageHidden.when(monthOld).when(ciFailingNotLabelOnly, labelOnlyFailure);
+  assert.throws(
+    () => assertRuleSetIsValid(loadRuleSet(policy)),
+    (error: unknown) => {
+      assert.ok(error instanceof InvalidRuleSetError);
+      assert.deepEqual(error.violations, [
+        {
+          kind: 'output that no person can clear',
+          rules: ['month_old ⇒ triage_hidden'],
+          detail:
+            'triage_hidden holds for month_old=yes ci_failing=no label_only_failure=no, and it holds for every value of the base facts that the author or a maintainer can change (ci_failing, label_only_failure)',
+        },
+        {
+          kind: 'rule that never holds',
+          rules: ['ci_failing_not_label_only ∧ label_only_failure ⇒ triage_hidden'],
+          detail: 'a rule for triage_hidden holds for no values of the base facts',
+        },
+      ]);
+      return true;
+    },
+  );
+});
+
+test('the check of the rules that never hold reuses the verdicts of an output', () => {
+  const policy = new Policy();
+  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author' });
+  policy.triageHidden.when(quiet);
+  const ruleSet = loadRuleSet(policy);
+  let evaluatedCombinationCount = 0;
+  assertRuleSetIsValid({
+    ...ruleSet,
+    evaluateBaseFacts(hypotheticalPullRequests) {
+      evaluatedCombinationCount += hypotheticalPullRequests.length;
+      return ruleSet.evaluateBaseFacts(hypotheticalPullRequests);
+    },
+  });
+  assert.equal(evaluatedCombinationCount, 2);
+});
+
 // The check enumerates `label:stale` and `close` as one group and passes
 // every label of the first plan to `planGivenLabels()`. The first plan of a
 // quiet pull request has `waiting-for-author`, so the carried label
