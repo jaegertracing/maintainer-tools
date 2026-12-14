@@ -513,8 +513,7 @@ Two output surfaces. No fact is published as a check run, because no fact
 of a lifecycle policy blocks a merge (RFC 0003).
 
 1. **Labels** — state. `waiting-for-author`, `awaiting-maintainer-input`,
-   `pr-quota-reached`. Searchable, filterable. Currently read-only; the
-   reconciler of RFC 0003 writes them once it has a write path.
+   `pr-quota-reached`. Searchable, filterable.
 2. **Comments** — rare. Weekly digest, slash-command acks, `over_quota`'s
    one-shot explanation. Every bot comment ends with an HTML-comment
    footer the bot uses to find and **edit in place** rather than reposting.
