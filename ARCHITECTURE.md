@@ -67,20 +67,15 @@ and the comments in `src/rules/` use the terms with these meanings only.
   ages of the run.
 - **Notice form**: the only form of rule that may read a label age: a
   reason that has a fact beside the age that reads no label of the
-  reconciler. `idle_expired` holds when
-  `idle` holds and the `stale` label is old enough, so the deadline ends
-  when the fact that put the label there stops holding.
+  reconciler.
 - **Carried label**: a base fact that holds when a pull request carries one
   given label of the reconciler at the time of the run. `policy.labelCarried()`
   creates it for the output of the label. Only a reason for that label may
-  read it, with a fact beside it that reads no label of the reconciler:
-  `stale_kept_while_unsettled` holds
-  when the PR is quiet, carries `stale`, and its mergeable state is unknown.
+  read it, with a fact beside it that reads no label of the reconciler.
   Such a reason keeps a label while GitHub has not settled an input of it,
   and it never adds one.
 - **Exclusive outputs**: two outputs that the policy declares never to hold
-  for one pull request, such as `label:missing-issue` and
-  `label:unapproved-issue`.
+  for one pull request.
 - **Rule** (`Rule`): one `.when()` or `.unless()` call, recorded as data. It
   names a list of facts, which are its **premises**, and one derived fact or
   output, which is its **conclusion** (`Conclusion`). `hidden.when(draft)`
@@ -181,10 +176,6 @@ const mergeConflict = policy.baseFact('merge_conflict', mergeConflictPredicate, 
 policy.triageHidden.when(dcoMissing).when(mergeConflict);
 ```
 
-The order of the rules of an output is visible in the reports. The triage
-report gives the reasons for hiding, the digest prints its lines, and a
-decision table lists its base facts, in the order of those rules.
-
 - `policy.baseFact(...)` declares a base fact. The
   predicate is a pure function of the PR and the predicate context, which
   holds the injected clock and, when the consumer gathers them, the open PRs
@@ -255,10 +246,8 @@ Three properties keep the checks trustworthy:
    whether to actually emit, given its own dry-run state, permission scope,
    and rate-limit budget.
 
-The full set of checks: `dco_missing`, `ci_failing`, `merge_conflict`,
-`over_quota`, `description_empty`, `no_linked_issue`,
-`no_tests_for_code_change`, `unresolved_from_reviewer`,
-`resolved_without_reply`. The triage report also reads the derived fact
+`CHECK_IDS` in `types.ts` lists the checks. The triage report also reads
+the derived fact
 `needs_issue`, which the predicates in `predicates/needs_issue.ts` and the
 rules in `policy.ts` decide; it has no check ID, because only the base fact
 of a check has one. The triage report also reads the base fact `is_duplicate` and the derived fact
@@ -303,15 +292,9 @@ with more than 100 review threads, or with more than 100 check contexts on
 its head commit, costs one more request for each further page of 100.
 
 Each check context carries whether the rules of the base branch require it
-for the PR. `ci_failing` holds when a required check fails, and
-`label_only_failure` holds when every failing required check is a label
-gate, so a failing optional job does not hide a PR. The triage report and
-the weekly digest read these two facts.
-
-The reconciler reads a different fact, `rollup_failing`. The reconciler
-cannot tell a failure of the label gate from another, so it ignores a
-failing rollup on a PR without a `changelog:` label. The fact
-`has_changelog_label` reads the labels of the PR for that.
+for the PR. The triage report and the weekly digest read the facts
+`ci_failing` and `label_only_failure`. The reconciler reads a different
+fact, `rollup_failing`.
 
 A check that ran more than once on the head commit counts by its latest
 run:
@@ -608,7 +591,7 @@ GitHub, cache, clock ──▶ gatherSnapshot() ──▶ TriageSnapshot ──�
 and the `over_quota` check decides the quota from them in
 `packages/checks/src/quota.ts`. A consumer that does not gather the open PRs
 as a set, such as the weekly digest, evaluates a PR without
-`openPullRequests`, so for it `over_quota` and `is_duplicate` never hold, and `authors_turn` holds only for an unanswered review thread and for a conflict. The `over_quota` check does not
+`openPullRequests`, so for it `over_quota` and `is_duplicate` never hold. The `over_quota` check does not
 read the `pr-quota-reached` label, because the label is the output of a
 separate evaluation of the quota policy by the pr-quota-manager workflow.
 
@@ -707,26 +690,8 @@ with `reconcile --write`.
   `author_owes_push` holds, which the `Plan` carries as `authorOwesPush`,
   it posts nothing and minimizes the comments of the reconciler, whatever
   the last notice reported. Otherwise, when `resolved_comment_withheld`
-  holds, it makes no change to the comments. The fact holds for an
-  unsettled input, as the next item describes, and for a PR of a
-  dependency bot, which gets no new comment of the reconciler in any run.
-- **Unsettled input.** GitHub has not settled an input of the run while
-  the mergeable state is `UNKNOWN`, for which the base fact
-  `mergeable_unknown` holds, or the rollup is `PENDING`, for which
-  `rollup_pending` holds. A rollup of `EXPECTED` does not count, because
-  it can last for days, and a `stale` label that was kept for that time
-  would be old enough to close the PR. Two rules of `policy.ts` keep a label
-  in a run with an unsettled input. A quiet PR that carries `stale` keeps it while
-  `mergeable_unknown` or `rollup_pending` holds, unless it carries
-  `do-not-expire`. A PR that carries `waiting-for-author` keeps it while
-  `mergeable_unknown` holds. The carried labels `stale_label` and
-  `waiting_for_author_label` say that the PR carries the label. The derived
-  fact `resolved_comment_withheld` holds while one of the two rules keeps a
-  label or `rollup_pending` holds. The `Plan` carries it as
-  `isResolvedCommentWithheld`, and `changesOf()` then makes no change to
-  the comments when the plan has no comment and `author_owes_push` does not
-  hold. The comment that nothing blocks the PR waits for a run in which
-  GitHub has settled the input. The JSON report has no field for
+  holds, which the `Plan` carries as `isResolvedCommentWithheld`, it makes
+  no change to the comments. The JSON report has no field for
   `isResolvedCommentWithheld`.
 - **Apply.** `applyChanges()` in `reconciler/apply.ts` makes the changes
   through a `ChangeWriter`, one PR after the other, with a pause after each
