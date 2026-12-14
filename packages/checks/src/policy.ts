@@ -13,7 +13,10 @@ import type { BaseFact } from './rules/model.js';
 import { assertRuleSetIsValid } from './rules/startup-check.js';
 import { CHECK_IDS } from './types.js';
 import type { CheckId } from './types.js';
-import { maintainerSpokeLastPredicate } from './predicates/authors_turn.js';
+import {
+  maintainerSpokeLastPredicate,
+  maintainerTookPartPredicate,
+} from './predicates/authors_turn.js';
 import {
   ciFailingPredicate,
   hasChangelogLabelPredicate,
@@ -75,6 +78,9 @@ const isDuplicate = policy.baseFact('is_duplicate', isDuplicatePredicate, {
 });
 const maintainerSpokeLast = policy.baseFact('maintainer_spoke_last', maintainerSpokeLastPredicate, {
   changedBy: 'author',
+});
+const maintainerTookPart = policy.baseFact('maintainer_took_part', maintainerTookPartPredicate, {
+  changedBy: 'maintainer',
 });
 const descriptionEmpty = policy.baseFact('description_empty', descriptionEmptyPredicate, {
   changedBy: 'author',
@@ -209,6 +215,12 @@ export const authorOwesPush = policy
   .when(mergeConflict)
   .unless(authorIsDependencyBot);
 
+export const authorOwesIssue = policy
+  .derivedFact('author_owes_issue')
+  .when(needsIssue)
+  .unless(maintainerTookPart)
+  .unless(hasChangelogLabel);
+
 // Silence makes a pull request idle only while the next step is one that
 // its author can take: to answer, to link an approved issue, or to push. A
 // pull request that waits for a maintainer is therefore never closed for
@@ -218,7 +230,7 @@ export const authorOwesPush = policy
 export const idle = policy
   .derivedFact('idle')
   .when(quiet, authorOwesReply)
-  .when(quiet, needsIssue)
+  .when(quiet, authorOwesIssue)
   .when(quiet, authorOwesPush)
   .unless(doNotExpire);
 
@@ -245,23 +257,22 @@ const staleLabelOld = policy.labelAge('stale_label_old', {
 });
 const idleExpired = policy.derivedFact('idle_expired').when(idle, staleLabelOld);
 
-// A blocked pull request cannot be reviewed until its author does something.
 export const blocked = policy
   .derivedFact('blocked')
   .when(needsIssue)
   .when(isDuplicate)
   .when(overQuota);
 
-// The next step is the author's when the author owes a reply, and also
-// while the pull request is blocked or has a conflict, because no review
-// helps until the author has dealt with either. The triage report flags a
-// pull request on which it is the author's turn as AUTHORS-TURN. A failing
-// rollup does not make it the author's turn, because a new run of the CI
-// can change it without the author, and the label would come and go.
+// The triage report flags a pull request on which it is the author's turn
+// as AUTHORS-TURN. A failing rollup does not make it the author's turn,
+// because a new run of the CI can change it without the author, and the
+// label would come and go.
 export const authorsTurn = policy
   .derivedFact('authors_turn')
   .when(authorOwesReply)
-  .when(blocked)
+  .when(authorOwesIssue)
+  .when(isDuplicate)
+  .when(overQuota)
   .when(mergeConflict)
   .unless(authorIsDependencyBot);
 const waitingForAuthorLabelOutput = policy.label('waiting-for-author').when(authorsTurn);
@@ -306,7 +317,7 @@ policy.triageHidden
   .when(mergeConflict)
   .when(overQuota)
   .when(descriptionEmpty)
-  .when(needsIssue)
+  .when(authorOwesIssue)
   // Only the primary pull request of an issue is reviewed.
   .when(isDuplicate)
   .when(authorsTurn)

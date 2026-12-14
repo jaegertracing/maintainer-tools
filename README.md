@@ -106,7 +106,7 @@ Schema:
 | `cachePath`                  | `string`              | Override the on-disk SQLite cache path. Default: `$XDG_CACHE_HOME/maintainer-tools/pr-cache.sqlite`.                                                                                                                                                                                                                                                                                                                                           |
 | `priorityLabels`             | `string[]`            | Ordered list of GitHub labels used as priority tiers, highest to lowest (e.g. `["priority:high", "priority:medium", "priority:low"]`). When non-empty, the report adds a **priority grouping level** between repo and bucket: each PR is placed in the first matching tier; PRs carrying none of the listed labels fall into a separate **(no priority)** group rendered last. When omitted or empty, the report renders the flat bucket view. |
 | `ignoreReviewRequestedOnYou` | `boolean`             | Default `false`. Set `true` to disable the **Review requested on you** bucket — GitHub review requests can be sent by anyone (including the PR author), not just maintainers, so the signal is easy to game. When `true`, PRs with an outstanding request on you fall through to normal classification (and hide rules apply normally — no more override).                                                                                     |
-| `ages`                       | `{[age]: number}`     | The ages, in whole days, at which the policies act. `idleNoticeDays` (default 14): a PR whose author owes a reply, to a maintainer or in a review thread, or owes a push, for a red CI or a conflict, or that has no approved issue, is idle when no person has acted on it for this long. `idleCloseDays` (default 7): an idle PR is closed this long after it got `stale`. An age that is left out has its default.                          |
+| `ages`                       | `{[age]: number}`     | The ages, in whole days, at which the policies act. `idleNoticeDays` (default 14): the days without activity by a person after which a PR gets `stale`. `idleCloseDays` (default 7): an idle PR is closed this long after it got `stale`. An age that is left out has its default.                                                                                                                                                             |
 
 Starter files: [`cli/config.example.json`](cli/config.example.json) (generic template) and [`cli/config.example.jaeger.json`](cli/config.example.jaeger.json) (Jaeger org).
 
@@ -293,13 +293,7 @@ when each one, the comment and the closing hold.
 
 The reconciler closes a PR in one way only. A PR is idle when no person has
 commented on it, reviewed it or pushed to it for `idleNoticeDays`, and the next
-step is one that its author can take. The next step is the author's in
-three cases. In the first, the author owes a reply: a maintainer spoke
-last, or an unresolved review thread, of GitHub Copilot too, has a last
-comment that is not the author's. In the second, the PR needs an issue,
-which is the state that `missing-issue` and `unapproved-issue` mark. In the
-third, the author owes a push: the CI of the head commit is red, or the PR
-has a conflict with the base branch. An idle PR gets `stale`, and the
+step is one that its author can take. An idle PR gets `stale`, and the
 comment tells the author when the PR will be closed. The PR is closed when
 it is still idle after it has carried `stale` for `idleCloseDays`. Activity
 by a person takes `stale` away, and the count of `idleNoticeDays` starts
@@ -450,12 +444,12 @@ run reconciles all open PRs, so the next run for any reason sees the review.
 
 ### Inputs
 
-| Input              | Default               | Meaning                                                                                                                                                             |
-| ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).                                                        |
-| `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                                                               |
-| `idle-notice-days` | `14`                  | The days without activity by a person after which a PR gets `stale`, if its author owes a reply or a push, or it has no approved issue. A whole number, at least 1. |
-| `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number, at least 1.                                           |
+| Input              | Default               | Meaning                                                                                                                   |
+| ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).              |
+| `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                     |
+| `idle-notice-days` | `14`                  | The days without activity by a person after which a PR gets `stale`. A whole number, at least 1.                          |
+| `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number, at least 1. |
 
 ### The cache between runs
 
@@ -807,8 +801,7 @@ get their own **Dependency bots** bucket.
 
 A PR from an outside contributor is reviewed only when it links an approved
 issue: an open issue of the same organization that carries the `help wanted`
-label. The triage report hides a PR that links no approved issue and flags
-it `NO-APPROVED-ISSUE`. Three kinds of PR need no issue:
+label. Three kinds of PR need no issue:
 
 - a PR that a maintainer labelled `no-issue-needed`;
 - a PR whose author is a collaborator of the repository with the write,
@@ -879,10 +872,6 @@ or of an email that belongs to no account. A comment that carries the hidden
 marker of the linked-issue or the duplicates notice is the activity of
 nobody, whoever posted it. Every other notice of the automation is a comment
 of the GitHub Actions bot, which is neither the author nor a maintainer.
-
-It is also the turn of the author while a lifecycle policy blocks the PR: it
-links no approved issue, it is a duplicate, or it is over the quota. Only the
-author can clear such a block.
 
 It is the turn of the author as well while the PR has a conflict with the
 base branch, because the PR cannot be merged while it has the conflict,
