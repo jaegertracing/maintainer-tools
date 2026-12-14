@@ -235,6 +235,7 @@ export const authorOwesPush = policy
   .derivedFact('author_owes_push')
   .when(rollupFailing, hasChangelogLabel)
   .when(mergeConflict)
+  .when(dcoMissing)
   .unless(authorIsDependencyBot);
 
 export const authorOwesIssue = policy
@@ -278,6 +279,7 @@ export const authorsTurn = policy
   .when(isDuplicate)
   .when(overQuota)
   .when(mergeConflict)
+  .when(dcoMissing)
   .unless(authorIsDependencyBot);
 const waitingForAuthorLabelOutput = policy.label('waiting-for-author').when(authorsTurn);
 const waitingForAuthorLabel = policy.labelCarried('waiting_for_author_label', {

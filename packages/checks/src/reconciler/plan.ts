@@ -32,8 +32,7 @@ export interface Plan {
   // comment.
   comment: string | null;
   shouldClose: boolean;
-  // Whether `author_owes_push` holds: the rollup is red or the branch has a
-  // conflict, as the rules count them. A pull request that owes a push is
+  // Whether `author_owes_push` holds. A pull request that owes a push is
   // not told that nothing blocks it.
   authorOwesPush: boolean;
   // Whether `resolved_comment_withheld` holds: GitHub has not settled an

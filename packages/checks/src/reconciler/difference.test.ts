@@ -572,6 +572,25 @@ const withConflict: Partial<PullRequest> = {
   mergeable: 'CONFLICTING',
   labels: ['waiting-for-author'],
 };
+const UNSIGNED_COMMIT: PullRequest['commits'][number] = {
+  ...pullRequest().commits[0]!,
+  messageBody: '',
+};
+// The DCO app reports the unsigned commit as a check run with the conclusion
+// `action_required`, which the CI facts do not count as a failed check, so
+// only the missing sign-off can make this pull request idle. Like a conflict,
+// it makes it the author's turn on the first day, so the quiet pull request
+// already carries `waiting-for-author`.
+const withUnsignedCommit: Partial<PullRequest> = {
+  createdAt: daysAgo(30),
+  commits: [{ ...UNSIGNED_COMMIT, committedDate: daysAgo(30) }],
+  statusCheckRollup: 'FAILURE',
+  headCheckRuns: [
+    { name: 'unit', conclusion: 'success', startedAt: daysAgo(30) },
+    { name: 'DCO', conclusion: 'action_required', startedAt: daysAgo(30) },
+  ],
+  labels: ['waiting-for-author'],
+};
 const dependencyBot: PullRequest['author'] = { login: 'renovate', typename: 'Bot' };
 const LABEL_AND_NOTICE_OF_STALE = ['add label stale', 'create comment'];
 
@@ -662,6 +681,16 @@ const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[
     changes: LABEL_AND_NOTICE_OF_STALE,
   },
   {
+    name: 'a quiet pull request with a commit without a sign-off and no changelog label is labelled stale',
+    pr: pullRequest(withUnsignedCommit),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
+    name: 'a quiet pull request with a commit without a sign-off and a changelog label is labelled stale',
+    pr: pullRequest({ ...withUnsignedCommit, labels: [CHANGELOG_LABEL, 'waiting-for-author'] }),
+    changes: LABEL_AND_NOTICE_OF_STALE,
+  },
+  {
     name: 'a quiet pull request of a dependency bot with a red rollup is not stale',
     pr: pullRequest({ ...withRedRollup, author: dependencyBot }),
     changes: [],
@@ -743,6 +772,11 @@ const commentsOfAuthorOwesPush: [reason: string, pr: PullRequest, expectedDetail
     pullRequest(withConflict),
     '- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.',
   ],
+  [
+    'a commit without a sign-off',
+    pullRequest(withUnsignedCommit),
+    '- Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.',
+  ],
 ];
 
 for (const [reason, pr, expectedDetails] of commentsOfAuthorOwesPush) {
@@ -764,7 +798,11 @@ for (const [reason, pr, expectedDetails] of commentsOfAuthorOwesPush) {
 
 // The head commit of each pull request is a day old, so none is idle, and
 // `waiting-for-author` is the only label that can change.
-const casesOfAuthorsTurnForConflict: { name: string; pr: PullRequest; changes: string[] }[] = [
+const casesOfAuthorsTurnForConflictOrMissingSignOff: {
+  name: string;
+  pr: PullRequest;
+  changes: string[];
+}[] = [
   {
     name: 'a pull request with a conflict is labelled waiting-for-author and gets no comment',
     pr: pullRequest({ mergeable: 'CONFLICTING' }),
@@ -785,9 +823,19 @@ const casesOfAuthorsTurnForConflict: { name: string; pr: PullRequest; changes: s
     pr: pullRequest({ mergeable: 'CONFLICTING', ...carrying(3, 'waiting-for-author') }),
     changes: [],
   },
+  {
+    name: 'a pull request with a commit without a sign-off is labelled waiting-for-author and gets no comment',
+    pr: pullRequest({ commits: [UNSIGNED_COMMIT] }),
+    changes: ['add label waiting-for-author'],
+  },
+  {
+    name: 'a pull request of a dependency bot with a commit without a sign-off is not labelled waiting-for-author',
+    pr: pullRequest({ commits: [UNSIGNED_COMMIT], author: dependencyBot }),
+    changes: [],
+  },
 ];
 
-for (const { name, pr, changes: expected } of casesOfAuthorsTurnForConflict) {
+for (const { name, pr, changes: expected } of casesOfAuthorsTurnForConflictOrMissingSignOff) {
   test(name, () => {
     assert.deepEqual(changes(pr), expected);
   });
@@ -861,6 +909,12 @@ const casesOfDependencyBot: {
     changesOfDependencyBot: [],
   },
   {
+    name: 'a quiet pull request of a dependency bot with a commit without a sign-off is not stale',
+    pr: { ...withUnsignedCommit, labels: [] },
+    changesOfContributor: STALE_WAITING_FOR_AUTHOR_AND_NOTICE_ARE_ADDED,
+    changesOfDependencyBot: [],
+  },
+  {
     name: 'a pull request of a dependency bot with a review thread that has no answer loses a stale label of 8 days and is not closed',
     pr: withNoticeOfReconciler(8, {
       ...reviewThreadWithoutAnswerFor(29),
@@ -926,8 +980,8 @@ for (const {
   });
 }
 
-// A pull request that got `stale` and its notice 3 days ago, for a red
-// rollup or for a conflict. Each case changes what happened since.
+// A pull request that got `stale` and its notice 3 days ago, for `reason`.
+// Each case changes what happened since.
 function staleFor(reason: Partial<PullRequest>): Partial<PullRequest> {
   return {
     ...reason,
@@ -959,6 +1013,13 @@ const casesOfStaleThatGoesWhileThePushIsOwed: { name: string; pr: PullRequest }[
     pr: pullRequest({
       ...staleFor(withConflict),
       comments: [...staleFor(withConflict).comments!, commentOfPersonYesterday],
+    }),
+  },
+  {
+    name: 'a person commented and the commit still has no sign-off',
+    pr: pullRequest({
+      ...staleFor(withUnsignedCommit),
+      comments: [...staleFor(withUnsignedCommit).comments!, commentOfPersonYesterday],
     }),
   },
 ];

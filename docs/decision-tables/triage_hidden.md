@@ -4,7 +4,7 @@ Generated from the rules by `pnpm run decision-tables`. Each column but the last
 
 | dco_missing | ci_failing | label_only_failure | merge_conflict | over_quota | description_empty | no_approved_issue | no_issue_needed | author_can_write | author_is_dependency_bot | collaborators_not_gathered | maintainer_took_part | has_changelog_label | is_duplicate | maintainer_spoke_last | unresolved_from_reviewer | `triage_hidden` | reasons that held | vetoes that held |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| yes | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | **yes** | dco_missing |  |
+| yes | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | **yes** | dco_missing<br>authors_turn |  |
 | no | - | - | yes | - | - | - | - | - | - | - | - | - | - | - | - | **yes** | merge_conflict<br>authors_turn |  |
 | no | - | - | no | yes | - | - | - | - | - | - | - | - | - | - | - | **yes** | over_quota<br>authors_turn |  |
 | no | - | - | no | no | yes | - | - | - | - | - | - | - | - | - | - | **yes** | description_empty |  |
@@ -50,4 +50,5 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `is_duplicate ⇒ authors_turn`
 - `over_quota ⇒ authors_turn`
 - `merge_conflict ⇒ authors_turn`
+- `dco_missing ⇒ authors_turn`
 - `author_is_dependency_bot ⇒ not authors_turn`
