@@ -106,7 +106,7 @@ export interface Rule {
 // one base fact holds, with an optional summary. Everything else that a
 // policy holds is data. A predicate must be a pure function of the pull
 // request and the predicate context, which holds the clock and, when the
-// consumer gathers them, the open pull requests of the run. The startup
+// consumer gathers them, the open pull requests of the run. The rule-set
 // check evaluates the rules without calling a predicate, and a verdict must
 // be reproducible from those two arguments.
 export type Predicate = (pr: PullRequest, context: PredicateContext) => BaseFactValue;
@@ -125,7 +125,7 @@ export type BaseFactValue =
     };
 
 // The change source of a base fact is who can change its value: the author,
-// a maintainer, or time. The startup check uses it to find an output that no
+// a maintainer, or time. The rule-set check uses it to find an output that no
 // person can clear.
 export type ChangeSource = 'author' | 'maintainer' | 'time';
 
@@ -282,7 +282,7 @@ export class Output {
 
 // A policy is the container of the base facts, the derived facts, the
 // outputs and the rules. It is a Datalog program without recursion. Its methods record data
-// and evaluate nothing, so the evaluator, the startup check and any other
+// and evaluate nothing, so the evaluator, the rule-set check and any other
 // program can read the whole policy from `rules` and `baseFacts`.
 export class Policy {
   readonly #declaredRules: Rule[] = [];
@@ -325,7 +325,7 @@ export class Policy {
   // A label age: a base fact that holds when the pull request has carried
   // one of the labels of `of`, without a break, for at least the days of
   // `age`. It is how a rule reads the age of a label that the reconciler
-  // applied, and the startup check limits it to the notice form.
+  // applied, and the rule-set check limits it to the notice form.
   labelAge(name: string, { of, age }: { of: readonly Output[]; age: keyof PolicyAges }): BaseFact {
     const outputNames = of.map((output) => output.name);
     const labels = OWNED_LABELS.filter((label) => outputNames.includes(labelOutputName(label)));
@@ -355,7 +355,7 @@ export class Policy {
 
   // A carried label: a base fact that holds when the pull request carries
   // the label of `of` at the time of the run. It is how a rule keeps a label
-  // while GitHub has not settled an input of that label, and the startup
+  // while GitHub has not settled an input of that label, and the rule-set
   // check limits it to a reason for the same label. The change source is
   // the maintainer, who is able to remove the label by hand although the
   // reconciler owns it. With time as the source, a reason that names only a
@@ -381,7 +381,7 @@ export class Policy {
   }
 
   // Declares that the two outputs never hold for one pull request. The
-  // startup check rejects a rule set in which they can.
+  // rule-set check rejects a rule set in which they can.
   exclusive(left: Output, right: Output): void {
     this.#declaredExclusions.push([left.name, right.name]);
   }

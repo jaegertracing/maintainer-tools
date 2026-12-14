@@ -5,7 +5,7 @@
 import test from 'node:test';
 
 import { ruleSet } from './policy.js';
-import { assertRuleSetIsValid } from './rules/startup-check.js';
+import { assertRuleSetIsValid } from './rules/rule-set-check.js';
 
 test('the rule set of the policy has no violation', () => {
   assertRuleSetIsValid(ruleSet);

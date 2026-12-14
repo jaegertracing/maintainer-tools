@@ -23,7 +23,7 @@ import type {
 import { InvalidRuleSetError } from './violations.js';
 
 // The values of the base facts of one pull request, by the name of the fact.
-// The pull request is a real one, or a hypothetical one that the startup
+// The pull request is a real one, or a hypothetical one that the rule-set
 // check makes up to enumerate what the rules decide.
 export type BaseFacts = Record<string, boolean>;
 

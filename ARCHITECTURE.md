@@ -14,7 +14,7 @@ packages/checks/                  shared predicate library
 ├── src/types.ts                  PullRequest shape and the check IDs
 ├── src/predicates/*.ts           one predicate per check
 ├── src/policy.ts                 every fact and every rule of the checks
-├── src/rules/*.ts                the rule form: policy, evaluator, startup check
+├── src/rules/*.ts                the rule form: policy, evaluator, rule-set check
 ├── src/graphql.ts                Octokit GraphQL data layer
 └── src/cache.ts                  SQLite cache via node:sqlite (CLI use, see below)
 ```
@@ -112,18 +112,18 @@ and the comments in `src/rules/` use the terms with these meanings only.
 - **Violation** (`RuleSetViolation`): a defect that makes a rule set
   unusable. The kinds are a dependency cycle, a rule that reads an output,
   two exclusive outputs that both hold, an output that no person can clear,
-  a plan that does not converge, and a rule that never holds. The startup
+  a plan that does not converge, and a rule that never holds. The rule-set
   check rejects a rule set that has one by throwing an
   `InvalidRuleSetError`, which lists the violations.
 - **Rule that reads an output**: a rule that names a label age or a carried
-  label outside the form of that fact. The startup check reports a veto
+  label outside the form of that fact. The rule-set check reports a veto
   that names one, and a reason that names one when every premise of the
   reason reads a label of the reconciler. It also reports a carried label
   on which an output other than its own label depends.
 - **Plan that does not converge**: the outputs of the reconciler change
   when their own labels are applied. A run can stop after it changed the
   labels and before it closed the pull request, and the next run must
-  derive the same plan. For every combination of base facts the startup
+  derive the same plan. For every combination of base facts the rule-set
   check derives the plan. It then asks `planGivenLabels()` what the rules
   plan once the labels of that plan are on the pull request, and it rejects
   a combination for which the two plans differ. `planGivenLabels()`
@@ -147,7 +147,7 @@ and the comments in `src/rules/` use the terms with these meanings only.
 - **Output that no person can clear**: an output that a person cannot stop
   from holding. The output holds for some values of the base facts that time
   changes, and with those values it holds whatever values the other base
-  facts take. It is a violation. The startup check therefore rejects
+  facts take. It is a violation. The rule-set check therefore rejects
   `triageHidden.when(monthOld, quiet)` when time is the change source of both
   facts, because once both hold, nothing that a person does stops the output
   from holding.
