@@ -133,18 +133,18 @@ labels are collected under **(no priority)** and rendered last, visually
 de-emphasized. This lets maintainers focus on high-priority work while still
 seeing the full picture in a single report.
 
-| Bucket                                              | What it means                                                                                                                                                                                                                                                          | Default state |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| **Priority authors**                                | Author is another configured maintainer, intern, or priority author. Actionable PRs remain in this highest-priority bucket throughout review.                                                                                                                          | Expanded      |
-| **Review requested on you**                         | Someone added you to the Reviewers field.                                                                                                                                                                                                                              | Expanded      |
-| **You requested changes; author has revised**       | You requested changes, and the author has pushed or commented since.                                                                                                                                                                                                   | Expanded      |
-| **You're the bottleneck**                           | You've reviewed this PR before; the author has acted since (commit pushed or commented).                                                                                                                                                                               | Expanded      |
-| **Copilot recommends approval**                     | The latest GitHub Copilot review is of the head commit and its verdict is "Approval recommended", and no check hides the PR.                                                                                                                                           | Expanded      |
-| **First-time contributors awaiting first response** | Author's `authorAssociation` is `FIRST_TIME_*`; no maintainer has engaged yet.                                                                                                                                                                                         | Expanded      |
-| **CODEOWNERS hits**                                 | PR touches files matching your configured codeowner globs.                                                                                                                                                                                                             | Collapsed     |
-| **FYI**                                             | Catch-all for everything else open.                                                                                                                                                                                                                                    | Collapsed     |
-| **Dependency bots**                                 | Author is `dependabot`, `renovate`, or `renovate-bot`. Always lands here, even draft/CI-red/conflicted — Renovate and Dependabot manage their own PRs.                                                                                                                 | Collapsed     |
-| **Hidden**                                          | Not actionable until the contributor moves. Drafts, non-dependency bots, and any PR a predicate marked as hide-from-triage (DCO missing, CI red, merge conflict, quota-exceeded, empty description, missing issue, duplicate). Shown collapsed with a `reason` column. | Collapsed     |
+| Bucket                                              | What it means                                                                                                                                                                                                    | Default state |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| **Priority authors**                                | Author is another configured maintainer, intern, or priority author. Actionable PRs remain in this highest-priority bucket throughout review.                                                                    | Expanded      |
+| **Review requested on you**                         | Someone added you to the Reviewers field.                                                                                                                                                                        | Expanded      |
+| **You requested changes; author has revised**       | You requested changes, and the author has pushed or commented since.                                                                                                                                             | Expanded      |
+| **You're the bottleneck**                           | You've reviewed this PR before; the author has acted since (commit pushed or commented).                                                                                                                         | Expanded      |
+| **Copilot recommends approval**                     | The latest GitHub Copilot review is of the head commit and its verdict is "Approval recommended", and no check hides the PR.                                                                                     | Expanded      |
+| **First-time contributors awaiting first response** | Author's `authorAssociation` is `FIRST_TIME_*`; no maintainer has engaged yet.                                                                                                                                   | Expanded      |
+| **CODEOWNERS hits**                                 | PR touches files matching your configured codeowner globs.                                                                                                                                                       | Collapsed     |
+| **FYI**                                             | Catch-all for everything else open.                                                                                                                                                                              | Collapsed     |
+| **Dependency bots**                                 | Author is `dependabot`, `renovate`, or `renovate-bot`. Always lands here, even draft/CI-red/conflicted — Renovate and Dependabot manage their own PRs.                                                           | Collapsed     |
+| **Hidden**                                          | Not actionable until the contributor moves. Drafts, non-dependency bots, and any PR for which the output [`triage_hidden`](docs/decision-tables/triage_hidden.md) holds. Shown collapsed with a `reason` column. | Collapsed     |
 
 An explicit review request on you **overrides** every hide rule and the
 Dependency bots bucket alike — if a maintainer tagged you, you'll see the
@@ -272,8 +272,8 @@ fields:
 - `baseFacts` maps the name of every base fact to its value. The run
   decided the plan from these values. A shadow run applies no label, so
   the PR does not carry a label that an earlier run planned, and the plan
-  drops a label that the rules keep only on a PR that carries it; those
-  rules are below. The function `planGivenLabels()` of `packages/checks`
+  drops a label that the rules keep only on a PR that carries it. The
+  function `planGivenLabels()` of `packages/checks`
   takes the base facts, a list of labels (`carriedLabels`) and a function
   that returns the value of each fact that reads the age of a label, and
   it returns what the rules plan once those labels are on the PR: the
@@ -291,6 +291,10 @@ The reconciler owns six labels: `missing-issue`, `unapproved-issue`,
 `duplicate`, `pr-quota-reached`, `waiting-for-author` and `stale`. The
 tables in [`docs/decision-tables/`](docs/decision-tables/README.md) show
 when each one, the comment and the closing hold.
+[`rules.md`](docs/decision-tables/rules.md) in that directory lists every
+rule, and
+[RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md) gives the
+reason for each policy and the limitations of the reconciler.
 
 The reconciler closes a PR in one way only. A PR is idle when no person has
 commented on it, reviewed it or pushed to it for `idleNoticeDays`, and the next
@@ -300,90 +304,10 @@ it is still idle after it has carried `stale` for `idleCloseDays`. Activity
 by a person takes `stale` away, and the count of `idleNoticeDays` starts
 again.
 
-A draft, an approved PR and the PR of a maintainer owe the push like any
-other. Two kinds of PR do not:
-
-- A PR of a dependency bot, which owes no reply either. A dependency bot
-  does not react to a label, a comment or a closing, and when its upgrade
-  fails, a maintainer has to step in. Its PR therefore gets neither
-  `waiting-for-author` nor `stale` nor a new comment of the reconciler, and
-  it is never closed. A notice that the reconciler posted on it earlier
-  stays visible, even a `stale` notice that announces a closing that will
-  not happen.
-- A PR without a `changelog:` label, for a red CI only. The label check of
-  the Jaeger repositories fails without the label, and only a maintainer
-  can add it, so the red CI of such a PR may not be the author's to fix.
-
-The second exception is a known limit: a repository that does not use
-`changelog:` labels never gets `stale` for a red CI, only for a conflict.
-
-A PR that only waits for a maintainer never gets `stale`, however long it
-waits. A duplicate and a PR over the quota wait for another PR, so neither
-state makes a PR idle. The label `do-not-expire` keeps a PR from `stale`
+In a repository that does not use `changelog:` labels, a red CI never makes
+a PR idle. The label `do-not-expire` keeps a PR from `stale`
 and from the closing. `idleNoticeDays` and `idleCloseDays` are
 [`ages`](#configuration) of the config.
-
-GitHub does not always have an answer. It reports the mergeable state as
-unknown while it computes it, and the rollup as pending while checks of the
-latest commit run again. A run decides only from what GitHub answers at the
-time of the run and remembers no earlier answer, so in such a run it cannot
-tell whether the author still owes a push. It then neither adds nor removes
-the labels that depend on the answer:
-
-- A quiet PR that carries `stale` keeps it while the mergeable state is
-  unknown or the rollup is pending.
-- A PR that carries `waiting-for-author` keeps it while the mergeable state
-  is unknown.
-- An unknown mergeable state and a pending rollup are no reason to add
-  `stale` or `waiting-for-author`, or to close a PR. A reason that GitHub
-  has settled, such as a missing issue, adds the labels and closes the PR
-  in such a run as in any other.
-- While a run keeps a label or the rollup is pending, it does not tell the
-  author that nothing blocks the PR. The earlier notice stays visible,
-  except on a PR that owes a push for a settled reason, where the run
-  minimizes it (next item). Once GitHub has settled, the usual rules for
-  the comment apply.
-- The other changes to the comments are made in such a run as in any
-  other. A PR that is blocked or idle for a settled reason gets its
-  comment, and the notice of a PR that owes a push for a settled reason,
-  such as a red CI, is minimized.
-
-A person who comments or pushes still takes `stale` away in such a run,
-and so does `do-not-expire`. The cost is that a label whose reason went
-away stays until the first run after GitHub has an answer.
-`waiting-for-author` stays until then also when the author has replied in
-the meantime. GitHub computes the mergeable state when it is asked, so the
-next run usually has it. The rollup stops being pending once no check of
-the latest commit runs.
-
-A rollup that waits for a required check that has not reported is not
-pending. GitHub reports it as expected, and that can last for days, so a
-run reads it as "not red" and keeps no label for it.
-
-A kept `stale` keeps its age, so in one case a PR is closed without a new
-notice period. A run that sees an unknown mergeable state or a pending
-rollup keeps `stale` on a quiet PR also when the reason for the label has
-gone, for example because a maintainer approved the linked issue. The
-first run that sees a settled answer removes the label, and a later `stale`
-starts a new count of `idleCloseDays`. The case is that no run sees a
-settled answer before a new reason makes the PR idle. The label is then
-never removed, and its age counts toward the closing: the PR is closed
-`idleCloseDays` after the label was first applied. The mergeable state
-settles soon after it is queried, and the rollup is pending for as long as
-the checks of the head commit run.
-
-A PR that owes a push is not told that nothing blocks it. When the reason
-of the comment goes away while the CI is red or the branch has a conflict,
-as the rules above count them, the run minimizes its comment and posts
-nothing, whatever that comment reported. That happens
-when a person comments on a `stale` PR and nobody pushes. It also happens
-when the comment was about something else, such as a missing issue that
-the author has linked since. A red CI on a PR without a `changelog:` label
-is not an owed push, so such a PR is told that nothing blocks it.
-
-The run posts a new comment when the author has not been told about a
-reason, when it closes the PR, and when nothing blocks the PR any more. It
-edits its comment in place when a reason goes away and others remain.
 
 With `--write` the run makes the reported changes, one PR after the other
 and one change a second. It needs the token of a GitHub Actions workflow,
@@ -778,12 +702,7 @@ nothing needs to be said.
 
 A PR from an outside contributor is reviewed only when it links an approved
 issue: an open issue of the same organization that carries the `help wanted`
-label. Three kinds of PR need no issue:
-
-- a PR that a maintainer labelled `no-issue-needed`;
-- a PR whose author is a collaborator of the repository with the write,
-  maintain or admin permission;
-- a PR of a dependency bot.
+label. A maintainer exempts a PR with the `no-issue-needed` label.
 
 A PR links an issue in one of two ways:
 
@@ -802,11 +721,7 @@ A PR links an issue in one of two ways:
   those to an issue that the PR closes. A reference to a pull request or to
   a number that does not exist is one of the 20.
 
-An issue of a part-of reference has to be approved as any linked issue.
-
-The triage CLI decides this from the linked issues of the PR and from the
-collaborators of the repository. It does not read the `missing-issue` label that a workflow
-of `jaegertracing/jaeger` manages. When a permission lookup fails for a repository, the
+When a permission lookup fails for a repository, the
 CLI cannot tell a maintainer from an outside contributor, so it flags no PR
 of that repository.
 
@@ -818,14 +733,10 @@ The triage report shows one open PR per issue, with the exceptions below.
 For each issue, the oldest open
 PR of the issue's repository that closes it is the primary one, and the
 triage report hides every other open PR of that repository that closes it,
-with the reason `hide:is_duplicate`. A PR of another repository is not
-counted. Two PRs created at the same time are ordered by number. A
+with the reason `hide:is_duplicate`. Two PRs created at the same time are
+ordered by number. A
 maintainer allows several PRs for one issue by labelling the issue
-`allow-multiple-prs`. As with every hide rule, an explicit review request on
-you keeps a duplicate visible. A PR with a
-[part-of reference](#linked-issue-policy) to the issue does not close it, so
-it is no duplicate and makes no other PR one: several PRs may each deliver
-one part of an issue.
+`allow-multiple-prs`.
 
 The triage CLI decides this from the issues that the open PRs of one run
 close, so a run with `--pr` hides no PR as a duplicate.
@@ -836,41 +747,16 @@ close, so a run with `--pr` hides no PR as a duplicate.
 
 It is the turn of the author when a maintainer spoke after the author last
 acted. A maintainer is a collaborator of the repository with the write,
-maintain or admin permission who is not the author. A maintainer speaks with
-a comment on the PR or with a review that is not an approval. An approval
-supersedes what the same maintainer said before it, and what another
-maintainer said still stands. The author
-acts with a comment, with a review, which is how GitHub records a reply in a
-review thread, or with a commit. A merge of the base branch is a commit like
-any other when the author made it. A merge commit that GitHub attributes to
-another account, which is what a maintainer adds with "Update branch", is not
-the author acting. Every other commit counts, also one of a second account
-or of an email that belongs to no account. A comment that carries the hidden
-marker of the linked-issue or the duplicates notice is the activity of
-nobody, whoever posted it. Every other notice of the automation is a comment
-of the GitHub Actions bot, which is neither the author nor a maintainer.
-
-It is the turn of the author as well while the PR has a conflict with the
-base branch, because the PR cannot be merged while it has the conflict,
-and resolving the conflict is the step of the author. The reconciler
-gives a PR with a conflict `waiting-for-author`. It does not give the
-label for a red CI alone, because a new run of the CI can pass without the
-author, and the label would come and go. The reconciler posts no comment
-for the label of a conflict, so the
-[weekly digest](#pr-weekly-digest-github-action) is what tells the author.
-
-It is never the turn of the author on a PR of a dependency bot, even when a
-maintainer spoke last, a review thread has no answer, or the PR is a
-duplicate, is over the quota or has a conflict. The bot does not react to a
-label or a comment, and when its upgrade fails, a maintainer has to step
-in.
+maintain or admin permission who is not the author. A merge commit that
+GitHub attributes to another account, which is what a maintainer adds with
+"Update branch", is not the author acting. Every other commit counts, also
+one of a second account or of an email that belongs to no account. The
+rules of `authors_turn` in
+[`rules.md`](docs/decision-tables/rules.md) list the other cases.
 
 The triage report flags a PR on which it is the turn of the author as
-`AUTHORS-TURN` and hides it. The reason for hiding names the cause:
-`hide:maintainer_spoke_last`, `hide:unresolved_from_reviewer` for a review
-thread without an answer of the author, `hide:merge_conflict`, or the
-reason of the policy that blocks the PR. The flag does not come from the
-`waiting-for-author` label.
+`AUTHORS-TURN` and hides it. The reason for hiding names the fact that is
+the cause, such as `hide:maintainer_spoke_last`.
 When a permission lookup fails for a repository, the CLI knows
 no maintainer and requires no issue there. It is then the turn of an author
 only for an unanswered review thread, a conflict, a duplicate PR or a PR

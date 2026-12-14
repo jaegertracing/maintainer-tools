@@ -26,6 +26,8 @@ the same PR** — the lint-build workflow's drift-check will fail otherwise.
 Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing code. It describes
 the shared library, how data flows from GitHub to each consumer, and how an
 action is laid out. Record a layout change there, not in this file.
+`ARCHITECTURE.md` and `README.md` do not state the rules of `policy.ts`. A
+rule is documented by `docs/decision-tables/`, which is generated.
 
 ## Development Setup
 
@@ -102,7 +104,9 @@ The consumers evaluate the rules with
 a predicate returns is reused verbatim in the
 digest — keep it short and self-contained. After a
 change of the rules, run `pnpm run decision-tables` in `packages/checks` and
-commit the regenerated `docs/decision-tables/`. See "Predicate model" in
+commit the regenerated `docs/decision-tables/`. A change of a rule
+regenerates the tables. It edits RFC 0003 when it changes a decision of
+the RFC. See "Predicate model" in
 [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ### Comments
