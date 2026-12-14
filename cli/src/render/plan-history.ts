@@ -1,37 +1,38 @@
-// The report of the `plan-history` command: for each pull request whose
-// plan changed between two runs or that has a finding, its plans in write
-// mode in the order of the runs and then its findings.
+// The report of the `plan-history` command: for each pull request that a
+// run in write mode would have changed after its first run or that has a
+// finding, its plans in
+// write mode in the order of the runs and then its findings.
 
 import type { Finding, PlanHistory, ReplayedChange, ReplayedRun } from '../plan-history.js';
 import { CHANGE_KINDS, labelList } from './reconcile.js';
 
 function commentPhrase(
-  { hasComment, commentText }: ReplayedRun['plan'],
-  commentTextOfLineAbove: string | undefined,
+  { plan, newestReconcilerComment }: ReplayedRun,
+  runOfLineAbove: ReplayedRun | undefined,
 ): string {
-  if (!hasComment) return 'no comment';
-  return commentText !== undefined &&
-    commentTextOfLineAbove !== undefined &&
-    commentTextOfLineAbove !== commentText
+  if (!plan.hasComment) return 'no comment';
+  const textOfLineAbove = runOfLineAbove?.plan.hasComment
+    ? runOfLineAbove.newestReconcilerComment?.text
+    : undefined;
+  return newestReconcilerComment?.text !== undefined &&
+    textOfLineAbove !== undefined &&
+    textOfLineAbove !== newestReconcilerComment.text
     ? 'a comment with another text'
     : 'a comment';
 }
 
-function planLine(
-  { observedAt, plan }: ReplayedRun,
-  runOfLineAbove: ReplayedRun | undefined,
-): string {
+function planLine(run: ReplayedRun, runOfLineAbove: ReplayedRun | undefined): string {
   return (
-    `- ${observedAt}: labels ${labelList(plan.labels)}; ` +
-    commentPhrase(plan, runOfLineAbove?.plan.commentText) +
-    (plan.shouldClose ? '; closing' : '')
+    `- ${run.observedAt}: labels ${labelList(run.plan.labels)}; ` +
+    commentPhrase(run, runOfLineAbove) +
+    (run.plan.shouldClose ? '; closing' : '')
   );
 }
 
 function findingLine(finding: Finding): string {
   switch (finding.kind) {
-    case 'plan changed':
-      return `- The plan changed at ${finding.changedAt}, and \`updatedAt\` and the head commit of the pull request did not.`;
+    case 'unexplained change':
+      return `- A run in write mode would have changed the labels or the comment at ${finding.changedAt}, and \`updatedAt\` and the head commit of the pull request did not change.`;
     case 'label flapped':
       return `- \`${finding.label}\` flaps: it was dropped at ${finding.droppedAt} and planned again at ${finding.plannedAgainAt}.`;
     case 'label age restarted':
@@ -89,18 +90,18 @@ export function renderPlanHistoryMarkdown(histories: readonly PlanHistory[]): st
     histories.flatMap(({ entries }) => entries.map((entry) => entry.observedAt)),
   );
   const historiesToPrint = histories.filter(
-    ({ runsWithNewPlan, findings }) => runsWithNewPlan.length > 1 || findings.length > 0,
+    ({ runsToPrint, findings }) => runsToPrint.length > 1 || findings.length > 0,
   );
   return [
     '# History of the plans of the reconciler',
     '',
-    `${runs.size} run(s), ${histories.length} pull request(s), of which ${historiesToPrint.length} have a plan that changed or a finding.`,
+    `${runs.size} run(s), ${histories.length} pull request(s), of which ${historiesToPrint.length} would have been changed by a run in write mode after their first run or have a finding.`,
     '',
     ...changeLines(histories),
-    ...historiesToPrint.flatMap(({ entries, runsWithNewPlan, findings }) => [
+    ...historiesToPrint.flatMap(({ entries, runsToPrint, findings }) => [
       `## ${entries[0]!.repo}#${entries[0]!.number}`,
       '',
-      ...runsWithNewPlan.map((run, index) => planLine(run, runsWithNewPlan[index - 1])),
+      ...runsToPrint.map((run, index) => planLine(run, runsToPrint[index - 1])),
       '',
       ...(findings.length > 0 ? ['Findings:', '', ...findings.map(findingLine), ''] : []),
     ]),

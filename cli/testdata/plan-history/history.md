@@ -1,6 +1,6 @@
 # History of the plans of the reconciler
 
-5 run(s), 8 pull request(s), of which 6 have a plan that changed or a finding.
+5 run(s), 8 pull request(s), of which 6 would have been changed by a run in write mode after their first run or have a finding.
 
 ## Changes of the runs in write mode
 
@@ -49,7 +49,7 @@ Findings:
 
 Findings:
 
-- The plan changed at 2026-06-30T13:00:00.000Z, and `updatedAt` and the head commit of the pull request did not.
+- A run in write mode would have changed the labels or the comment at 2026-06-30T13:00:00.000Z, and `updatedAt` and the head commit of the pull request did not change.
 
 ## example/repo#7
 
@@ -59,8 +59,8 @@ Findings:
 
 Findings:
 
-- The plan changed at 2026-06-30T14:00:00.000Z, and `updatedAt` and the head commit of the pull request did not.
-- The plan changed at 2026-06-30T18:00:00.000Z, and `updatedAt` and the head commit of the pull request did not.
+- A run in write mode would have changed the labels or the comment at 2026-06-30T14:00:00.000Z, and `updatedAt` and the head commit of the pull request did not change.
+- A run in write mode would have changed the labels or the comment at 2026-06-30T18:00:00.000Z, and `updatedAt` and the head commit of the pull request did not change.
 - `stale` was dropped at 2026-06-30T14:00:00.000Z and planned again at 2026-06-30T18:00:00.000Z, so its age starts again.
 
 ## example/repo#8
@@ -71,5 +71,5 @@ Findings:
 
 Findings:
 
-- The plan changed at 2026-06-30T14:00:00.000Z, and `updatedAt` and the head commit of the pull request did not.
+- A run in write mode would have changed the labels or the comment at 2026-06-30T14:00:00.000Z, and `updatedAt` and the head commit of the pull request did not change.
 - A run in write mode would have closed the pull request at 2026-07-07T12:00:00.000Z, with `stale` planned since 2026-06-30T12:00:00.000Z.
