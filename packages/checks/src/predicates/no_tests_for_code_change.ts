@@ -1,17 +1,13 @@
 import type { BaseFactValue } from '../rules/model.js';
 import type { PullRequest } from '../types.js';
 
-// Source-code file extensions we care about. Limited to the languages
-// the Jaeger org actually ships; expand as the org takes on more.
+// The list is limited to the languages that the Jaeger org ships.
 const CODE_EXTENSIONS = new Set(['go', 'ts', 'tsx', 'js', 'jsx', 'py', 'rs', 'java', 'rb']);
 
-// Per-language test-file detection. Either the file name matches a
-// language test convention, or the path crosses a known test directory.
 function isTestFile(path: string): boolean {
   const lower = path.toLowerCase();
   const basename = path.split('/').pop() ?? '';
 
-  // Lowercase-safe conventions.
   if (
     lower.endsWith('_test.go') ||
     /\.(test|spec)\.(ts|tsx|js|jsx)$/.test(lower) ||
@@ -22,10 +18,9 @@ function isTestFile(path: string): boolean {
     return true;
   }
 
-  // Java requires case-sensitive matching on the basename. JUnit
-  // conventions: `TestFoo.java`, `FooTest.java`, `FooTests.java`,
-  // `FooIT.java`. Lowercasing here would mis-match e.g. `Contest.java`
-  // → `contest.java` ends with `test.java` but is obviously not a test.
+  // JUnit names a test `TestFoo.java`, `FooTest.java`, `FooTests.java` or
+  // `FooIT.java`. The basename is matched with its case, because in lower
+  // case `Contest.java` ends with `test.java` and is not a test.
   if (basename.endsWith('.java') && isJavaTest(basename)) return true;
 
   // Match path segments rather than substrings so `tests/foo.go` (no
@@ -41,9 +36,6 @@ function isTestFile(path: string): boolean {
 }
 
 function isJavaTest(basename: string): boolean {
-  // Capital T (or I for IT) preceded by a lowercase letter, digit, or
-  // underscore, OR a `TestX` / `Test.java` prefix. The boundary excludes
-  // basenames like `Contest.java` where `test` is part of a longer word.
   return (
     /[a-z0-9_]Test\.java$/.test(basename) ||
     /[a-z0-9_]Tests\.java$/.test(basename) ||
@@ -59,7 +51,6 @@ function isCodeFile(path: string): boolean {
   return ext !== undefined && CODE_EXTENSIONS.has(ext);
 }
 
-// Doc/CI/trivial PRs don't need tests.
 const EXEMPT_LABELS = new Set(['docs', 'documentation', 'ci', 'trivial', 'chore']);
 
 export function noTestsForCodeChangePredicate(pr: PullRequest): BaseFactValue {

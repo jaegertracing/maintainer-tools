@@ -527,8 +527,7 @@ const FLAG_DESCRIPTIONS: Record<string, string> = {
   BLOCKER: 'Carries a `release-blocker` or `blocker` label.',
   QUESTION:
     'Carries the `awaiting-maintainer-input` label — the author is waiting on a maintainer to answer something.',
-  'AUTHORS-TURN':
-    'The next step is the author’s: a maintainer spoke last, a review thread has no answer of the author, a policy blocks the PR, or the PR has a conflict with the base branch.',
+  'AUTHORS-TURN': 'The next step is the author’s.',
   'CHANGES-REQUESTED':
     'You submitted a Request changes review and the author has not pushed or commented since, so it is waiting on them.',
   'NO-APPROVED-ISSUE':

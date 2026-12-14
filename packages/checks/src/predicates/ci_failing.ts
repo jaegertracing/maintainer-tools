@@ -3,9 +3,7 @@ import type { HeadCheckRun, OpenPullRequests, PredicateContext, PullRequest } fr
 
 // Check names that are purely pre-merge label gates — they fail only because
 // a changelog/kind/release label has not been applied yet, which is a
-// maintainer responsibility, not a contributor CI failure. PRs blocked solely
-// by these checks are surfaced in a dedicated "needs label" section rather
-// than being hidden as "CI failing".
+// maintainer responsibility, not a contributor CI failure.
 const LABEL_GATE_PATTERNS = [/check.?label/i, /verify.?pr.?label/i, /label.?check/i];
 
 // A maintainer classifies a pull request for the release notes with one
@@ -13,9 +11,6 @@ const LABEL_GATE_PATTERNS = [/check.?label/i, /verify.?pr.?label/i, /label.?chec
 // fails on a pull request without one.
 const CHANGELOG_LABEL_PREFIX = 'changelog:';
 
-// Conclusions that mean "this check is actively broken". A check without a
-// conclusion has not finished, and 'skipped', 'neutral' and 'success' are
-// not failing.
 const FAILING_CONCLUSIONS = new Set([
   'failure',
   'action_required',
@@ -42,8 +37,6 @@ function isRollupFailing(rollup: PullRequest['statusCheckRollup']): boolean {
   return rollup === 'FAILURE' || rollup === 'ERROR';
 }
 
-// Require at least one failing check (guards against empty-array edge case)
-// and every failing check must be a label gate.
 function areAllLabelGates(failingChecks: HeadCheckRun[]): boolean {
   return failingChecks.length > 0 && failingChecks.every((check) => isLabelGate(check.name));
 }
@@ -105,10 +98,6 @@ function hasRepositoryRequiredChecks(
   return reposWithRequiredChecks.has(repositoryOf(pr));
 }
 
-// Returns undefined when the rollup decides in place of the required checks:
-// the checks carry no `isRequired`, or neither the pull request nor a
-// gathered pull request of its repository has a required check. The rollup
-// covers every check, so a broken PR is not taken for a healthy one.
 function decidingRequiredChecks(
   pr: PullRequest,
   context: PredicateContext,
@@ -123,15 +112,13 @@ function decidingRequiredChecks(
     : undefined;
 }
 
-// Whether the only failing checks of a PR with a failing rollup are label
-// gates. When headCheckRuns is absent (legacy cache entry), we can't tell —
-// treat it as a real CI failure to avoid surfacing broken PRs.
+// A cache entry from before `headCheckRuns` existed has no list of checks.
+// It counts as a real CI failure, so that a broken PR is not shown as one
+// that only needs a label.
 function isLabelOnlyFailureOfRollup(pr: PullRequest): boolean {
   const failingChecks = pr.headCheckRuns?.filter(isFailing);
-  // A truncated list cannot support "every failing run is a label gate": the
-  // checks we were not shown may include a real failure, and concluding
-  // label-only would surface a broken PR as merely needing a label. Treat it
-  // the same as absent data — assume a real CI failure.
+  // A truncated list may leave out a check that fails, so it counts as a
+  // real CI failure too.
   return (
     failingChecks !== undefined &&
     pr.headCheckRunsTruncated !== true &&
@@ -221,14 +208,11 @@ export function rollupFailingPredicate(pr: PullRequest): BaseFactValue {
   };
 }
 
-// The rollup is PENDING while checks of the head commit run, which says
-// neither that they fail nor that they pass. EXPECTED does not count: a
-// required check that never reports leaves the rollup at EXPECTED for days,
-// and a `stale` label that was kept for that time would be old enough to
-// close the pull request.
-//
-// GitHub reports a failing rollup, and not PENDING, while a check is
-// running on a commit that has a failed check run.
+// EXPECTED does not count: a required check that never reports leaves the
+// rollup at EXPECTED for days, and a `stale` label that was kept for that
+// time would be old enough to close the pull request. GitHub reports a
+// failing rollup, and not PENDING, while a check is running on a commit
+// that has a failed check run.
 export function rollupPendingPredicate(pr: PullRequest): boolean {
   return (
     pr.statusCheckRollup === 'PENDING' ||

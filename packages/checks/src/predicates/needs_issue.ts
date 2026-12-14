@@ -1,7 +1,3 @@
-// The predicates of the linked-issue policy: a pull request from an outside
-// contributor links an open `help wanted` issue of the organization. The
-// rules that combine them into `needs_issue` are in policy.ts.
-
 import { canWriteToRepositoryOf, collaboratorsOfRepository } from '../collaborators.js';
 import { isDependencyBotLogin, sameLogin } from '../logins.js';
 import type { BaseFactValue } from '../rules/model.js';
@@ -45,8 +41,8 @@ function whyNoIssueIsApproved(pr: PullRequest): string {
     .join(', ');
 }
 
-// The fact does not hold for a PR whose linked issues were not gathered,
-// which is a PR of a snapshot file from before the field existed.
+// A snapshot file from before `linkedIssues` existed holds a PR without its
+// linked issues.
 export function noApprovedIssuePredicate(pr: PullRequest): BaseFactValue {
   const { linkedIssues } = pr;
   const holds = linkedIssues !== undefined && !linkedIssues.some((issue) => isApproved(issue, pr));
@@ -61,9 +57,6 @@ export function noApprovedIssuePredicate(pr: PullRequest): BaseFactValue {
   };
 }
 
-// Whether the pull request links an open issue of the organization. With
-// `needs_issue`, it tells an issue that a maintainer has not approved from
-// no issue at all.
 export function linksOpenIssuePredicate(pr: PullRequest): boolean {
   return (pr.linkedIssues ?? []).some(
     (issue) => sameLogin(issue.owner, pr.repo.owner) && issue.state === 'OPEN',
@@ -79,8 +72,6 @@ export function authorCanWritePredicate(pr: PullRequest, context: PredicateConte
   return canWriteToRepositoryOf(pr, pr.author.login, context);
 }
 
-// Without the collaborators, a maintainer cannot be told from an outside
-// contributor, and `needs_issue` would hold for the PRs of every maintainer.
 export function collaboratorsNotGatheredPredicate(
   pr: PullRequest,
   context: PredicateContext,

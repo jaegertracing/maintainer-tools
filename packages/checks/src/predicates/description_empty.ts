@@ -1,9 +1,6 @@
 import type { BaseFactValue } from '../rules/model.js';
 import type { PullRequest } from '../types.js';
 
-// Threshold for "no real content". 20 chars is generous — even a one-line
-// "fixes #1234 typo in README" comfortably clears it, while empty bodies
-// and template skeletons (`## What\n## Why\n`) collapse below.
 export const MIN_BODY_LENGTH = 20;
 
 export function descriptionEmptyPredicate(pr: PullRequest): BaseFactValue {
@@ -20,22 +17,19 @@ export function descriptionEmptyPredicate(pr: PullRequest): BaseFactValue {
   };
 }
 
-// Count "meaningful" body characters: strip markdown headings, list markers,
-// HTML comments, and whitespace. Doesn't try to be perfect — just enough to
-// distinguish a real description from `## What\n\n## Why\n\n## How\n`.
 function strippedLength(body: string): number {
   return stripHtmlComments(body)
-    .replace(/^#+\s.*$/gm, '') // markdown headings
-    .replace(/^[-*]\s*$/gm, '') // empty list markers
-    .replace(/\s+/g, '').length; // all whitespace
+    .replace(/^#+\s.*$/gm, '')
+    .replace(/^[-*]\s*$/gm, '')
+    .replace(/\s+/g, '').length;
 }
 
-// Linear-time HTML-comment stripper. Avoids the polynomial backtracking
-// CodeQL flags on `/<!--[\s\S]*?-->/g` against pathological input like
-// `<!--<!--<!--...` with no closing `-->`. Also forecloses the "incomplete
-// multi-character sanitization" warning since each `<!-- ... -->` pair is
-// consumed by index slice rather than a regex substitution that could
-// leave a partial marker behind.
+// A scan by index avoids the polynomial backtracking that CodeQL flags on
+// `/<!--[\s\S]*?-->/g` against an input like `<!--<!--<!--...` with no
+// closing `-->`. It also avoids the CodeQL warning "incomplete
+// multi-character sanitization", because an index slice consumes each
+// `<!-- ... -->` pair, where a regex substitution could leave a partial
+// marker behind.
 function stripHtmlComments(s: string): string {
   let out = '';
   let i = 0;
@@ -48,8 +42,6 @@ function stripHtmlComments(s: string): string {
     out += s.slice(i, start);
     const end = s.indexOf('-->', start + 4);
     if (end === -1) {
-      // Unclosed comment — match the prior regex's behavior of leaving the
-      // tail alone rather than swallowing the rest of the input.
       out += s.slice(start);
       break;
     }
