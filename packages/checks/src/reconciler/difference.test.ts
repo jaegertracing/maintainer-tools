@@ -381,6 +381,8 @@ test('a pull request that waits for a maintainer is not stale, however long', ()
   assert.deepEqual(changes(pr), []);
 });
 
+const olderQuietPullRequest = pullRequest({ number: 1, ...quietFor(40) });
+
 // No maintainer spoke on the pull request of any case, and no review thread
 // waits for its author.
 const idleCases: {
@@ -433,7 +435,7 @@ const idleCases: {
   {
     name: 'a quiet duplicate that needs no issue is not stale',
     pr: pullRequest({ number: 2, ...quietFor(30) }),
-    others: [pullRequest({ number: 1, ...quietFor(40) })],
+    others: [olderQuietPullRequest],
     changes: ['add label duplicate', 'add label waiting-for-author', 'create comment'],
   },
   {
@@ -443,7 +445,7 @@ const idleCases: {
       ...quietFor(30),
       linkedIssues: [{ ...approvedIssue, number: 102 }],
     }),
-    others: [pullRequest({ number: 1, ...quietFor(40) })],
+    others: [olderQuietPullRequest],
     mergedCounts: { 'example/repo|contributor': 0 },
     changes: ['add label pr-quota-reached', 'add label waiting-for-author', 'create comment'],
   },
@@ -1178,6 +1180,30 @@ for (const { name, pr, changes: expected } of casesOfNoticeWhoseTextChanges) {
     assert.deepEqual(changes(pr), expected);
   });
 }
+
+// A duplicate has a comment whether it is idle or not. With a red rollup
+// this one is idle, and with a pending rollup it only keeps `stale`.
+const staleDuplicate: Partial<PullRequest> = {
+  ...withRedRollup,
+  number: 2,
+  labels: [CHANGELOG_LABEL, 'stale', 'duplicate', 'waiting-for-author'],
+  labelEvents: carrying(3, 'stale', 'duplicate', 'waiting-for-author').labelEvents,
+};
+
+test('a duplicate that keeps stale while its checks run is not idle and is told of no closing', () => {
+  const { labels, comment } = plan(
+    pullRequest({ ...staleDuplicate, statusCheckRollup: 'PENDING' }),
+    [olderQuietPullRequest],
+  );
+  assert.deepEqual(labels, ['stale', 'duplicate', 'waiting-for-author']);
+  assert.doesNotMatch(comment!, /closed/);
+});
+
+test('a stale duplicate that is idle for a red rollup is told when it is closed', () => {
+  const { labels, comment } = plan(pullRequest(staleDuplicate), [olderQuietPullRequest]);
+  assert.deepEqual(labels, ['stale', 'duplicate', 'waiting-for-author']);
+  assert.ok(comment!.endsWith(`\n\n${CLOSING_NOTICE_OF_STALE}`));
+});
 
 // The three runs of this test show that a `stale` label is not kept through
 // a rollup of EXPECTED. Each run sees the labels that the run before it left.

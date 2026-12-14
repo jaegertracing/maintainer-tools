@@ -6,6 +6,7 @@ import {
   authorOwesIssue,
   authorOwesPush,
   commentEditWithheld,
+  idle,
   resolvedCommentWithheld,
 } from '../policy.js';
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
@@ -52,13 +53,8 @@ export interface Plan {
 // A pull request whose author owes an issue is told before it is `stale`,
 // because otherwise its author first reads of a closing when the notice
 // period has started.
-function closingNotice(
-  pr: PullRequest,
-  verdict: Verdict,
-  labels: readonly OwnedLabel[],
-  ages: PolicyAges,
-): string | undefined {
-  if (labels.includes('stale')) {
+function closingNotice(pr: PullRequest, verdict: Verdict, ages: PolicyAges): string | undefined {
+  if (verdict.holds(idle)) {
     return `This pull request is closed ${ages.idleCloseDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`;
   }
   // A pull request with `do-not-expire` is never closed.
@@ -70,12 +66,7 @@ function closingNotice(
 
 // A comment that closes the pull request says so first and warns of
 // nothing, because the notice period that it would warn of has passed.
-function commentBody(
-  pr: PullRequest,
-  verdict: Verdict,
-  labels: readonly OwnedLabel[],
-  ages: PolicyAges,
-): string {
+function commentBody(pr: PullRequest, verdict: Verdict, ages: PolicyAges): string {
   const reasons = supportingFacts(verdict, OutputName.Comment).map(
     (fact) => `- ${verdict.details(fact) ?? verdict.summary(fact)!}`,
   );
@@ -95,7 +86,7 @@ function commentBody(
         '',
         ...reasons,
         '',
-        closingNotice(pr, verdict, labels, ages) ?? '',
+        closingNotice(pr, verdict, ages) ?? '',
       ];
   return [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n').trimEnd();
 }
@@ -120,7 +111,7 @@ export function planOf(pr: PullRequest, verdict: Verdict, ages: PolicyAges): Pla
   }
   return {
     labels,
-    comment: hasComment ? commentBody(pr, verdict, labels, ages) : null,
+    comment: hasComment ? commentBody(pr, verdict, ages) : null,
     shouldClose,
     ...commentFactsOf(verdict),
     reasons,
