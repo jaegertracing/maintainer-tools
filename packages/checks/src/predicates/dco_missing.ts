@@ -2,9 +2,9 @@ import type { BaseFactValue } from '../rules/model.js';
 import type { PullRequest } from '../types.js';
 
 // Tested per-line so `[^<]+<[^>]+>` is unambiguous (the boundary characters
-// can't appear in the adjacent character classes), avoiding the polynomial
-// backtracking the previous multi-line `.+ <[^>]+>` pattern allowed on
-// inputs like `Signed-off-by: a <a <a <…` with no closing `>`.
+// can't appear in the adjacent character classes), avoiding polynomial
+// backtracking on inputs like `Signed-off-by: a <a <a <…` with no closing
+// `>`.
 const SIGNED_OFF_LINE_RE = /^Signed-off-by: [^<]+<[^>]+>\s*$/;
 
 function hasSignoff(message: string): boolean {
@@ -13,10 +13,7 @@ function hasSignoff(message: string): boolean {
 
 export function dcoMissingPredicate(pr: PullRequest): BaseFactValue {
   const unsigned = pr.commits.filter((c) => {
-    // Merge commits are exempt — the standard DCO check (apps/dco)
-    // excludes them because they're not authored by the contributor,
-    // just record the merge. A PR with green DCO upstream but a string
-    // of unsigned merge commits used to false-positive here.
+    // The DCO app excludes merge commits, so this check does too.
     if (c.parents > 1) return false;
     const message = `${c.messageHeadline}\n${c.messageBody}`;
     return !hasSignoff(message);

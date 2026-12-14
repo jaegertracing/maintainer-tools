@@ -3,9 +3,6 @@ import type { BaseFactValue } from '../rules/model.js';
 import type { PullRequest } from '../types.js';
 import { noIssueNeededPredicate } from './needs_issue.js';
 
-// The `missing-issue` label marks a PR that has no open `help wanted` issue
-// linked. The body check cannot see the labels of an issue, so the label is
-// checked first.
 const MISSING_ISSUE_LABEL = 'missing-issue';
 
 export function missingIssueLabelPredicate(pr: PullRequest): boolean {
@@ -13,6 +10,8 @@ export function missingIssueLabelPredicate(pr: PullRequest): boolean {
 }
 
 export function noLinkedIssuePredicate(pr: PullRequest): BaseFactValue {
+  // The check of the description below cannot see the labels of an issue, so
+  // the label is checked first.
   if (missingIssueLabelPredicate(pr)) {
     return {
       holds: true,

@@ -1,9 +1,3 @@
-// The predicates of the turn policy. It is the turn of the author when a
-// maintainer spoke after the author last acted. A maintainer speaks with a
-// comment or with a review that is not an approval. An approval supersedes
-// what the same maintainer said before it. The author acts with a comment, a
-// review or a commit.
-
 import { canWriteToRepositoryOf } from '../collaborators.js';
 import { sameLogin } from '../logins.js';
 import { isPolicyComment } from '../policy-comments.js';
@@ -14,10 +8,10 @@ function latestTime(times: string[]): number | undefined {
   return times.length === 0 ? undefined : Math.max(...times.map((time) => Date.parse(time)));
 }
 
-// The commits that count as the author acting. A merge commit that GitHub
-// attributes to another account is the "Update branch" of a maintainer, and
-// it answers nothing for the author. Every other commit counts, because an
-// author also commits under a second account or under an unknown email.
+// A merge commit that GitHub attributes to another account is the "Update
+// branch" of a maintainer, and it answers nothing for the author. Every
+// other commit counts, because an author also commits under a second account
+// or under an unknown email.
 export function commitsOfAuthor(pr: PullRequest): PullRequest['commits'] {
   const author = pr.author?.login;
   return pr.commits.filter(
@@ -59,7 +53,6 @@ export function maintainerSpokeLastPredicate(
   const { isAuthor, commentsOfPeople, commentsOfMaintainers, reviewsOfMaintainers } =
     conversationOf(pr, context);
 
-  // An approval asks nothing of the author.
   const approvals = pr.reviews.filter((review) => review.state === 'APPROVED');
   const isSupersededByApproval = (login: string | null, time: string): boolean =>
     approvals.some(

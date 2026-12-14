@@ -41,9 +41,7 @@ they can't drift.
 
 The rule form in `src/rules/` states as data which facts of a pull request
 lead to which output. This section defines each of its terms, and the code
-and the comments in `src/rules/` use the terms with these meanings only. The
-type that carries a term is named after it, and the comment on the type
-repeats the definition.
+and the comments in `src/rules/` use the terms with these meanings only.
 
 - **Base fact** (`BaseFact`): a named boolean of one pull request whose value
   comes from a predicate.

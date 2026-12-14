@@ -1,14 +1,6 @@
-// The predicate of the duplicates policy. For each issue, the oldest open
-// pull request of the repository of the issue that closes it is the primary
-// one, and every other open pull request of that repository that closes it
-// is a duplicate.
-
 import type { BaseFactValue } from '../rules/model.js';
 import type { LinkedIssue, PredicateContext, PullRequest } from '../types.js';
 
-// A maintainer puts this label on an issue that several pull requests may
-// close, such as an issue for which the maintainer wants competing
-// implementations.
 const ALLOW_MULTIPLE_PRS_LABEL = 'allow-multiple-prs';
 
 // GitHub compares the owner and the name of a repository without case.
@@ -33,15 +25,10 @@ function isOlder(left: PullRequest, right: PullRequest): boolean {
   );
 }
 
-// Several pull requests may each deliver one part of an issue, so only an
-// issue that the pull request closes counts for the duplicates policy.
 function closingIssuesOf(pr: PullRequest): LinkedIssue[] {
   return (pr.linkedIssues ?? []).filter((issue) => !issue.isFromPartOfReference);
 }
 
-// The other open pull requests that share an issue with `pr` under the
-// duplicates policy: those of its repository that close an issue of that
-// repository that `pr` closes too, unless the issue allows several.
 export function pullRequestsOfSameIssue(
   pr: PullRequest,
   pullRequests: readonly PullRequest[],

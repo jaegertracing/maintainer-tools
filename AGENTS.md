@@ -107,10 +107,29 @@ commit the regenerated `docs/decision-tables/`. See "Predicate model" in
 
 ### Comments
 
-Prefer no comments. Add one only when the _why_ is non-obvious — a constraint
-that's not visible from the code, a workaround for a specific GitHub quirk,
-or a deliberate choice that would surprise a reader. Skip "what" comments;
-well-named identifiers cover that.
+`src/policy.ts` is the statement of record for a rule and for the meaning of
+a base fact, which is its `description`. `docs/decision-tables/` is the
+listing that is generated from both.
+
+Prefer no comments. A comment says, in at most two sentences, what the code
+cannot say:
+
+- a behavior of GitHub or of another external system;
+- an invariant that other code relies on and that the commented code cannot
+  enforce;
+- a consequence in another module that a reader of the commented code cannot
+  see;
+- the reason that decides a choice of the implementation, where a reader
+  would expect another choice.
+
+A comment does not say:
+
+- what the rule or the code below it says;
+- what the `description` of a fact says;
+- a list of the rules that read a fact;
+- why a rule of the policy is the way it is, or what the code was before.
+  RFC 0001 for the triage report and the weekly digest, RFC 0003 for the
+  reconciler, and the description of the pull request say that.
 
 ## Commits
 

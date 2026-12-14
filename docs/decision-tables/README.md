@@ -1,11 +1,11 @@
 # Decision tables
 
-A decision table shows, for one output of the policy, which values of the base facts make the output hold. The policy is the set of facts and rules in [`packages/checks/src/policy.ts`](../../packages/checks/src/policy.ts). "Predicate model" in [`ARCHITECTURE.md`](../../ARCHITECTURE.md) defines the two outputs, `triage_hidden` and `weekly_digest`.
+A decision table shows, for one output of the policy, which values of the base facts make the output hold. The policy is the set of facts and rules in [`packages/checks/src/policy.ts`](../../packages/checks/src/policy.ts). ["Vocabulary of the rule form"](../../ARCHITECTURE.md#vocabulary-of-the-rule-form) in `ARCHITECTURE.md` defines an output, a base fact and the other terms.
 
 The tables are generated from the rules, and no tool reads them. They exist for two readers:
 
 - **A reviewer of a policy change.** A rule can read a derived fact, and a veto can cancel a reason, so the effect of an edited rule is not always visible in the edit. The pull request that changes a rule also changes the table, and the diff of the table shows each combination of base facts for which the output changed.
-- **A maintainer who asks why a pull request is hidden or listed.** The row that matches the base facts of the pull request says whether the output holds, and it names a reason.
+- **A maintainer who asks why an output holds for a pull request.** The row that matches the base facts of the pull request says whether the output holds, and it names a reason.
 
 ## Reading a table
 
