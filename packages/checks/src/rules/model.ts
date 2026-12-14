@@ -142,6 +142,10 @@ export class BaseFact {
     readonly name: string,
     readonly predicate: Predicate,
     readonly changedBy: ChangeSource,
+    // One sentence that says what is true of the pull request when the fact
+    // holds. A maintainer reads it in `docs/decision-tables/rules.md` and in
+    // the tooltips of the triage report.
+    readonly description: string,
     // The label outputs whose age the fact measures. A fact with such
     // outputs is a "label age": it can hold only while the pull request
     // carries one of the labels. Every other base fact has none.
@@ -319,14 +323,10 @@ export class Policy {
   }
 
   // A label age: a base fact that holds when the pull request has carried
-  // one of the labels of `of`, without a break, for at least `days`. The
-  // number of days is a setting of the run, so `days` reads it from the
-  // ages of the run. It is how a rule reads the age of a label that the
-  // reconciler applied, and the startup check limits it to the notice form.
-  labelAge(
-    name: string,
-    { of, days }: { of: readonly Output[]; days: (ages: PolicyAges) => number },
-  ): BaseFact {
+  // one of the labels of `of`, without a break, for at least the days of
+  // `age`. It is how a rule reads the age of a label that the reconciler
+  // applied, and the startup check limits it to the notice form.
+  labelAge(name: string, { of, age }: { of: readonly Output[]; age: keyof PolicyAges }): BaseFact {
     const outputNames = of.map((output) => output.name);
     const labels = OWNED_LABELS.filter((label) => outputNames.includes(labelOutputName(label)));
     if (labels.length === 0 || labels.length !== of.length) {
@@ -340,13 +340,14 @@ export class Policy {
         return (
           periodStart !== undefined &&
           context.now.getTime() - Date.parse(periodStart) >=
-            days(agesOf(context)) * MILLISECONDS_PER_DAY
+            agesOf(context)[age] * MILLISECONDS_PER_DAY
         );
       },
       'time',
+      `The pull request has carried ${labels.map((label) => `\`${label}\``).join(' or ')} without a break for at least the days of the \`${age}\` age.`,
       outputNames,
       undefined,
-      days,
+      (ages) => ages[age],
     );
     this.#declaredBaseFacts.push(labelAge);
     return labelAge;
@@ -371,6 +372,7 @@ export class Policy {
       name,
       (pr) => pr.labels.includes(label),
       'maintainer',
+      `The pull request carries the \`${label}\` label.`,
       [],
       of.name,
     );
@@ -391,10 +393,10 @@ export class Policy {
   baseFact(
     name: string,
     predicate: Predicate,
-    { changedBy }: { changedBy: ChangeSource },
+    { changedBy, description }: { changedBy: ChangeSource; description: string },
   ): BaseFact {
     this.addFactName(name);
-    const baseFact = new BaseFact(name, predicate, changedBy);
+    const baseFact = new BaseFact(name, predicate, changedBy, description);
     this.#declaredBaseFacts.push(baseFact);
     return baseFact;
   }

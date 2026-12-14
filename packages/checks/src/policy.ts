@@ -25,7 +25,7 @@ import {
   rollupPendingPredicate,
 } from './predicates/ci_failing.js';
 import { dcoMissingPredicate } from './predicates/dco_missing.js';
-import { descriptionEmptyPredicate } from './predicates/description_empty.js';
+import { descriptionEmptyPredicate, MIN_BODY_LENGTH } from './predicates/description_empty.js';
 import { doNotExpirePredicate, quietPredicate } from './predicates/idle.js';
 import { mergeableUnknownPredicate, mergeConflictPredicate } from './predicates/merge_conflict.js';
 import {
@@ -52,53 +52,80 @@ const policy = new Policy();
 
 export const dcoMissing = policy.baseFact('dco_missing', dcoMissingPredicate, {
   changedBy: 'author',
+  description:
+    'A commit of the pull request that is not a merge commit has no `Signed-off-by` line.',
 });
-const ciFailing = policy.baseFact('ci_failing', ciFailingPredicate, { changedBy: 'author' });
+const ciFailing = policy.baseFact('ci_failing', ciFailingPredicate, {
+  changedBy: 'author',
+  description:
+    'A required check of the latest commit fails. Where its checks do not say which of them are required, or no pull request of the repository in the run has a required check, the status rollup of that commit fails.',
+});
 // Only the reconciler reads `rollup_failing`. The triage report and the
 // weekly digest read `ci_failing`, which needs the single checks.
 const rollupFailing = policy.baseFact('rollup_failing', rollupFailingPredicate, {
   changedBy: 'author',
+  description:
+    'A check of the latest commit fails in its newest run, or the status rollup of that commit fails where the list of its checks is not complete.',
 });
 const hasChangelogLabel = policy.baseFact('has_changelog_label', hasChangelogLabelPredicate, {
   changedBy: 'maintainer',
+  description: 'The pull request carries a label whose name starts with `changelog:`.',
 });
 // The triage report flags a PR for which `label_only_failure` holds as
 // NEEDS-LABEL.
 export const labelOnlyFailure = policy.baseFact('label_only_failure', labelOnlyFailurePredicate, {
   changedBy: 'maintainer',
+  description:
+    'A required check of the latest commit fails, and every required check that fails only verifies the labels of the pull request. Where the status rollup decides `ci_failing`, that rollup fails, the list of the checks of the commit is complete, a check of the list fails, and every check that fails only verifies the labels of the pull request.',
 });
 export const mergeConflict = policy.baseFact('merge_conflict', mergeConflictPredicate, {
   changedBy: 'author',
+  description: 'The branch of the pull request has a conflict with its base branch.',
 });
 const overQuota = policy.baseFact('over_quota', overQuotaPredicate, {
   changedBy: 'author',
+  description:
+    'The author has more open pull requests in the repository than the quota for new contributors allows, and this one is not among the oldest that the quota admits.',
 });
 const isDuplicate = policy.baseFact('is_duplicate', isDuplicatePredicate, {
   changedBy: 'author',
+  description:
+    'An older open pull request of the same repository closes an issue of that repository that this one closes, and the issue does not carry the `allow-multiple-prs` label.',
 });
 const maintainerSpokeLast = policy.baseFact('maintainer_spoke_last', maintainerSpokeLastPredicate, {
   changedBy: 'author',
+  description:
+    'A maintainer commented or reviewed, other than with an approval, after the last comment, review or commit of the author, and has not approved since.',
 });
 const maintainerTookPart = policy.baseFact('maintainer_took_part', maintainerTookPartPredicate, {
   changedBy: 'maintainer',
+  description: 'A maintainer has commented on the pull request or reviewed it.',
 });
 const descriptionEmpty = policy.baseFact('description_empty', descriptionEmptyPredicate, {
   changedBy: 'author',
+  description: `The description of the pull request holds fewer than ${MIN_BODY_LENGTH} characters besides its headings, empty list items, HTML comments and whitespace.`,
 });
 // The digest reads `no_linked_issue`, which
 // looks for a closing keyword or a part-of reference in the PR description.
 // The triage report reads `needs_issue`, which looks at the linked issues.
 const noLinkedIssue = policy.baseFact('no_linked_issue', noLinkedIssuePredicate, {
   changedBy: 'author',
+  description:
+    'The pull request carries the `missing-issue` label, or it does not carry `no-issue-needed` and its description names no issue with a closing keyword such as `Fixes #123` or a part-of reference such as `Part of #123`.',
 });
 const noApprovedIssue = policy.baseFact('no_approved_issue', noApprovedIssuePredicate, {
   changedBy: 'author',
+  description:
+    'The linked issues of the pull request were gathered, and none of them is an open issue of its organization that carries the `help wanted` label.',
 });
 const noIssueNeeded = policy.baseFact('no_issue_needed', noIssueNeededPredicate, {
   changedBy: 'maintainer',
+  description: 'The pull request carries the `no-issue-needed` label.',
 });
 const authorCanWrite = policy.baseFact('author_can_write', authorCanWritePredicate, {
   changedBy: 'maintainer',
+  description:
+    'The author is a collaborator of the repository with the write, maintain or admin permission.',
 });
 // A dependency bot does not react to a label, a comment or a closing, and
 // when its upgrade fails, a maintainer has to step in. Every rule that passes
@@ -107,50 +134,77 @@ const authorCanWrite = policy.baseFact('author_can_write', authorCanWritePredica
 const authorIsDependencyBot = policy.baseFact(
   'author_is_dependency_bot',
   authorIsDependencyBotPredicate,
-  { changedBy: 'maintainer' },
+  {
+    changedBy: 'maintainer',
+    description: 'The author is a dependency bot, which is Dependabot or Renovate.',
+  },
 );
 const collaboratorsNotGathered = policy.baseFact(
   'collaborators_not_gathered',
   collaboratorsNotGatheredPredicate,
-  { changedBy: 'maintainer' },
+  {
+    changedBy: 'maintainer',
+    description:
+      'The permissions of the accounts on the repository were not gathered, so a maintainer cannot be told from an outside contributor.',
+  },
 );
 const linksOpenIssue = policy.baseFact('links_open_issue', linksOpenIssuePredicate, {
   changedBy: 'author',
+  description: 'The pull request links an open issue of its organization.',
 });
 const quiet = policy.baseFact('quiet', quietPredicate, {
   changedBy: 'author',
+  description:
+    'For the days of the `idleNoticeDays` age, no person has commented on the pull request, reviewed it or pushed to it, and no review thread that waits for the author has a new comment.',
 });
 const doNotExpire = policy.baseFact('do_not_expire', doNotExpirePredicate, {
   changedBy: 'maintainer',
+  description: 'The pull request carries the `do-not-expire` label.',
 });
 // GitHub has not settled an input of a run while one of these two facts
 // holds. Each stops holding without an act of a person, when GitHub has
 // computed the mergeable state or the running checks have finished.
 const mergeableUnknown = policy.baseFact('mergeable_unknown', mergeableUnknownPredicate, {
   changedBy: 'time',
+  description:
+    'GitHub has not yet computed whether the branch of the pull request has a conflict with its base branch.',
 });
 const rollupPending = policy.baseFact('rollup_pending', rollupPendingPredicate, {
   changedBy: 'time',
+  description: 'Checks of the latest commit are running, and no finished check fails.',
 });
 const missingIssueLabel = policy.baseFact('missing_issue_label', missingIssueLabelPredicate, {
   changedBy: 'author',
+  description: 'The pull request carries the `missing-issue` label.',
 });
 export const noTestsForCodeChange = policy.baseFact(
   'no_tests_for_code_change',
   noTestsForCodeChangePredicate,
-  { changedBy: 'author' },
+  {
+    changedBy: 'author',
+    description:
+      'The pull request changes source files and no test file, and it carries none of the labels `docs`, `documentation`, `ci`, `trivial` and `chore`.',
+  },
 );
 export const unresolvedFromReviewer = policy.baseFact(
   'unresolved_from_reviewer',
   unresolvedFromReviewerPredicate,
-  { changedBy: 'author' },
+  {
+    changedBy: 'author',
+    description:
+      'A review thread is unresolved and its last comment is not of the author, whoever the reviewer is, GitHub Copilot included.',
+  },
 );
 // No rule reads this fact. The triage report shows it as a row flag, so that
 // a maintainer can decide whether to reopen the thread.
 export const resolvedWithoutReply = policy.baseFact(
   'resolved_without_reply',
   resolvedWithoutReplyPredicate,
-  { changedBy: 'author' },
+  {
+    changedBy: 'author',
+    description:
+      'The author resolved a review thread without a reply to the last comment of the reviewer in it.',
+  },
 );
 
 // Derived facts.
@@ -253,7 +307,7 @@ staleLabelOutput.when(staleKeptWhileUnsettled);
 // request still holds, and the label is old enough.
 const staleLabelOld = policy.labelAge('stale_label_old', {
   of: [staleLabelOutput],
-  days: (ages) => ages.idleCloseDays,
+  age: 'idleCloseDays',
 });
 const idleExpired = policy.derivedFact('idle_expired').when(idle, staleLabelOld);
 

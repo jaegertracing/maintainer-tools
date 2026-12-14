@@ -22,7 +22,8 @@ event-reactive logic, no surprises on re-runs.
 | **[`pr-lifecycle` action](#pr-lifecycle-github-action)**         | `pr-lifecycle/`     | GitHub Actions, on PR, issue and comment events and daily | The same report in the job summary, and in write mode the changes themselves                |
 | **[`pr-weekly-digest` action](#pr-weekly-digest-github-action)** | `pr-weekly-digest/` | GitHub Actions, daily cron                                | One PR comment per `waiting-for-author` PR per ISO week, edited in place when state changes |
 
-All of them read the facts of the same [predicate catalog](#predicate-catalog).
+All of them read the facts and rules that
+[`docs/decision-tables/rules.md`](docs/decision-tables/rules.md) lists.
 
 ---
 
@@ -765,39 +766,11 @@ A PR is nudged if **all** of these are true:
 1. It carries the `label` (default `waiting-for-author`).
 2. Its `updatedAt` is at least `wait-days` old. Any maintainer activity
    bumps `updatedAt` and naturally suppresses the nudge for that week.
-3. At least one predicate that the digest lists triggers (see catalog).
+3. At least one predicate that the digest lists triggers (see the
+   [decision table of `weekly_digest`](docs/decision-tables/weekly_digest.md)).
 
 If none trigger, the PR is silently skipped — it carries the label but
 nothing needs to be said.
-
----
-
-## Predicate catalog
-
-The shared library of PR-state checks. Each predicate is a pure function
-of a PR's current GraphQL state.
-
-| ID                         | What it detects                                                                                                                                                                                                    | Used by                                                                             |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `dco_missing`              | A non-merge commit lacks `Signed-off-by:`.                                                                                                                                                                         | Triage (hides), pr-weekly-digest (item)                                             |
-| `ci_failing`               | A required check of the head commit fails. When neither the PR nor a gathered PR of its repository has a required check, or the check contexts lack `isRequired`, the status check rollup is `FAILURE` or `ERROR`. | Triage (hides), pr-weekly-digest (item)                                             |
-| `merge_conflict`           | `mergeable === CONFLICTING`.                                                                                                                                                                                       | Triage (hides), pr-weekly-digest (item), reconciler (`stale`, `waiting-for-author`) |
-| `over_quota`               | The PR is beyond the tiered quota of open PRs of its author, by its rank among them.                                                                                                                               | Triage (hides)                                                                      |
-| `description_empty`        | PR body is empty or just template stubs.                                                                                                                                                                           | Triage (hides), pr-weekly-digest (item)                                             |
-| `no_linked_issue`          | A PR that carries the `missing-issue` label, whatever its other labels. Otherwise, a PR with no `Fixes/Closes/Resolves #N` and no `Part of/Towards/Updates #N` in the body.                                        | Without the `missing-issue` label: pr-weekly-digest (item)                          |
-| `no_tests_for_code_change` | Source files changed but no test files touched. Exempt for `docs` / `documentation` / `ci` / `trivial` / `chore` labelled PRs.                                                                                     | pr-weekly-digest (item), triage (row flag)                                          |
-| `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is.                                                                                                                  | pr-weekly-digest (item), triage (row flag)                                          |
-| `resolved_without_reply`   | Author resolved one or more review threads without posting a reply to the reviewer.                                                                                                                                | Triage (row flag with count)                                                        |
-
-"Hides" means the predicate sends matching PRs to the triage report's
-**Hidden** bucket (still visible if you expand it; the reason chip(s) show
-every predicate that hid it — a PR can be both conflicted and quota-exceeded at
-once, and both show up rather than one masking the other). "Item" means
-it shows up as a bullet in the weekly digest comment.
-
-A bot-author check (`renovate`, `dependabot`, `renovate-bot`, etc.) is handled
-directly in the triage classifier rather than as a predicate — those PRs
-get their own **Dependency bots** bucket.
 
 ---
 

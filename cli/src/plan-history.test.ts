@@ -522,6 +522,7 @@ test('a label age is old after the days that its fact declares', () => {
             baseFact.name,
             baseFact.predicate,
             baseFact.changedBy,
+            baseFact.description,
             baseFact.ageOf,
             undefined,
             () => 3,

@@ -4,7 +4,7 @@ import type { PullRequest } from '../types.js';
 // Threshold for "no real content". 20 chars is generous — even a one-line
 // "fixes #1234 typo in README" comfortably clears it, while empty bodies
 // and template skeletons (`## What\n## Why\n`) collapse below.
-const MIN_BODY_LENGTH = 20;
+export const MIN_BODY_LENGTH = 20;
 
 export function descriptionEmptyPredicate(pr: PullRequest): BaseFactValue {
   const meaningful = strippedLength(pr.body ?? '');

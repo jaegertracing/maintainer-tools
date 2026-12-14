@@ -428,6 +428,14 @@ function anyFileMatches(files: string[], patterns: string[]): boolean {
   return files.some((f) => patterns.some((p) => matchesGlob(f, p)));
 }
 
+export const ROW_FLAGS_OF_BASE_FACTS = [
+  [mergeConflict, 'MERGE-CONFLICT'],
+  [labelOnlyFailure, 'NEEDS-LABEL'],
+  [noTestsForCodeChange, 'NO-TESTS'],
+  [unresolvedFromReviewer, 'UNRESOLVED-FROM-REVIEWER'],
+  [resolvedWithoutReply, 'RESOLVED-W/O-REPLY'],
+] as const;
+
 function computeFlags(
   pr: PullRequest,
   verdict: Verdict,
@@ -439,23 +447,17 @@ function computeFlags(
   if (pr.isDraft) flags.push('DRAFT');
   if (isBotAuthor(pr) || isDependencyBot(pr)) flags.push('BOT-AUTHORED');
   if (pr.labels.some((l) => l === 'release-blocker' || l === 'blocker')) flags.push('BLOCKER');
-  if (verdict.holds(mergeConflict)) flags.push('MERGE-CONFLICT');
   if (pr.labels.includes('awaiting-maintainer-input')) flags.push('QUESTION');
   if (verdict.holds(authorsTurn)) flags.push('AUTHORS-TURN');
-
-  // P3 predicates: each fires as a visible row flag when triggered, so a
-  // maintainer can spot it at a glance in the triage table. A predicate that
-  // also hides the PR does so through a rule for `triage_hidden`.
-  if (verdict.holds(labelOnlyFailure)) flags.push('NEEDS-LABEL');
   if (verdict.holds(needsIssue)) flags.push('NO-APPROVED-ISSUE');
-  if (verdict.holds(noTestsForCodeChange)) flags.push('NO-TESTS');
-  if (verdict.holds(unresolvedFromReviewer)) flags.push('UNRESOLVED-FROM-REVIEWER');
-  if (verdict.holds(resolvedWithoutReply)) {
+  for (const [baseFact, flag] of ROW_FLAGS_OF_BASE_FACTS) {
+    if (!verdict.holds(baseFact)) continue;
     // Per the RFC, surface the offender count so a maintainer can decide
     // whether to re-open. Recomputed here from pr.reviewThreads rather
     // than threaded through the verdict — same data, no extra plumbing.
-    const count = countResolvedWithoutReply(pr);
-    flags.push(`RESOLVED-W/O-REPLY: ${count}`);
+    flags.push(
+      baseFact === resolvedWithoutReply ? `${flag}: ${countResolvedWithoutReply(pr)}` : flag,
+    );
   }
   return flags;
 }

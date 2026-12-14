@@ -357,8 +357,8 @@
           },
           "flags": [
             "BLOCKER",
-            "MERGE-CONFLICT",
-            "AUTHORS-TURN"
+            "AUTHORS-TURN",
+            "MERGE-CONFLICT"
           ],
           "number": 4,
           "pullRequestsOfSameIssue": [],
@@ -455,9 +455,9 @@
             "viewerReviewed": false
           },
           "flags": [
-            "MERGE-CONFLICT",
             "AUTHORS-TURN",
             "NO-APPROVED-ISSUE",
+            "MERGE-CONFLICT",
             "NO-TESTS"
           ],
           "number": 5,
@@ -1736,8 +1736,8 @@
             "viewerReviewed": false
           },
           "flags": [
-            "MERGE-CONFLICT",
-            "AUTHORS-TURN"
+            "AUTHORS-TURN",
+            "MERGE-CONFLICT"
           ],
           "number": 19,
           "pullRequestsOfSameIssue": [],

@@ -94,7 +94,7 @@ effects, no I/O, no clock reads. Side effects (label changes, comments)
 belong in the _action_ subfolders that consume the library.
 
 `src/policy.ts` declares every fact and every rule: one base fact for
-each check with `policy.baseFact(id, predicate, { changedBy })`, and the
+each check with `policy.baseFact(...)`, and the
 rules of the outputs (`policy.triageHidden.when(...)`,
 `policy.weeklyDigest.when(...)`).
 The consumers evaluate the rules with

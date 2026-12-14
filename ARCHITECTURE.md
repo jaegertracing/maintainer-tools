@@ -177,6 +177,7 @@ output:
 ```typescript
 const mergeConflict = policy.baseFact('merge_conflict', mergeConflictPredicate, {
   changedBy: 'author',
+  description: 'The branch of the pull request has a conflict with its base branch.',
 });
 
 policy.triageHidden.when(dcoMissing).when(mergeConflict);
@@ -186,7 +187,7 @@ The order of the rules of an output is visible in the reports. The triage
 report gives the reasons for hiding, the digest prints its lines, and a
 decision table lists its base facts, in the order of those rules.
 
-- `policy.baseFact(name, predicate, { changedBy })` declares a base fact. The
+- `policy.baseFact(...)` declares a base fact. The
   predicate is a pure function of the PR and the predicate context, which
   holds the injected clock and, when the consumer gathers them, the open PRs
   of the run. It returns
@@ -201,9 +202,8 @@ decision table lists its base facts, in the order of those rules.
   `.unless()` like a derived fact, and it cannot be passed to them.
 
 - `policy.label(name)`, `policy.comment` and `policy.close` are the outputs
-  of the reconciler. `policy.labelAge(name, { of, days })` declares a label
-  age of the label outputs in `of`, where `days` reads the number of days
-  from the setting `ages` of the run (see
+  of the reconciler. `policy.labelAge(...)` declares a label
+  age, whose days come from the setting `ages` (see
   [Configuration](README.md#configuration) in the README), and
   `policy.exclusive(left, right)` declares two outputs exclusive.
 
@@ -216,7 +216,9 @@ a check ID in `CHECK_IDS` is not the name of a base fact. The decision tables in
 [`docs/decision-tables/`](docs/decision-tables/README.md) are for a person, and no tool reads them. The test
 `src/decision-tables.test.ts` generates them from the same rule set and fails
 when a committed file differs, so a change of the rules shows as a diff of
-the tables. `pnpm run decision-tables` in `packages/checks` runs that test in
+the tables. The test also generates `rules.md` in that directory, which
+lists every base fact with its description and every rule once.
+`pnpm run decision-tables` in `packages/checks` runs that test in
 the mode that writes the files.
 
 `ruleSet.evaluate(pr, { now })` evaluates the rules for one PR and returns a

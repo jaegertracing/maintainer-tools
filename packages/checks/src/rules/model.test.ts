@@ -4,13 +4,14 @@ import test from 'node:test';
 import type { LabelEvent, PolicyAges, PredicateContext, PullRequest } from '../types.js';
 import { daysOfLabelAge, labelPeriodStart, labelsOfLabelAge, Policy } from './model.js';
 
-const CHANGED_BY_AUTHOR = { changedBy: 'author' } as const;
+const CHANGED_BY_AUTHOR = { changedBy: 'author', description: '' } as const;
 
 test('a policy records its base facts and a chained definition as rules', () => {
   const policy = new Policy();
   const ciFailingPredicate = () => true;
   const labelOnlyFailure = policy.baseFact('label_only_failure', () => true, {
     changedBy: 'maintainer',
+    description: 'Only a check of the labels fails.',
   });
   const ciFailing = policy.baseFact('ci_failing', ciFailingPredicate, CHANGED_BY_AUTHOR);
   const ciFailingNotLabelOnly = policy
@@ -39,10 +40,14 @@ test('a policy records its base facts and a chained definition as rules', () => 
     { conclusion: weeklyDigestConclusion, premises: ['label_only_failure'], isVeto: true },
   ]);
   assert.deepEqual(
-    policy.baseFacts.map(({ name, changedBy }) => ({ name, changedBy })),
+    policy.baseFacts.map(({ name, changedBy, description }) => ({ name, changedBy, description })),
     [
-      { name: 'label_only_failure', changedBy: 'maintainer' },
-      { name: 'ci_failing', changedBy: 'author' },
+      {
+        name: 'label_only_failure',
+        changedBy: 'maintainer',
+        description: 'Only a check of the labels fails.',
+      },
+      { name: 'ci_failing', changedBy: 'author', description: '' },
     ],
   );
   assert.equal(policy.baseFacts[1]!.predicate, ciFailingPredicate);
@@ -128,7 +133,7 @@ test('a label age holds from the day on which the label is old enough', () => {
   const policy = new Policy();
   const flagLabelOld = policy.labelAge('flag_label_old', {
     of: [policy.label('missing-issue'), policy.label('unapproved-issue')],
-    days: (ages) => ages.idleCloseDays,
+    age: 'idleCloseDays',
   });
   const holds = (days: number): boolean =>
     flagLabelOld.predicate(
@@ -142,6 +147,10 @@ test('a label age holds from the day on which the label is old enough', () => {
   assert.deepEqual([holds(9), holds(10)], [false, true]);
   assert.equal(daysOfLabelAge(flagLabelOld, { idleNoticeDays: 14, idleCloseDays: 10 }), 10);
   assert.deepEqual(labelsOfLabelAge(flagLabelOld), ['missing-issue', 'unapproved-issue']);
+  assert.equal(
+    flagLabelOld.description,
+    'The pull request has carried `missing-issue` or `unapproved-issue` without a break for at least the days of the `idleCloseDays` age.',
+  );
   const quietFact = policy.baseFact('quiet', () => true, CHANGED_BY_AUTHOR);
   assert.deepEqual(labelsOfLabelAge(quietFact), []);
   assert.throws(
@@ -153,7 +162,7 @@ test('a label age holds from the day on which the label is old enough', () => {
     /the label age flag_label_old has no finite number of days in the ages \{\}/,
   );
   assert.throws(
-    () => policy.labelAge('close_old', { of: [policy.close], days: () => 7 }),
+    () => policy.labelAge('close_old', { of: [policy.close], age: 'idleCloseDays' }),
     /the label age close_old measures an output that is not a label/,
   );
 });
@@ -167,6 +176,7 @@ test('a carried label holds while the pull request carries the label of its outp
 
   assert.deepEqual([holds(['duplicate']), holds(['duplicate', 'stale'])], [false, true]);
   assert.equal(staleLabel.carriedLabelOutput, staleLabelOutput.name);
+  assert.equal(staleLabel.description, 'The pull request carries the `stale` label.');
   assert.deepEqual(policy.baseFacts, [staleLabel]);
   assert.throws(
     () => policy.labelCarried('close_carried', { of: policy.close }),
@@ -201,6 +211,8 @@ export function rejectedByCompiler(): void {
   policy.triageHidden['recordRule'];
   // @ts-expect-error A base fact says who can change it.
   policy.baseFact('stale', () => true);
+  // @ts-expect-error A base fact has a description.
+  policy.baseFact('quiet', () => true, { changedBy: 'author' });
   // @ts-expect-error A reason needs at least one fact.
   blocked.when();
 }

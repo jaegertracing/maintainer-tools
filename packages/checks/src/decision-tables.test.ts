@@ -1,8 +1,8 @@
 // The decision tables in `docs/decision-tables/` show which base facts
 // lead to each output, and the README beside them says who reads them and
 // how. No tool reads the tables, so their generator is in this test and not
-// in the package. The test writes the tables when `UPDATE_DECISION_TABLES`
-// is set, as `pnpm run decision-tables` does.
+// in the package. The test writes the tables and `rules.md` when
+// `UPDATE_DECISION_TABLES` is set, as `pnpm run decision-tables` does.
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -19,6 +19,7 @@ const DECISION_TABLES_DIRECTORY = fileURLToPath(
   new URL('../../../docs/decision-tables/', import.meta.url),
 );
 const README_FILE = 'README.md';
+const RULES_LISTING_FILE = 'rules.md';
 
 // A "merged row" is one row of a decision table. It stands for a set of
 // combinations of base-fact values, and it is written with one character for
@@ -199,18 +200,66 @@ function decisionTables(ruleSet: RuleSet): Map<string, string> {
   );
 }
 
-test('the committed decision tables are the ones that the rules generate', () => {
-  const generatedTables = decisionTables(checksRuleSet);
+function rulesGroupedByConclusion(rules: readonly Rule[]): Rule[] {
+  const firstRuleOfEachConclusion = rules.filter(
+    (rule, index) =>
+      rules.findIndex((other) => isSameConclusion(other.conclusion, rule.conclusion)) === index,
+  );
+  return firstRuleOfEachConclusion.flatMap(({ conclusion }) =>
+    rules.filter((rule) => isSameConclusion(rule.conclusion, conclusion)),
+  );
+}
+
+function rulesListing(ruleSet: RuleSet): string {
+  const ruleLinesOf = (kind: Conclusion['kind']): string[] =>
+    rulesGroupedByConclusion(ruleSet.rules.filter((rule) => rule.conclusion.kind === kind)).map(
+      (rule) => `- \`${ruleText(rule)}\``,
+    );
+  return [
+    '# Facts and rules of the policy',
+    '',
+    'Generated from [`packages/checks/src/policy.ts`](../../packages/checks/src/policy.ts) by `pnpm run decision-tables`. This file lists every base fact of the policy in the order in which the policy declares the facts. It lists every rule once, with the rules of one derived fact or output together.',
+    '',
+    '## Base facts',
+    '',
+    'A predicate reads the pull request and decides whether a base fact holds. The last column says who can change the value of the fact: the author, a maintainer, or time.',
+    '',
+    '| Base fact | Holds when | Changed by |',
+    '| --- | --- | --- |',
+    ...ruleSet.baseFacts.map(
+      ({ name, description, changedBy }) => `| \`${name}\` | ${description} | ${changedBy} |`,
+    ),
+    '',
+    '## Rules of the derived facts',
+    '',
+    'A derived fact holds when one of its reasons, written `… ⇒ fact`, holds and none of its vetoes, written `… ⇒ not fact`, does. A rule written `a ∧ b ⇒ fact` holds when both `a` and `b` hold.',
+    '',
+    ...ruleLinesOf('derived fact'),
+    '',
+    '## Rules of the outputs',
+    '',
+    'An output is a decision that one tool acts on, and its rules decide it as the rules of a derived fact do. The [decision table](README.md) of an output shows the result of its rules for each combination of base facts.',
+    '',
+    ...ruleLinesOf('output'),
+    '',
+  ].join('\n');
+}
+
+test('the committed decision tables and rule listing are the ones that the rules generate', () => {
+  const generatedFiles = new Map([
+    ...decisionTables(checksRuleSet),
+    [RULES_LISTING_FILE, rulesListing(checksRuleSet)],
+  ]);
   if (process.env.UPDATE_DECISION_TABLES) {
-    for (const [file, table] of generatedTables) {
-      writeFileSync(DECISION_TABLES_DIRECTORY + file, table);
+    for (const [file, content] of generatedFiles) {
+      writeFileSync(DECISION_TABLES_DIRECTORY + file, content);
     }
   }
-  const committedTables = new Map(
+  const committedFiles = new Map(
     readdirSync(DECISION_TABLES_DIRECTORY)
       .filter((file) => file !== README_FILE)
       .sort()
       .map((file) => [file, readFileSync(DECISION_TABLES_DIRECTORY + file, 'utf8')]),
   );
-  assert.deepEqual(committedTables, new Map([...generatedTables].sort()));
+  assert.deepEqual(committedFiles, new Map([...generatedFiles].sort()));
 });
