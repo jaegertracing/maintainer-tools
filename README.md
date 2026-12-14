@@ -230,7 +230,8 @@ refresh.
 mode. It gathers the open PRs of the configured repositories as the triage
 report does, derives for each PR the labels that it should carry, the
 comment that tells the author why, and whether it is closed, and reports
-what differs from the PR as it is on GitHub. It changes nothing on GitHub.
+what differs from the PR as it is on GitHub. Without `--write` it changes
+nothing on GitHub.
 
 ```bash
 make reconcile                                        # writes ./reconcile.html

@@ -32,7 +32,8 @@ const HELP = `Usage: maintainer-tools <command> [options]
 Commands:
   triage    Scan configured repos and emit a triage report.
   nudge     Dry-run the weekly digest nudge (HTML report).
-  reconcile Run the lifecycle reconciler in shadow mode (report only).
+  reconcile Report what the lifecycle reconciler would change on each open
+            pull request, and make the changes with --write.
   plan-history
             Report how the plans of the reconciler changed between runs.
 
