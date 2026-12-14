@@ -391,9 +391,7 @@ function ruleThatNeverHoldsViolations(
 // depends on n base facts, which takes about 1.5 s for 18 base facts and 6 s
 // for 20 on a laptop. The convergence check then calls `planGivenLabels()`
 // once for each combination, which takes about 1.9 s more for 18 base facts
-// and 8 s more for 20. Every consumer pays that time when it starts, so a
-// conclusion that depends on about 20 base facts needs another way to be
-// checked.
+// and 8 s more for 20.
 function enumeratedViolations(ruleSet: RuleSet): RuleSetViolation[] {
   const enumerationByOutput = new Map<OutputName, OutputEnumeration>();
   const enumerationOfOutput = (name: OutputName): OutputEnumeration => {

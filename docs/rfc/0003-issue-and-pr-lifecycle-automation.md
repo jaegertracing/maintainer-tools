@@ -10,7 +10,7 @@
 
 The Jaeger repositories enforce their contribution policies with independent GitHub Actions workflows that meet only through labels, bot comments and the update time of a pull request (PR). Most of the work on a new policy goes into repairing their interactions.
 
-This RFC replaces them with one program, the "reconciler". On every run it observes all open PRs, derives from declared rules the labels, the comment and the open state that each PR should have, and changes only the difference. It stores no state, because every rule is a function of what GitHub holds and of the clock. A rule that decides a label, the presence of the comment or the closing may read a label of the reconciler in two forms only, and a check of the rule set enforces both when the reconciler loads. Two decisions about the comment also read such a label, outside those rules and outside the check: a run posts a new comment when no policy comment is newer than the label of a reason, and a run does not tell the author that nothing blocks the PR while it keeps a label for an input that GitHub has not settled. A veto always wins over a reason, so two rules cannot contradict each other.
+This RFC replaces them with one program, the "reconciler". On every run it observes all open PRs, derives from declared rules the labels, the comment and the open state that each PR should have, and changes only the difference. It stores no state, because every rule is a function of what GitHub holds and of the clock. A rule that decides a label, the presence of the comment or the closing may read a label of the reconciler in two forms only, and a check of the rule set enforces both. Two decisions about the comment also read such a label, outside those rules and outside the check: a run posts a new comment when no policy comment is newer than the label of a reason, and a run does not tell the author that nothing blocks the PR while it keeps a label for an input that GitHub has not settled. A veto always wins over a reason, so two rules cannot contradict each other.
 
 The cost is a shared failure scope: one wrong rule can mislabel or close PRs under every policy at once. The migration runs the reconciler beside the existing workflows without writing, and then switches each repository over in one PR.
 
@@ -182,7 +182,7 @@ The reconciler does four things in one run, and only the last one changes GitHub
 
 **Decision tables.** A fact for which no reason holds is false, so a missing rule is silent. A generator therefore writes, for each output, one row for each combination of the base facts that the output depends on. The tables are committed under [`docs/decision-tables/`](../decision-tables/README.md), and the reviewer of a new rule reads its consequences as a diff.
 
-**The startup check.** The reconciler checks its rule set when it loads, and a rule set that fails the check does not run. The check reports six kinds of defect:
+**The startup check.** The check runs as a test and as the first step of `make build`, which builds the bundle of the action only from a rule set that passes. CI runs the tests, builds the bundle again and compares it with the committed one, so a PR with a rule set that fails the check does not merge. The check does not run when the reconciler loads: the rule set is a constant of the source, and the time of the check doubles with each base fact that the widest output depends on. A dependency cycle is still reported when the rule set loads, because the evaluator cannot order the derived facts of a rule set that has one. The check reports six kinds of defect:
 
 - a dependency cycle;
 - a rule that reads an output;
@@ -247,7 +247,7 @@ The design rests on the choices below, and a later change must not reverse one o
 5. A query that fails or a list of open PRs that is not complete ends the run, and an unsettled input is a fact of its own: a run neither adds nor removes a label because GitHub has not settled an input of it.
 6. The cache holds observed inputs only, and the rules never get from the cache a mergeable state or a rollup that differs from the one that GitHub reports in this run.
 7. Every run covers all open PRs and reads no event payload.
-8. A rule set that fails the startup check does not run.
+8. `make build` does not build a rule set that fails the startup check into the action, and CI does not let it merge.
 9. The rules are the same for every repository, and a value that differs between repositories is a setting.
 10. The triage CLI and the reconciler read the facts of one evaluator.
 11. A repository is cut over in one PR, after a period in shadow mode.
@@ -276,7 +276,7 @@ Legend: 🟢 good · 🟨 partial or caveated · ❌ poor.
 | Interaction bugs between policies | ❌ | 🟢 ² | 🟨 ³ | 🟨 | 🟢 | 🟨 |
 | Where state lives, and whether it can be rebuilt | 🟨 | 🟢 | ❌ ⁴ | 🟢 | 🟢 | 🟢 |
 | Testing the interaction of policies | ❌ | 🟢 | 🟨 | 🟨 | ❌ ⁵ | ❌ ⁵ |
-| Violations of the rule set reported at startup | ❌ | 🟢 | 🟨 | ❌ | ❌ | 🟨 |
+| Violations of the rule set reported before a run | ❌ | 🟢 | 🟨 | ❌ | ❌ | 🟨 |
 | Cost of adding a rule | ❌ ¹ | 🟢 | 🟨 | 🟨 | ❌ ⁶ | ❌ ⁶ |
 | Covers the policies Jaeger has | 🟢 | 🟢 | 🟨 ³ | 🟢 | ❌ ⁶ | ❌ ⁶ |
 | Reuse across repositories | 🟨 | 🟢 | 🟢 | 🟢 | 🟢 | 🟢 |
@@ -406,6 +406,7 @@ Reverting the cutover PR is the rollback: the old workflows return and the recon
 - **A maintainer who took part counts only within the last 50 comments and the last 50 reviews of a PR.** A run reads no more of a PR than those. When every comment and every review of a maintainer is older than them, the author owes the issue again, and the PR can get `stale`.
 - **The comment does not list every fact that holds against a PR.** An empty description on a PR that is neither blocked nor idle reaches the maintainer through the triage report and not the author.
 - **The startup check proves properties of the rule set, not of the predicates.** It cannot catch a predicate that computes the wrong boolean, a rule that is missing, or an interaction among several PRs, which only scenario tests cover.
+- **The triage CLI does not check the rule set when it starts.** The triage CLI runs from the source tree and not from a bundle, so it evaluates a rule set that was edited there and fails the startup check. `make test`, `make build` and CI report the failure. A dependency cycle is the exception, because `policy.ts` throws on a cycle when it loads.
 - **The observer reads bounded lists** of closing references, reviews, comments, commits and label events, and it evaluates a PR beyond those bounds on part of its facts. A run does not detect that such a list was cut, so it does not end, unlike a run whose list of open PRs is not complete. Write mode therefore requires an observer that follows each list to its end.
 - **A run with a cache can read an input that has changed.** The freshness rule misses a label that an issue form applies when the issue is created, and it can miss other changes. The merged count of an author is cached for 24 hours, so the count misses a PR of that author that merged within that time. The permission of an account is cached for 24 hours too, so a run sees a grant or a revocation of a permission up to 24 hours late. A cache is used for one day, which bounds the age of such an input to a day.
 - **A run with a cache can miss a new check run.** A run fetches a cached PR again when its update time, its head commit, its rollup or its linked issues change. GitHub keeps the rollup failing after a failed check run, also when a later check run of the same check passed. While the rollup is failing for that reason, a new check run changes none of the four. A run fetches such a PR again while a check run of its cached list is unfinished, so it sees the result of a check run that had started when the PR was cached. It misses a check run that started later: a PR whose failed check has passed since still owes a push, and a PR whose check has failed since does not. A commit status that has not reported does not count as unfinished: it is pending or expected, the cached list does not tell the two apart, and neither has a time bound. Under a rollup that is failing only for a superseded check run, a run therefore reads a PR with such a status as settled, removes `stale` and tells the author that nothing blocks the PR. A cache is used for one day, which bounds the age of the checks to a day, and a run in write mode fetches a PR again before it closes it.
