@@ -44,7 +44,7 @@ export const MILLISECONDS_PER_HOUR = 60 * 60 * 1000;
 // from the base facts of the report of the run.
 export interface ReplayedPlan extends Pick<
   Plan,
-  'authorOwesPush' | 'isResolvedCommentWithheld' | 'isCommentEditWithheld'
+  'isResolvedCommentWithheld' | 'isCommentEditWithheld'
 > {
   labels: OwnedLabel[];
   hasComment: boolean;
@@ -171,7 +171,9 @@ function commentChangeOf(
         () => posted !== undefined,
       ),
       newestComment:
-        postedBody === undefined ? undefined : { body: postedBody, isOfReconciler: true },
+        postedBody === undefined
+          ? undefined
+          : { body: postedBody, isOfReconciler: true, isMinimized: false },
       newestVisibleBody: postedBody,
     },
   ).change;
@@ -236,7 +238,6 @@ function replayRuns(
     labels: [],
     hasComment: false,
     shouldClose: false,
-    authorOwesPush: false,
     isResolvedCommentWithheld: false,
     isCommentEditWithheld: false,
   };

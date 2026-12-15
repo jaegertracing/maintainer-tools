@@ -341,7 +341,6 @@ const WITHOUT_ISSUE_WITH_UNKNOWN_MERGEABLE_STATE = pullRequest({
   mergeable: 'UNKNOWN',
 });
 
-const RED_ROLLUP_WITH_CONFLICT: PullRequest = { ...RED_ROLLUP, mergeable: 'CONFLICTING' };
 const PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT = pullRequest({
   labels: ['changelog:bug-fix'],
   statusCheckRollup: 'FAILURE',
@@ -363,7 +362,7 @@ const casesOfChanges: {
     ],
   },
   {
-    name: 'a pull request that a push unblocks loses its label and is told that nothing blocks it',
+    name: 'a pull request that a push unblocks loses its label and gets the resolved comment',
     entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), withNewHeadCommit(NOTHING_OWED))],
     changes: [
       { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: true },
@@ -371,7 +370,7 @@ const casesOfChanges: {
     ],
   },
   {
-    name: 'a pull request whose rollup turns green is told that nothing blocks it',
+    name: 'a pull request whose rollup turns green gets the resolved comment',
     entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), NOTHING_OWED)],
     changes: [
       { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: false },
@@ -379,14 +378,17 @@ const casesOfChanges: {
     ],
   },
   {
-    name: 'a pull request whose checks run again is not told that nothing blocks it',
+    name: 'a pull request whose checks run again does not get the resolved comment',
     entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), PENDING_ROLLUP)],
     changes: [],
   },
   {
     name: 'a change after a comment is one of a changed pull request',
     entries: [entryOf(runAt(0), MAINTAINER_SPOKE_LAST), entryOf(runAt(0, 1), AUTHOR_REPLIED)],
-    changes: [{ kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: true }],
+    changes: [
+      { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: true },
+      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true },
+    ],
   },
   {
     name: 'a comment whose text changes under the same labels is edited',
@@ -444,20 +446,31 @@ const casesOfChanges: {
     name: 'an edit of a comment that was created with an unknown text cannot be counted',
     entries: [
       entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(8))),
-      entryOf(runAt(0, 1), RED_ROLLUP_WITH_CONFLICT),
+      entryOf(runAt(0, 1), RED_ROLLUP),
     ],
-    changes: [{ kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false }],
+    changes: [],
     countOfRunsWithUnknownCommentText: 1,
   },
   {
     name: 'after an edit to an unknown text, the next run cannot be counted either',
     entries: [
       entryOf(runAt(0), RED_ROLLUP),
-      entryOf(runAt(0, 1), withStaleLabel(RED_ROLLUP_WITH_CONFLICT, daysAgo(8))),
-      entryOf(runAt(0, 2), RED_ROLLUP_WITH_CONFLICT),
+      entryOf(runAt(0, 1), withStaleLabel(RED_ROLLUP, daysAgo(8))),
+      entryOf(runAt(0, 2), RED_ROLLUP),
     ],
-    changes: [{ kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false }],
+    changes: [],
     countOfRunsWithUnknownCommentText: 2,
+  },
+  {
+    name: 'a label that the plan gains beside a comment with an unknown text gets a new comment, which is counted',
+    entries: [
+      entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(8))),
+      entryOf(runAt(0, 1), { ...RED_ROLLUP, mergeable: 'CONFLICTING' }),
+    ],
+    changes: [
+      { kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+    ],
   },
   {
     name: 'an edit of a comment that was created while the replay kept a label cannot be counted',

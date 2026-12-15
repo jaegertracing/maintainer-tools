@@ -2,9 +2,10 @@
 // changes that a run in write mode would make, in the order in which it
 // would make them.
 
+import { ruleSet } from '../policy.js';
 import { policyCommentsOf } from '../policy-comments.js';
 import type { PolicyComment } from '../policy-comments.js';
-import { labelPeriodStart, OWNED_LABELS } from '../rules/model.js';
+import { labelOutputName, labelPeriodStart, OWNED_LABELS } from '../rules/model.js';
 import type { OwnedLabel } from '../rules/model.js';
 import type { PullRequest } from '../types.js';
 import { CLOSING_SENTENCE, RESOLVED_COMMENT_BODY } from './plan.js';
@@ -17,17 +18,6 @@ export type Change =
   | { kind: 'edit comment'; id: string; body: string }
   | { kind: 'minimize comment'; id: string }
   | { kind: 'close' };
-
-// The labels that the comment explains. The labels of one group show one
-// reason, so the author is told once for the group. `waiting-for-author`
-// has no group: a reviewer, or the reconciler for a blocking policy, told
-// the author, and the weekly digest reports a conflict.
-const NOTICE_LABEL_GROUPS: readonly (readonly OwnedLabel[])[] = [
-  ['missing-issue', 'unapproved-issue'],
-  ['duplicate'],
-  ['pr-quota-reached'],
-  ['stale'],
-];
 
 // `pr-linked-issue` and `actions/stale` post their comment before they add
 // their label: in jaeger and jaeger-ui the comment is up to one second older
@@ -42,6 +32,16 @@ function sameBody(left: string, right: string): boolean {
   return normalized(left) === normalized(right);
 }
 
+// The group of a label is the label and the labels that the rule set declares
+// exclusive with it. The reconciler treats the labels of a group as one
+// reason, so a swap between them does not notify the author again.
+function noticeLabelGroupOf(label: OwnedLabel): OwnedLabel[] {
+  const exclusions = ruleSet.exclusions.filter((pair) => pair.includes(labelOutputName(label)));
+  return OWNED_LABELS.filter(
+    (other) => other === label || exclusions.flat().includes(labelOutputName(other)),
+  );
+}
+
 // GitHub notifies the author of a new comment and not of an edited one. The
 // author was therefore told about a label when a policy comment exists that
 // was created after the pull request got the label. A label that this run
@@ -52,11 +52,10 @@ export function wasToldAboutLabels(
   carriedLabels: readonly string[],
   hasNoticeAfterLabelOf: (group: readonly OwnedLabel[]) => boolean,
 ): boolean {
-  return NOTICE_LABEL_GROUPS.filter((group) =>
-    group.some((label) => plannedLabels.includes(label)),
-  ).every(
-    (group) => group.some((label) => carriedLabels.includes(label)) && hasNoticeAfterLabelOf(group),
-  );
+  return plannedLabels.every((label) => {
+    const group = noticeLabelGroupOf(label);
+    return group.some((member) => carriedLabels.includes(member)) && hasNoticeAfterLabelOf(group);
+  });
 }
 
 function hasPolicyCommentAfterLabelOf(
@@ -95,7 +94,7 @@ export interface PostedComments {
   hasCommentOfReconciler: boolean;
   toldAuthorAboutPlannedLabels: boolean;
   // The newest comment, minimized or not.
-  newestComment?: { body: string; isOfReconciler: boolean };
+  newestComment?: { body: string; isOfReconciler: boolean; isMinimized: boolean };
   // The body of the newest visible comment. Only a visible one is edited
   // or kept.
   newestVisibleBody?: string;
@@ -119,11 +118,7 @@ function newCommentInPlaceOfOthers(body: string): CommentDecision {
 export function commentDecision(
   plan: Pick<
     Plan,
-    | 'comment'
-    | 'shouldClose'
-    | 'authorOwesPush'
-    | 'isResolvedCommentWithheld'
-    | 'isCommentEditWithheld'
+    'labels' | 'comment' | 'shouldClose' | 'isResolvedCommentWithheld' | 'isCommentEditWithheld'
   >,
   posted: PostedComments,
 ): CommentDecision {
@@ -132,14 +127,10 @@ export function commentDecision(
   const isPosted = (body: string): boolean =>
     posted.newestComment !== undefined && sameBody(posted.newestComment.body, body);
   if (plan.comment === null) {
-    // The author is told that nothing blocks the pull request any more. A
-    // pull request that has no comment of the reconciler was never told
-    // otherwise by it, and the comment of a replaced action is left as it is.
+    // The run posts the resolved comment. A pull request that has no comment
+    // of the reconciler has no earlier comment for it to answer, and the
+    // comment of a replaced action is left as it is.
     if (!posted.hasCommentOfReconciler) return { keeps: 'all' };
-    // A pull request without a comment of the plan can still owe a push, for
-    // example when a person commented on a stale pull request and nobody
-    // pushed. Something blocks it then, so nothing is posted.
-    if (plan.authorOwesPush) return { keeps: 'none' };
     if (plan.isResolvedCommentWithheld) return { keeps: 'all' };
     return isPosted(RESOLVED_COMMENT_BODY)
       ? { keeps: 'newest' }
@@ -156,7 +147,19 @@ export function commentDecision(
       posted.newestComment.body.includes(CLOSING_SENTENCE);
     return isClosingPosted ? { keeps: 'newest' } : newCommentInPlaceOfOthers(plan.comment);
   }
-  if (!posted.toldAuthorAboutPlannedLabels) return newCommentInPlaceOfOthers(plan.comment);
+  // A newest comment that is the resolved comment told the author nothing
+  // of what the comment of the plan lists.
+  if (!posted.toldAuthorAboutPlannedLabels || isPosted(RESOLVED_COMMENT_BODY)) {
+    return newCommentInPlaceOfOthers(plan.comment);
+  }
+  // A plan without a label has no label time to compare a comment with, so
+  // only a newest comment that is a visible notice of the reconciler counts
+  // as what the author was told.
+  const isNewestCommentVisibleNoticeOfReconciler =
+    posted.newestComment?.isOfReconciler === true && !posted.newestComment.isMinimized;
+  if (plan.labels.length === 0 && !isNewestCommentVisibleNoticeOfReconciler) {
+    return newCommentInPlaceOfOthers(plan.comment);
+  }
   // The author knows every reason, so a change of the text is no news. A
   // comment that a maintainer posted or that a person minimized told the
   // author, and it stays the notice.

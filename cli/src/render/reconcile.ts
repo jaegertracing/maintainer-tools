@@ -154,7 +154,7 @@ export interface ReconcileReportEntry {
   baseFacts: BaseFacts;
   // The plan without the fields that follow from the `baseFacts` of the
   // entry.
-  plan: Pick<Plan, 'labels' | 'comment' | 'shouldClose' | 'authorOwesPush' | 'reasons'>;
+  plan: Pick<Plan, 'labels' | 'comment' | 'shouldClose' | 'reasons'>;
   changes: Change[];
 }
 
@@ -179,7 +179,6 @@ export function renderReconcileJson(
         labels: plan.labels,
         comment: plan.comment,
         shouldClose: plan.shouldClose,
-        authorOwesPush: plan.authorOwesPush,
         reasons: plan.reasons,
       },
       changes,

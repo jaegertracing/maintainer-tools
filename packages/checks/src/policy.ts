@@ -230,7 +230,7 @@ const authorOwesReply = policy
   .when(unresolvedFromReviewer)
   .unless(authorIsDependencyBot);
 
-export const authorOwesPush = policy
+const authorOwesPush = policy
   .derivedFact('author_owes_push')
   .when(rollupFailing, hasChangelogLabel)
   .when(mergeConflict)
@@ -290,10 +290,10 @@ const waitingForAuthorKeptWhileUnsettled = policy
   .when(waitingForAuthorLabel, mergeableUnknown);
 waitingForAuthorLabelOutput.when(waitingForAuthorKeptWhileUnsettled);
 
-// The "resolved comment" tells the author that nothing blocks the pull
-// request. The plan for the pull request of a dependency bot never has a
-// policy comment, whatever blocks the pull request, so its missing comment
-// does not show that nothing blocks it.
+// The "resolved comment" tells the author that the earlier comment no
+// longer applies. The plan for the pull request of a dependency bot never
+// has a policy comment, whatever blocks the pull request, so its missing
+// comment does not show that an earlier comment stopped applying.
 export const resolvedCommentWithheld = policy
   .derivedFact('resolved_comment_withheld')
   .when(staleKeptWhileUnsettled)
@@ -306,7 +306,12 @@ export const commentEditWithheld = policy
   .when(mergeableUnknown)
   .when(rollupPending);
 
-policy.comment.when(blocked).when(idle).unless(authorIsDependencyBot);
+policy.comment
+  .when(blocked)
+  .when(idle)
+  .when(authorsTurn)
+  .when(authorOwesPush)
+  .unless(authorIsDependencyBot);
 
 policy.close.when(idleExpired).unless(doNotExpire);
 

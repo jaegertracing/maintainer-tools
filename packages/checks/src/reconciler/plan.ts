@@ -2,13 +2,7 @@
 // holds the labels that the reconciler owns, the text of the comment, and
 // whether the pull request is closed.
 
-import {
-  authorOwesIssue,
-  authorOwesPush,
-  commentEditWithheld,
-  idle,
-  resolvedCommentWithheld,
-} from '../policy.js';
+import { authorOwesIssue, commentEditWithheld, idle, resolvedCommentWithheld } from '../policy.js';
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
 import { plannedOutputsOf, supportingFacts } from '../rules/evaluate.js';
 import type { Verdict } from '../rules/evaluate.js';
@@ -17,9 +11,9 @@ import type { OwnedLabel } from '../rules/model.js';
 import { doNotExpirePredicate } from '../predicates/idle.js';
 import type { PolicyAges, PullRequest } from '../types.js';
 
-// The text of the comment that tells the author that the state which an
-// earlier comment reported no longer holds.
-export const RESOLVED_COMMENT_BODY = `${LIFECYCLE_COMMENT_MARKER}\nThis pull request now meets the contribution policies that the earlier comment reported, and nothing blocks it.`;
+// The text of the resolved comment, which tells the author that the earlier
+// comment no longer applies.
+export const RESOLVED_COMMENT_BODY = `${LIFECYCLE_COMMENT_MARKER}\nThe earlier comment no longer applies to this pull request.`;
 
 // The sentence by which a comment says that it closes the pull request.
 export const CLOSING_SENTENCE =
@@ -32,14 +26,10 @@ export interface Plan {
   // comment.
   comment: string | null;
   shouldClose: boolean;
-  // Whether `author_owes_push` holds. A pull request that owes a push is
-  // not told that nothing blocks it.
-  authorOwesPush: boolean;
   // Whether `resolved_comment_withheld` holds: GitHub has not settled an
-  // input of the run, so the comment that nothing blocks the pull request
-  // waits, or the author is a dependency bot, which never gets it. Only
-  // that comment is withheld: a planned comment is still posted, and the
-  // notice is still minimized when the author owes a push.
+  // input of the run, so the resolved comment waits, or the author is a
+  // dependency bot, which never gets it. Only that comment is withheld: a
+  // planned comment is still posted.
   isResolvedCommentWithheld: boolean;
   // Whether `comment_edit_withheld` holds.
   isCommentEditWithheld: boolean;
@@ -92,9 +82,8 @@ function commentBody(pr: PullRequest, verdict: Verdict, ages: PolicyAges): strin
 
 export function commentFactsOf(
   verdict: Verdict,
-): Pick<Plan, 'authorOwesPush' | 'isResolvedCommentWithheld' | 'isCommentEditWithheld'> {
+): Pick<Plan, 'isResolvedCommentWithheld' | 'isCommentEditWithheld'> {
   return {
-    authorOwesPush: verdict.holds(authorOwesPush),
     isResolvedCommentWithheld: verdict.holds(resolvedCommentWithheld),
     isCommentEditWithheld: verdict.holds(commentEditWithheld),
   };
