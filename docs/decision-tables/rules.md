@@ -102,6 +102,8 @@ An output is a decision that one tool acts on, and its rules decide it as the ru
 - `waiting_for_author_kept_while_unsettled ⇒ label:waiting-for-author`
 - `blocked ⇒ comment`
 - `idle ⇒ comment`
+- `authors_turn ⇒ comment`
+- `author_owes_push ⇒ comment`
 - `author_is_dependency_bot ⇒ not comment`
 - `idle_expired ⇒ close`
 - `do_not_expire ⇒ not close`

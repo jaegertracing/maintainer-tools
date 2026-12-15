@@ -682,13 +682,11 @@ with `reconcile --write`.
   the comment, the closing. `reconcile()` in `reconciler/reconcile.ts` does
   both steps for every open PR.
 - **Resolved comment.** When the plan has no comment, `changesOf()` posts
-  the comment that nothing blocks the PR, with two exceptions. When
-  `author_owes_push` holds, which the `Plan` carries as `authorOwesPush`,
-  it posts nothing and minimizes the comments of the reconciler, whatever
-  the last notice reported. Otherwise, when `resolved_comment_withheld`
-  holds, which the `Plan` carries as `isResolvedCommentWithheld`, it makes
-  no change to the comments. The JSON report has no field for
-  `isResolvedCommentWithheld`.
+  the resolved comment, which tells the author that the earlier comment no
+  longer applies, with one exception. When
+  `resolved_comment_withheld` holds, which the `Plan` carries as
+  `isResolvedCommentWithheld`, it makes no change to the comments. The
+  JSON report has no field for `isResolvedCommentWithheld`.
 - **Apply.** `applyChanges()` in `reconciler/apply.ts` makes the changes
   through a `ChangeWriter`, one PR after the other, with a pause after each
   change. A change that GitHub refuses ends the run, and the next run

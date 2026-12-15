@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
 import { ruleSet } from '../policy.js';
@@ -76,6 +78,7 @@ const expiredWithoutIssue = {
   ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
 };
 const EARLIER_NOTICE = `${LIFECYCLE_COMMENT_MARKER}\nAn earlier notice.`;
+const NOTICE_OF_REPLACED_ACTION = '<!-- jaeger-pr-linked-issue -->\nThis PR links no issue.';
 
 test('a pull request that meets every policy has no change', () => {
   assert.deepEqual(changes(pullRequest()), []);
@@ -160,7 +163,7 @@ test('a notice that a replaced action posted a second before its label is edited
     ],
   });
   const noticeOfReplacedAction: Comment = {
-    ...reconcilerComment('c1', 3, '<!-- jaeger-pr-linked-issue -->\nThis PR links no issue.'),
+    ...reconcilerComment('c1', 3, NOTICE_OF_REPLACED_ACTION),
     createdAt: new Date(labelledAt.getTime() - 1000).toISOString(),
   };
   assert.deepEqual(changes({ ...pr, comments: [noticeOfReplacedAction] }), ['edit comment c1']);
@@ -294,7 +297,7 @@ test('a pull request that is no longer blocked loses its labels and gets a new c
   assert.deepEqual(planned[2], { kind: 'create comment', body: RESOLVED_COMMENT_BODY });
 });
 
-test('a run that stopped after it told that nothing blocks minimizes the earlier notice', () => {
+test('a run that stopped after it posted the resolved comment minimizes the earlier notice', () => {
   const pr = pullRequest({
     comments: [
       reconcilerComment('c1', 3, EARLIER_NOTICE),
@@ -334,16 +337,14 @@ test('a pull request that carries do-not-expire is told of no deadline', () => {
   assert.doesNotMatch(plan(pr).comment!, /is closed/);
 });
 
-test('a pull request that was told that nothing blocks it has no change', () => {
+test('a pull request that got the resolved comment has no change', () => {
   const pr = pullRequest({ comments: [reconcilerComment('c1', 1, RESOLVED_COMMENT_BODY)] });
   assert.deepEqual(changes(pr), []);
 });
 
-test('the comment of a replaced action stays when nothing blocks the pull request', () => {
+test('the comment of a replaced action stays when the plan has no comment', () => {
   const pr = pullRequest({
-    comments: [
-      reconcilerComment('c1', 3, '<!-- jaeger-pr-linked-issue -->\nThis PR links no issue.'),
-    ],
+    comments: [reconcilerComment('c1', 3, NOTICE_OF_REPLACED_ACTION)],
   });
   assert.deepEqual(changes(pr), []);
 });
@@ -726,7 +727,7 @@ const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[
     changes: LABEL_AND_NOTICE_OF_STALE,
   },
   {
-    name: 'a pull request with a red rollup on which a person commented 5 days ago is not stale',
+    name: 'a pull request with a red rollup on which a person commented 5 days ago is told and is not stale',
     pr: pullRequest({
       ...withRedRollup,
       comments: [
@@ -739,12 +740,12 @@ const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[
         },
       ],
     }),
-    changes: [],
+    changes: ['create comment'],
   },
   {
-    name: 'a quiet pull request with a red rollup that carries do-not-expire is not stale',
+    name: 'a quiet pull request with a red rollup that carries do-not-expire is told and is not stale',
     pr: pullRequest({ ...withRedRollup, labels: [CHANGELOG_LABEL, 'do-not-expire'] }),
-    changes: [],
+    changes: ['create comment'],
   },
   {
     name: 'a pull request that has carried stale for 8 days and still has a red rollup is closed',
@@ -765,18 +766,15 @@ for (const { name, pr, changes: expected } of authorOwesPushCases) {
 
 const CLOSING_NOTICE_OF_STALE =
   'This pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.';
+const CONFLICT_DETAILS =
+  '- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.';
+const MISSING_SIGN_OFF_DETAILS =
+  '- Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.';
+const FAILED_CHECKS_DETAILS = '- The checks of the latest commit failed.';
 const commentsOfAuthorOwesPush: [reason: string, pr: PullRequest, expectedDetails: string][] = [
-  ['a red rollup', pullRequest(withRedRollup), '- The checks of the latest commit failed.'],
-  [
-    'a conflict',
-    pullRequest(withConflict),
-    '- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.',
-  ],
-  [
-    'a commit without a sign-off',
-    pullRequest(withUnsignedCommit),
-    '- Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.',
-  ],
+  ['a red rollup', pullRequest(withRedRollup), FAILED_CHECKS_DETAILS],
+  ['a conflict', pullRequest(withConflict), CONFLICT_DETAILS],
+  ['a commit without a sign-off', pullRequest(withUnsignedCommit), MISSING_SIGN_OFF_DETAILS],
 ];
 
 for (const [reason, pr, expectedDetails] of commentsOfAuthorOwesPush) {
@@ -796,6 +794,15 @@ for (const [reason, pr, expectedDetails] of commentsOfAuthorOwesPush) {
   });
 }
 
+const withConflictAndWaitingForAuthorFor3Days: Partial<PullRequest> = {
+  mergeable: 'CONFLICTING',
+  ...carrying(3, 'waiting-for-author'),
+};
+const withRedRollupAndChangelogLabel: Partial<PullRequest> = {
+  statusCheckRollup: 'FAILURE',
+  labels: [CHANGELOG_LABEL],
+};
+
 // The head commit of each pull request is a day old, so none is idle, and
 // `waiting-for-author` is the only label that can change.
 const casesOfAuthorsTurnForConflictOrMissingSignOff: {
@@ -804,9 +811,9 @@ const casesOfAuthorsTurnForConflictOrMissingSignOff: {
   changes: string[];
 }[] = [
   {
-    name: 'a pull request with a conflict is labelled waiting-for-author and gets no comment',
+    name: 'a pull request with a conflict is labelled waiting-for-author and told',
     pr: pullRequest({ mergeable: 'CONFLICTING' }),
-    changes: ['add label waiting-for-author'],
+    changes: ['add label waiting-for-author', 'create comment'],
   },
   {
     name: 'a pull request of a dependency bot with a conflict is not labelled waiting-for-author',
@@ -814,19 +821,80 @@ const casesOfAuthorsTurnForConflictOrMissingSignOff: {
     changes: [],
   },
   {
-    name: 'a pull request with a red rollup and no conflict is not labelled waiting-for-author',
-    pr: pullRequest({ statusCheckRollup: 'FAILURE', labels: [CHANGELOG_LABEL] }),
+    name: 'a pull request with a red rollup and no conflict is told and is not labelled waiting-for-author',
+    pr: pullRequest(withRedRollupAndChangelogLabel),
+    changes: ['create comment'],
+  },
+  {
+    name: 'a pull request of a dependency bot with a red rollup is not told',
+    pr: pullRequest({ ...withRedRollupAndChangelogLabel, author: dependencyBot }),
     changes: [],
   },
   {
-    name: 'a pull request with a conflict keeps the waiting-for-author that it carries',
-    pr: pullRequest({ mergeable: 'CONFLICTING', ...carrying(3, 'waiting-for-author') }),
-    changes: [],
+    name: 'a pull request with a conflict that carries waiting-for-author without a notice is told',
+    pr: pullRequest(withConflictAndWaitingForAuthorFor3Days),
+    changes: ['create comment'],
   },
   {
-    name: 'a pull request with a commit without a sign-off is labelled waiting-for-author and gets no comment',
+    name: 'a pull request with a conflict that got waiting-for-author after the earlier notice gets a new comment',
+    pr: pullRequest({
+      ...withConflictAndWaitingForAuthorFor3Days,
+      comments: [reconcilerComment('c1', 5, EARLIER_NOTICE)],
+    }),
+    changes: ['create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'a notice as old as waiting-for-author is edited for a conflict',
+    pr: pullRequest({
+      ...withConflictAndWaitingForAuthorFor3Days,
+      comments: [reconcilerComment('c1', 3, EARLIER_NOTICE)],
+    }),
+    changes: ['edit comment c1'],
+  },
+  {
+    name: 'a pull request with a conflict that got the resolved comment before it got waiting-for-author gets a new comment',
+    pr: pullRequest({
+      ...withConflictAndWaitingForAuthorFor3Days,
+      comments: [reconcilerComment('c1', 5, RESOLVED_COMMENT_BODY)],
+    }),
+    changes: ['create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'the notice of a pull request without a label is edited for a red rollup',
+    pr: pullRequest({
+      ...withRedRollupAndChangelogLabel,
+      comments: [reconcilerComment('c1', 3, EARLIER_NOTICE)],
+    }),
+    changes: ['edit comment c1'],
+  },
+  {
+    name: 'a pull request with a red rollup that got the resolved comment gets a new comment',
+    pr: pullRequest({
+      ...withRedRollupAndChangelogLabel,
+      comments: [reconcilerComment('c1', 3, RESOLVED_COMMENT_BODY)],
+    }),
+    changes: ['create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'a pull request with a red rollup and no label whose only notice a person minimized gets a new comment',
+    pr: pullRequest({
+      ...withRedRollupAndChangelogLabel,
+      comments: [{ ...reconcilerComment('c1', 3, EARLIER_NOTICE), isMinimized: true }],
+    }),
+    changes: ['create comment'],
+  },
+  {
+    name: 'a pull request with a red rollup and no label whose only policy comment is one of a replaced action from 30 days ago gets a new comment',
+    pr: pullRequest({
+      ...withRedRollupAndChangelogLabel,
+      comments: [reconcilerComment('c1', 30, NOTICE_OF_REPLACED_ACTION)],
+    }),
+    changes: ['create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'a pull request with a commit without a sign-off is labelled waiting-for-author and told',
     pr: pullRequest({ commits: [UNSIGNED_COMMIT] }),
-    changes: ['add label waiting-for-author'],
+    changes: ['add label waiting-for-author', 'create comment'],
   },
   {
     name: 'a pull request of a dependency bot with a commit without a sign-off is not labelled waiting-for-author',
@@ -840,6 +908,68 @@ for (const { name, pr, changes: expected } of casesOfAuthorsTurnForConflictOrMis
     assert.deepEqual(changes(pr), expected);
   });
 }
+
+const MISSING_ISSUE_DETAILS_START =
+  '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked.';
+const OWED_REPLY_DETAILS =
+  '- A maintainer commented on this pull request or reviewed it, and its author has not answered since.';
+const COMMENTS_SNAPSHOT_PATH = fileURLToPath(
+  new URL('../../testdata/reconciler/comments.md', import.meta.url),
+);
+
+// No pull request of these cases is idle. `details` are the lines that the
+// comment must have, and `announcesClosing` says whether it names a closing.
+const casesOfCommentDetails: {
+  name: string;
+  pr: PullRequest;
+  details: string[];
+  announcesClosing: boolean;
+}[] = [
+  {
+    name: 'a pull request whose only problem is a conflict',
+    pr: pullRequest({ mergeable: 'CONFLICTING' }),
+    details: [CONFLICT_DETAILS],
+    announcesClosing: false,
+  },
+  {
+    name: 'a pull request whose only problem is a red rollup',
+    pr: pullRequest(withRedRollupAndChangelogLabel),
+    details: [FAILED_CHECKS_DETAILS],
+    announcesClosing: false,
+  },
+  {
+    name: 'a pull request without an issue that has a conflict and a commit without a sign-off',
+    pr: pullRequest({ ...withoutIssue, mergeable: 'CONFLICTING', commits: [UNSIGNED_COMMIT] }),
+    details: [MISSING_ISSUE_DETAILS_START, CONFLICT_DETAILS, MISSING_SIGN_OFF_DETAILS],
+    announcesClosing: true,
+  },
+  {
+    name: 'a pull request with a conflict and a red rollup on which a maintainer spoke last',
+    pr: pullRequest({
+      ...withRedRollupAndChangelogLabel,
+      mergeable: 'CONFLICTING',
+      comments: [commentOf('maintainer', 0)],
+    }),
+    details: [OWED_REPLY_DETAILS, CONFLICT_DETAILS, FAILED_CHECKS_DETAILS],
+    announcesClosing: false,
+  },
+];
+
+// After an intended change of the comments, regenerate `comments.md`:
+//
+//   UPDATE_COMMENTS=1 pnpm exec tsx --test packages/checks/src/reconciler/difference.test.ts
+test('the comment lists every problem of the author, and a closing only when the pull request can be closed', () => {
+  const comments = casesOfCommentDetails.map(({ name, pr, details, announcesClosing }) => {
+    const comment = plan(pr).comment!;
+    for (const line of details) assert.ok(comment.includes(line), `${name} lacks: ${line}`);
+    assert.equal(/closed/.test(comment), announcesClosing, name);
+    return `## The comment of ${name}\n\n${comment}\n`;
+  });
+  const snapshot = comments.join('\n');
+
+  if (process.env.UPDATE_COMMENTS) writeFileSync(COMMENTS_SNAPSHOT_PATH, snapshot);
+  assert.equal(snapshot, readFileSync(COMMENTS_SNAPSHOT_PATH, 'utf8'));
+});
 
 const pushed30DaysAgo: Partial<PullRequest> = {
   createdAt: daysAgo(90),
@@ -885,15 +1015,15 @@ const casesOfDependencyBot: {
   changesOfDependencyBot: string[];
 }[] = [
   {
-    name: 'a pull request of a dependency bot with a review thread that has no answer is not labelled waiting-for-author',
+    name: 'a pull request of a dependency bot with a review thread that has no answer is neither labelled waiting-for-author nor told',
     pr: reviewThreadWithoutAnswerFor(5),
-    changesOfContributor: ['add label waiting-for-author'],
+    changesOfContributor: ['add label waiting-for-author', 'create comment'],
     changesOfDependencyBot: [],
   },
   {
-    name: 'a pull request of a dependency bot on which a maintainer spoke last is not labelled waiting-for-author',
+    name: 'a pull request of a dependency bot on which a maintainer spoke last is neither labelled waiting-for-author nor told',
     pr: silentAfterMaintainerSpokeFor(5),
-    changesOfContributor: ['add label waiting-for-author'],
+    changesOfContributor: ['add label waiting-for-author', 'create comment'],
     changesOfDependencyBot: [],
   },
   {
@@ -940,7 +1070,7 @@ const casesOfDependencyBot: {
     changesOfDependencyBot: ['add label duplicate'],
   },
   {
-    name: 'a duplicate pull request of a dependency bot with a notice of 3 days loses waiting-for-author and is not told that nothing blocks it',
+    name: 'a duplicate pull request of a dependency bot with a notice of 3 days loses waiting-for-author and does not get the resolved comment',
     pr: withNoticeOfReconciler(3, { number: 2, ...carrying(3, 'duplicate', 'waiting-for-author') }),
     olderPullRequest: { number: 1, createdAt: daysAgo(40) },
     changesOfContributor: ['edit comment c1'],
@@ -998,7 +1128,7 @@ const commentOfPersonYesterday: Comment = {
   body: 'Ping.',
   isMinimized: false,
 };
-const NOTICE_IS_MINIMIZED_AND_NOTHING_IS_POSTED = ['remove label stale', 'minimize comment c1'];
+const STALE_IS_REMOVED_AND_NOTICE_IS_EDITED = ['remove label stale', 'edit comment c1'];
 
 const casesOfStaleThatGoesWhileThePushIsOwed: { name: string; pr: PullRequest }[] = [
   {
@@ -1025,8 +1155,9 @@ const casesOfStaleThatGoesWhileThePushIsOwed: { name: string; pr: PullRequest }[
 ];
 
 for (const { name, pr } of casesOfStaleThatGoesWhileThePushIsOwed) {
-  test(`a stale pull request is not told that nothing blocks it when ${name}`, () => {
-    assert.deepEqual(changes(pr), NOTICE_IS_MINIMIZED_AND_NOTHING_IS_POSTED);
+  test(`the notice of a stale pull request stays and no longer lists the silence when ${name}`, () => {
+    assert.deepEqual(changes(pr), STALE_IS_REMOVED_AND_NOTICE_IS_EDITED);
+    assert.doesNotMatch(plan(pr).comment!, /No person has commented|closed/);
   });
 }
 
@@ -1068,7 +1199,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
     changes: [],
   },
   {
-    name: 'a status that has not reported counts as settled, so a stale pull request whose rollup is red only for a superseded run loses the label and is told that nothing blocks it',
+    name: 'a status that has not reported counts as settled, so a stale pull request whose rollup is red only for a superseded run loses the label and gets the resolved comment',
     pr: pullRequest({
       ...staleFor(withRedRollup),
       headCheckRuns: [
@@ -1091,7 +1222,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
   },
   {
     // A limitation: the check never passed on the head commit.
-    name: 'a check whose only run was cancelled counts as settled, so a stale pull request loses the label and is told that nothing blocks it',
+    name: 'a check whose only run was cancelled counts as settled, so a stale pull request loses the label and gets the resolved comment',
     pr: pullRequest({
       ...staleFor(withRedRollup),
       headCheckRuns: [
@@ -1101,7 +1232,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
     changes: ['remove label stale', 'create comment', 'minimize comment c1'],
   },
   {
-    name: 'a rollup that waits for a required check counts as settled, so a stale pull request loses the label and is told that nothing blocks it',
+    name: 'a rollup that waits for a required check counts as settled, so a stale pull request loses the label and gets the resolved comment',
     pr: pullRequest({ ...staleFor(withRedRollup), statusCheckRollup: 'EXPECTED' }),
     changes: ['remove label stale', 'create comment', 'minimize comment c1'],
   },
@@ -1138,7 +1269,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
     changes: ['remove label stale'],
   },
   {
-    name: 'a pull request without stale is not told that nothing blocks it while the checks run again',
+    name: 'a pull request without stale does not get the resolved comment while the checks run again',
     pr: pullRequest({
       ...withRedRollup,
       statusCheckRollup: 'PENDING',
@@ -1147,7 +1278,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
     changes: [],
   },
   {
-    name: 'a pull request without stale is told that nothing blocks it when GitHub has settled that the checks passed',
+    name: 'a pull request without stale gets the resolved comment when GitHub has settled that the checks passed',
     pr: pullRequest({
       ...withRedRollup,
       statusCheckRollup: 'SUCCESS',
@@ -1156,7 +1287,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
     changes: ['create comment', 'minimize comment c1'],
   },
   {
-    name: 'a stale pull request whose checks passed is not told that nothing blocks it while stale is kept for an unknown mergeable state',
+    name: 'a stale pull request whose checks passed does not get the resolved comment while stale is kept for an unknown mergeable state',
     pr: pullRequest({
       ...staleFor(withRedRollup),
       statusCheckRollup: 'SUCCESS',
@@ -1165,7 +1296,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
     changes: [],
   },
   {
-    name: 'a red rollup that GitHub has settled minimizes the notice while waiting-for-author is kept',
+    name: 'a notice is neither edited nor minimized for a red rollup that GitHub has settled while waiting-for-author is kept',
     pr: pullRequest({
       statusCheckRollup: 'FAILURE',
       mergeable: 'UNKNOWN',
@@ -1173,7 +1304,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
       labelEvents: carrying(3, 'waiting-for-author').labelEvents,
       comments: [reconcilerComment('c1', 3, EARLIER_NOTICE)],
     }),
-    changes: ['minimize comment c1'],
+    changes: [],
   },
   {
     name: 'do-not-expire takes stale away while the mergeable state is unknown',
@@ -1399,7 +1530,7 @@ test('a pull request with a required check that has not reported loses stale whe
   ]);
 });
 
-test('a stale pull request is told that nothing blocks it when its author pushed and the rollup is green', () => {
+test('a stale pull request gets the resolved comment when its author pushed and the rollup is green', () => {
   const pushedYesterday = pullRequest().commits;
   const pr = pullRequest({
     ...staleFor(withRedRollup),
@@ -1416,20 +1547,22 @@ test('a stale pull request is told that nothing blocks it when its author pushed
   assert.deepEqual(planned[1], { kind: 'create comment', body: RESOLVED_COMMENT_BODY });
 });
 
-test('a pull request whose minimized notice reported a red rollup is told that nothing blocks it when the rollup turns green', () => {
+test('a pull request whose minimized notice reported a red rollup gets a new comment while the rollup is red, and gets the resolved comment when the rollup turns green', () => {
   const noticeOfRedRollup = staleFor(withRedRollup).comments![0]!;
   const afterStaleWent = {
     labels: [CHANGELOG_LABEL],
     comments: [{ ...noticeOfRedRollup, isMinimized: true }, commentOfPersonYesterday],
   };
 
-  assert.deepEqual(changes(pullRequest({ ...afterStaleWent, statusCheckRollup: 'FAILURE' })), []);
+  assert.deepEqual(changes(pullRequest({ ...afterStaleWent, statusCheckRollup: 'FAILURE' })), [
+    'create comment',
+  ]);
   assert.deepEqual(changes(pullRequest({ ...afterStaleWent, statusCheckRollup: 'SUCCESS' })), [
     'create comment',
   ]);
 });
 
-test('a pull request that owes a push is not told that nothing blocks it, although its notice reported something else', () => {
+test('a pull request that owes a push does not get the resolved comment, and its notice of something else is edited', () => {
   // The notice reported a missing issue, which the author has linked since.
   // The rollup is red on a pull request with a changelog label.
   const pr = pullRequest({
@@ -1442,11 +1575,11 @@ test('a pull request that owes a push is not told that nothing blocks it, althou
   assert.deepEqual(changes(pr), [
     'remove label missing-issue',
     'remove label waiting-for-author',
-    'minimize comment c1',
+    'edit comment c1',
   ]);
 });
 
-test('a stale pull request whose changelog label a maintainer removed owes no push and is told that nothing blocks it', () => {
+test('a stale pull request whose changelog label a maintainer removed owes no push and gets the resolved comment', () => {
   // The rules ignore a red rollup on a pull request without a changelog
   // label, so `author_owes_push` does not hold although the rollup is red.
   const pr = pullRequest({ ...staleFor(withRedRollup), labels: ['stale'] });
@@ -1481,12 +1614,13 @@ test('a comment of a bot is no activity on an idle pull request', () => {
   assert.deepEqual(changes(pr), ['add label stale', 'create comment']);
 });
 
-test('a pull request that carries do-not-expire is neither stale nor closed', () => {
+test('a pull request that carries do-not-expire is told and is neither stale nor closed', () => {
   const pr = pullRequest({
     ...quietAfterMaintainerSpoke,
     labels: ['do-not-expire', 'waiting-for-author'],
   });
-  assert.deepEqual(changes(pr), []);
+  assert.deepEqual(changes(pr), ['create comment']);
+  assert.doesNotMatch(plan(pr).comment!, /closed/);
 });
 
 test('an idle pull request is closed 7 days after it was labelled stale', () => {
@@ -1512,12 +1646,12 @@ test('an idle pull request is closed 7 days after it was labelled stale', () => 
   assert.equal(withoutIssueAndLongerNotice.shouldClose, false);
 });
 
-test('a pull request on which a maintainer spoke 5 days ago is not stale yet', () => {
+test('a pull request on which a maintainer spoke 5 days ago is told and is not stale yet', () => {
   const pr = pullRequest({
     comments: [{ ...quietAfterMaintainerSpoke.comments[0]!, createdAt: daysAgo(5) }],
     commits: quietAfterMaintainerSpoke.commits,
   });
-  assert.deepEqual(changes(pr), ['add label waiting-for-author']);
+  assert.deepEqual(changes(pr), ['add label waiting-for-author', 'create comment']);
 });
 
 test('a review thread of a bot that the author left unanswered makes a quiet pull request stale', () => {

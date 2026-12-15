@@ -17,6 +17,10 @@ cli/testdata/triage/report.json
 cli/testdata/reconcile/report.json
 cli/testdata/plan-history/history.md
 
+# A test compares this file byte for byte with the comments that the
+# reconciler plans.
+packages/checks/testdata/reconciler/comments.md
+
 # `make download-plans` and the `plan-history` command of the README write
 # these at the root of the repository.
 /plans/

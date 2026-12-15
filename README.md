@@ -284,8 +284,7 @@ fields:
   program that calls it, which can differ from the rules of the run that
   wrote the report, and it does not give the text of the comment.
 - `plan` holds the labels that the PR should carry, the text of its
-  comment, whether it is closed, whether the author owes a push
-  (`authorOwesPush`), and the reasons.
+  comment, whether it is closed, and the reasons.
 - `changes` lists the changes that bring the PR to its plan.
 
 The reconciler owns six labels: `missing-issue`, `unapproved-issue`,
@@ -579,9 +578,10 @@ The command cannot detect the following:
   comment in a run that only keeps a label, and whether such a run takes
   the comment from the PR is decided when the reconciler compares the plan
   with the PR, which the replay does not do. The command therefore does
-  not compare whether a comment is planned. The rules of this repository
-  have no other such case: they plan the comment when they plan a blocking
-  label or when the PR is idle, and an idle PR always has `stale` planned.
+  not compare whether a comment is planned. A comment also appears while
+  the labels stay when the rules plan it with no label. In the
+  [decision table of `comment`](docs/decision-tables/comment.md) those are
+  the rows whose only reason is `author_owes_push`.
 - A comment whose text changes in a run whose report plans other labels or
   another closing than the replay, or in the run after it. Examples of
   such a run are a run that only keeps a label, a first report in which
