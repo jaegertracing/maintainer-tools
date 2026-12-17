@@ -575,9 +575,11 @@ The command cannot detect the following:
   replay evaluates the rules of the CLI. The command fails on a report
   that lacks a base fact of those rules.
 - A comment that appears or goes while the labels stay. The rules plan no
-  comment in a run that only keeps a label, and whether such a run takes
-  the comment from the PR is decided when the reconciler compares the plan
-  with the PR, which the replay does not do. The command therefore does
+  comment in a run that only keeps a label, and what such a run does with
+  the comment of the PR is decided when the reconciler compares the plan
+  with the PR ("The comment" in
+  [RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md#the-comment)),
+  which the replay does not do. The command therefore does
   not compare whether a comment is planned. A comment also appears while
   the labels stay when the rules plan it with no label. In the
   [decision table of `comment`](docs/decision-tables/comment.md) those are

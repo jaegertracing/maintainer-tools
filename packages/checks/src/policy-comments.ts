@@ -8,6 +8,20 @@ import type { PullRequest } from './types.js';
 // The marker by which the reconciler finds its comment again.
 export const LIFECYCLE_COMMENT_MARKER = '<!-- jaeger-pr-lifecycle -->';
 
+// The hidden marker by which a comment of the reconciler names the head
+// commit of the pull request in the run that posted the comment, or, for a
+// comment posted without a marker, in the first run that edited it. The
+// reconciler stores no state, so the comment itself has to say whether a
+// push came after it.
+export function commitMarker(commitSha: string): string {
+  return `<!-- jaeger-pr-lifecycle-commit: ${commitSha} -->`;
+}
+
+// The commit that `body` names with `commitMarker()`, if any.
+function commitShaOfMarker(body: string): string | undefined {
+  return new RegExp(commitMarker('(\\S+)')).exec(body)?.[1];
+}
+
 // The hidden markers of the reconciler and of the pr-linked-issue and the
 // pr-duplicates actions. A person does not write a hidden marker by
 // accident, so a marker identifies a policy comment whoever posted it.
@@ -46,6 +60,9 @@ export interface PolicyComment {
   // Whether the comment carries the marker of the reconciler. Every other
   // policy comment is one of an action that the reconciler replaces.
   isOfReconciler: boolean;
+  // The commit that the comment names with `commitMarker()`. The comment of
+  // a replaced action names none.
+  commitSha?: string;
 }
 
 // The policy comments of a pull request. A comment without a node ID, which
@@ -69,6 +86,7 @@ export function policyCommentsOf(pr: PullRequest): PolicyComment[] {
         // The reconciler posts as the bot of GitHub Actions, so its marker
         // in the comment of another account is a copy.
         isOfReconciler: isOfActionsBot && body.includes(LIFECYCLE_COMMENT_MARKER),
+        commitSha: commitShaOfMarker(body),
       },
     ];
   });

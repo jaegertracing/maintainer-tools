@@ -290,10 +290,10 @@ const waitingForAuthorKeptWhileUnsettled = policy
   .when(waitingForAuthorLabel, mergeableUnknown);
 waitingForAuthorLabelOutput.when(waitingForAuthorKeptWhileUnsettled);
 
-// The "resolved comment" tells the author that the earlier comment no
-// longer applies. The plan for the pull request of a dependency bot never
+// A run edits its comment to say that everything is resolved when the plan
+// has no comment. The plan for the pull request of a dependency bot never
 // has a policy comment, whatever blocks the pull request, so its missing
-// comment does not show that an earlier comment stopped applying.
+// comment does not show that the problems of an earlier comment are gone.
 export const resolvedCommentWithheld = policy
   .derivedFact('resolved_comment_withheld')
   .when(staleKeptWhileUnsettled)

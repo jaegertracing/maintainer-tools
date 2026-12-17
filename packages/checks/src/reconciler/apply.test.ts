@@ -7,10 +7,13 @@ import { DEFAULT_POLICY_AGES } from '../types.js';
 import type { PullRequest } from '../types.js';
 import { applyChanges, MAX_CHANGES_PER_RUN } from './apply.js';
 import type { ChangeWriter, PullRequestRef } from './apply.js';
+import { RESOLVED_COMMENT_TEXT } from './plan.js';
 import {
+  afterPush,
   approvedIssue,
   carrying,
   daysAgo,
+  HEAD_COMMIT_MARKER,
   NOW,
   pullRequest,
   quietFor,
@@ -190,10 +193,8 @@ function gitHubWithSixPullRequests(): GitHubStandIn {
   ]);
 }
 
-// One run in write mode: it derives the changes of the open pull requests
-// of the stand-in and applies them.
-async function run(gitHub: GitHubStandIn): Promise<number> {
-  const reconciliations = reconcile(
+function reconciliationsOf(gitHub: GitHubStandIn): Reconciliation[] {
+  return reconcile(
     {
       pullRequests: gitHub.openPullRequests(),
       quotaExemptLogins: new Set(),
@@ -202,7 +203,12 @@ async function run(gitHub: GitHubStandIn): Promise<number> {
     gitHub.now,
     DEFAULT_POLICY_AGES,
   );
-  return (await applyChanges(reconciliations, gitHub, noPause)).changesMade;
+}
+
+// One run in write mode: it derives the changes of the open pull requests
+// of the stand-in and applies them.
+async function run(gitHub: GitHubStandIn): Promise<number> {
+  return (await applyChanges(reconciliationsOf(gitHub), gitHub, noPause)).changesMade;
 }
 
 test('a run makes the changes of each pull request in the order of the difference', async () => {
@@ -217,8 +223,7 @@ test('a run makes the changes of each pull request in the order of the differenc
     'edit comment IC_swap',
     '#3 remove label missing-issue',
     '#3 remove label waiting-for-author',
-    '#3 create comment',
-    'minimize comment IC_resolved',
+    'edit comment IC_resolved',
     '#4 create comment',
     'minimize comment IC_closed',
     '#4 close',
@@ -255,6 +260,78 @@ test('the run after a run in write mode finds nothing to change', async () => {
   const gitHub = gitHubWithSixPullRequests();
   await run(gitHub);
   gitHub.now = new Date(NOW.getTime() + 60 * 60 * 1000);
+  assert.equal(await run(gitHub), 0);
+});
+
+test('a run edits the comment for a problem that comes or goes on the same head commit, also when the problem brings a label', async () => {
+  const pr = pullRequest({
+    statusCheckRollup: 'FAILURE',
+    labels: ['changelog:bugfix-or-minor-feature'],
+  });
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  pr.mergeable = 'CONFLICTING';
+  await run(gitHub);
+  assert.equal(
+    pr.comments[0]!.body,
+    `${reconciliationsOf(gitHub)[0]!.plan.comment}\n${HEAD_COMMIT_MARKER}`,
+  );
+  pr.statusCheckRollup = 'SUCCESS';
+  await run(gitHub);
+
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 create comment',
+    '#1 add label waiting-for-author',
+    'edit comment IC_1_0',
+    'edit comment IC_1_0',
+  ]);
+  assert.equal(await run(gitHub), 0);
+});
+
+test('a run edits the comment to the resolved text when nothing is wrong, and back when the problem returns on the same head commit', async () => {
+  const pr = pullRequest({ mergeable: 'CONFLICTING' });
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  const noticeOfConflict = pr.comments[0]!.body;
+  pr.mergeable = 'MERGEABLE';
+  await run(gitHub);
+  assert.equal(pr.comments[0]!.body, `${RESOLVED_COMMENT_TEXT}\n${HEAD_COMMIT_MARKER}`);
+  assert.equal(await run(gitHub), 0);
+  pr.mergeable = 'CONFLICTING';
+  await run(gitHub);
+
+  assert.equal(pr.comments[0]!.body, noticeOfConflict);
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 add label waiting-for-author',
+    '#1 create comment',
+    '#1 remove label waiting-for-author',
+    'edit comment IC_1_0',
+    '#1 add label waiting-for-author',
+    'edit comment IC_1_0',
+  ]);
+});
+
+test('a run after a push that left the pull request without a problem posts no comment, and a problem that appears on the pushed commit gets a new comment', async () => {
+  const pr = pullRequest({ mergeable: 'CONFLICTING' });
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  pr.commits = afterPush(pr).commits;
+  pr.mergeable = 'MERGEABLE';
+  await run(gitHub);
+  // The comment still names the head commit whose problem it listed.
+  assert.equal(pr.comments[0]!.body, `${RESOLVED_COMMENT_TEXT}\n${HEAD_COMMIT_MARKER}`);
+  pr.mergeable = 'CONFLICTING';
+  await run(gitHub);
+
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 add label waiting-for-author',
+    '#1 create comment',
+    '#1 remove label waiting-for-author',
+    'edit comment IC_1_0',
+    '#1 add label waiting-for-author',
+    '#1 create comment',
+    'minimize comment IC_1_0',
+  ]);
   assert.equal(await run(gitHub), 0);
 });
 

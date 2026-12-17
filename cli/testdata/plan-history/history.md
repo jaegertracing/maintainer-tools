@@ -10,8 +10,8 @@ The changes that the runs after the first run of each pull request would have ma
 | --- | --- | --- |
 | add label | 2 on 2 pull request(s) | 3 on 2 pull request(s) |
 | remove label | 2 on 2 pull request(s) | 1 on 1 pull request(s) |
-| create comment | 4 on 2 pull request(s) | 5 on 4 pull request(s) |
-| edit comment | 0 on 0 pull request(s) | 1 on 1 pull request(s) |
+| create comment | 0 on 0 pull request(s) | 4 on 4 pull request(s) |
+| edit comment | 4 on 2 pull request(s) | 2 on 2 pull request(s) |
 | close | 0 on 0 pull request(s) | 2 on 2 pull request(s) |
 | any | 8 on 2 pull request(s) | 12 on 4 pull request(s) |
 

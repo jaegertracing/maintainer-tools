@@ -11,9 +11,8 @@ import type { OwnedLabel } from '../rules/model.js';
 import { doNotExpirePredicate } from '../predicates/idle.js';
 import type { PolicyAges, PullRequest } from '../types.js';
 
-// The text of the resolved comment, which tells the author that the earlier
-// comment no longer applies.
-export const RESOLVED_COMMENT_BODY = `${LIFECYCLE_COMMENT_MARKER}\nThe earlier comment no longer applies to this pull request.`;
+// The text that a comment gets when every problem that it listed is gone.
+export const RESOLVED_COMMENT_TEXT = `${LIFECYCLE_COMMENT_MARKER}\nEverything that this comment listed is resolved.`;
 
 // The sentence by which a comment says that it closes the pull request.
 export const CLOSING_SENTENCE =
@@ -27,9 +26,9 @@ export interface Plan {
   comment: string | null;
   shouldClose: boolean;
   // Whether `resolved_comment_withheld` holds: GitHub has not settled an
-  // input of the run, so the resolved comment waits, or the author is a
-  // dependency bot, which never gets it. Only that comment is withheld: a
-  // planned comment is still posted.
+  // input of the run, so the edit to `RESOLVED_COMMENT_TEXT` waits, or the
+  // author is a dependency bot, whose comment never gets that text. Only
+  // that edit is withheld: a planned comment is still posted.
   isResolvedCommentWithheld: boolean;
   // Whether `comment_edit_withheld` holds.
   isCommentEditWithheld: boolean;

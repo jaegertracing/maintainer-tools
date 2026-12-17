@@ -17,7 +17,7 @@ import {
   plannedOutputsOf,
   ruleSet as policyRuleSet,
   verdictGivenLabels,
-  wasToldAboutLabels,
+  wasToldAboutLabelsWithNoticePeriod,
 } from '@jaegertracing/maintainer-tools-checks';
 import type { Change, OwnedLabel, Plan, RuleSet } from '@jaegertracing/maintainer-tools-checks';
 import { renderPlanHistoryMarkdown } from './render/plan-history.js';
@@ -59,6 +59,8 @@ export interface ReplayedPlan extends Pick<
 // undefined when no report gives it.
 interface NewestReconcilerComment {
   text: string | undefined;
+  // The commit that the comment names.
+  commitSha: string | undefined;
 }
 
 type CommentChange = NonNullable<ReturnType<typeof commentDecision>['change']>;
@@ -149,32 +151,36 @@ const UNKNOWN_PLANNED_TEXT = 'unknown text of the plan';
 const UNKNOWN_POSTED_TEXT = 'unknown text of the posted comment';
 
 // What a run with `plan` does with the comment in write mode, on a pull
-// request that carries `labelsBefore` and the comment `posted`.
+// request with the head commit `headSha` that carries `labelsBefore` and
+// the comment `posted`.
 function commentChangeOf(
   plan: ReplayedPlan,
+  headSha: string | null,
+  labelsWithNoticePeriod: ReadonlySet<OwnedLabel>,
   labelsBefore: readonly OwnedLabel[],
   posted: NewestReconcilerComment | undefined,
 ): CommentChange | undefined {
-  const postedBody = posted && (posted.text ?? UNKNOWN_POSTED_TEXT);
   return commentDecision(
     {
       ...plan,
       comment: plan.hasComment ? (plan.commentText ?? UNKNOWN_PLANNED_TEXT) : null,
     },
+    headSha,
     {
-      hasCommentOfReconciler: posted !== undefined,
-      // A run in write mode posts its comment in the run that adds a label
-      // that the comment explains.
-      toldAuthorAboutPlannedLabels: wasToldAboutLabels(
+      // A run in write mode posts a new comment in the run that adds a
+      // label with a notice period.
+      toldAuthorAboutLabelsWithNoticePeriod: wasToldAboutLabelsWithNoticePeriod(
         plan.labels,
+        labelsWithNoticePeriod,
         labelsBefore,
         () => posted !== undefined,
       ),
-      newestComment:
-        postedBody === undefined
-          ? undefined
-          : { body: postedBody, isOfReconciler: true, isMinimized: false },
-      newestVisibleBody: postedBody,
+      newestComment: posted && {
+        body: posted.text ?? UNKNOWN_POSTED_TEXT,
+        isOfReconciler: true,
+        isMinimized: false,
+        commitSha: posted.commitSha,
+      },
     },
   ).change;
 }
@@ -192,8 +198,10 @@ function replayedChangesOf(
     const entryBefore = entries[index - 1];
     const runBefore = runs[index - 1];
     const labelsBefore = runBefore?.plan.labels ?? [];
+    // An edit to the resolved text is certain, because no plan has that text.
     const isEditWithUnknownText =
       commentChangeKind === 'edit comment' &&
+      plan.hasComment &&
       (runBefore?.newestReconcilerComment?.text === undefined || plan.commentText === undefined);
     if (entryBefore !== undefined) {
       const kinds: ReplayedChange['kind'][] = [
@@ -263,18 +271,24 @@ function replayRuns(
       ...(isPlanOfReport && commentText !== null ? { commentText } : {}),
     };
     const runBefore = runs[index - 1];
+    const commentBefore = runBefore?.newestReconcilerComment;
     const commentChange = commentChangeOf(
       plan,
+      entry.headSha,
+      labelsWithAge,
       planBefore.labels,
-      runBefore?.newestReconcilerComment,
+      commentBefore,
     );
     const run: ReplayedRun = {
       observedAt,
       plan,
       commentChangeKind: commentChange?.kind,
       newestReconcilerComment: commentChange
-        ? { text: plan.hasComment ? plan.commentText : commentChange.body }
-        : runBefore?.newestReconcilerComment,
+        ? {
+            text: plan.hasComment ? plan.commentText : commentChange.text,
+            commitSha: commentChange.commitSha,
+          }
+        : commentBefore,
     };
     runs.push(run);
     if (

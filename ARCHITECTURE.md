@@ -681,10 +681,10 @@ with `reconcile --write`.
   which a run in write mode would make them: labels added, labels removed,
   the comment, the closing. `reconcile()` in `reconciler/reconcile.ts` does
   both steps for every open PR.
-- **Resolved comment.** When the plan has no comment, `changesOf()` posts
-  the resolved comment, which tells the author that the earlier comment no
-  longer applies, with one exception. When
-  `resolved_comment_withheld` holds, which the `Plan` carries as
+- **Resolved text.** "The comment" in
+  [RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md#the-comment)
+  says what `changesOf()` does with the comment when the plan has none.
+  When `resolved_comment_withheld` holds, which the `Plan` carries as
   `isResolvedCommentWithheld`, it makes no change to the comments. The
   JSON report has no field for `isResolvedCommentWithheld`.
 - **Apply.** `applyChanges()` in `reconciler/apply.ts` makes the changes
@@ -701,6 +701,11 @@ with `reconcile --write`.
 A change to the comment is one of three: a new comment, an edit of the
 existing one, or a minimized one. `commentDecision()` in
 `reconciler/difference.ts` decides which of the three a run makes.
+A comment of the reconciler carries a hidden marker, `commitMarker()` in
+`policy-comments.ts`. The marker names the head commit of the PR in the
+run that posted the comment, or, for a comment posted without a marker,
+in the first run that edited it. A later run sees a push by that marker,
+without stored state.
 The author counts as told about a label
 when a policy comment is newer than the label, which is why a PR carries
 its label events. `policy-comments.ts` recognizes a policy comment: one

@@ -362,23 +362,23 @@ const casesOfChanges: {
     ],
   },
   {
-    name: 'a pull request that a push unblocks loses its label and gets the resolved comment',
+    name: 'a pull request that a push unblocks loses its label, and its comment is edited to the resolved text',
     entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), withNewHeadCommit(NOTHING_OWED))],
     changes: [
       { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: true },
-      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true },
+      { kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: true },
     ],
   },
   {
-    name: 'a pull request whose rollup turns green gets the resolved comment',
+    name: 'the comment of a pull request whose rollup turns green is edited to the resolved text',
     entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), NOTHING_OWED)],
     changes: [
       { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: false },
-      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
     ],
   },
   {
-    name: 'a pull request whose checks run again does not get the resolved comment',
+    name: 'the comment of a pull request whose checks run again is not edited to the resolved text',
     entries: [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(0, 1), PENDING_ROLLUP)],
     changes: [],
   },
@@ -387,7 +387,44 @@ const casesOfChanges: {
     entries: [entryOf(runAt(0), MAINTAINER_SPOKE_LAST), entryOf(runAt(0, 1), AUTHOR_REPLIED)],
     changes: [
       { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: true },
-      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true },
+      { kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: true },
+    ],
+  },
+  {
+    name: 'a push that leaves the problem gets a new comment',
+    entries: [
+      entryOf(runAt(0), WAITING_FOR_REPLY),
+      entryOf(runAt(0, 1), withNewHeadCommit(WAITING_FOR_REPLY)),
+      entryOf(runAt(0, 2), withNewHeadCommit(WAITING_FOR_REPLY)),
+    ],
+    changes: [{ kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true }],
+  },
+  {
+    name: 'a run edits the comment for a problem that returns on the same head commit',
+    entries: [
+      entryOf(runAt(0), CONFLICT),
+      entryOf(runAt(0, 1), NO_CONFLICT),
+      entryOf(runAt(0, 2), CONFLICT),
+    ],
+    changes: [
+      { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'add label', changedAt: runAt(0, 2), isPullRequestChanged: false },
+      { kind: 'edit comment', changedAt: runAt(0, 2), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'a problem that appears after a push that left the pull request without a problem gets a new comment',
+    entries: [
+      entryOf(runAt(0), CONFLICT),
+      entryOf(runAt(0, 1), withNewHeadCommit(NO_CONFLICT)),
+      entryOf(runAt(0, 2), withNewHeadCommit(CONFLICT)),
+    ],
+    changes: [
+      { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: true },
+      { kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: true },
+      { kind: 'add label', changedAt: runAt(0, 2), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(0, 2), isPullRequestChanged: false },
     ],
   },
   {
@@ -462,15 +499,21 @@ const casesOfChanges: {
     countOfRunsWithUnknownCommentText: 2,
   },
   {
-    name: 'a label that the plan gains beside a comment with an unknown text gets a new comment, which is counted',
+    name: 'a label without a notice period that the plan gains beside a comment with an unknown text gets an edit, which cannot be counted',
     entries: [
       entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(8))),
       entryOf(runAt(0, 1), { ...RED_ROLLUP, mergeable: 'CONFLICTING' }),
     ],
-    changes: [
-      { kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false },
-      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+    changes: [{ kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false }],
+    countOfRunsWithUnknownCommentText: 1,
+  },
+  {
+    name: 'a push beside a comment with an unknown text gets a new comment, which is counted',
+    entries: [
+      entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(8))),
+      entryOf(runAt(0, 1), withNewHeadCommit(RED_ROLLUP)),
     ],
+    changes: [{ kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true }],
   },
   {
     name: 'an edit of a comment that was created while the replay kept a label cannot be counted',
@@ -575,7 +618,7 @@ test('the line of a run that drops a label and withholds the edit of the comment
   );
 });
 
-test('the line below a run that plans no comment and posts the resolved comment has no other text', () => {
+test('the line below a run that plans no comment and edits the comment to the resolved text has no other text', () => {
   const entries = [
     entryOf(runAt(0), RED_ROLLUP),
     entryOf(runAt(0, 1), NOTHING_OWED),
