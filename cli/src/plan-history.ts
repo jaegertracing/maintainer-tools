@@ -110,13 +110,19 @@ export interface PlanHistoryOptions {
   flapHours: number;
 }
 
+export interface RunToPrint extends ReplayedRun {
+  // Whether the `changes` of the pull request have a new comment of this
+  // run, so that the report lists the new comments that its table counts.
+  postsNewComment: boolean;
+}
+
 export interface PlanHistory {
   // The entries of one pull request, in the order of their runs.
   entries: ReconcileReportEntry[];
-  // The runs that the report lists: the first run, and every run that
-  // leaves other labels, another text of the comment or another closing
-  // than the run before.
-  runsToPrint: ReplayedRun[];
+  // The runs that the report lists: the first run, every run that leaves
+  // other labels, another text of the comment or another closing than the
+  // run before, and every run that posts a new comment.
+  runsToPrint: RunToPrint[];
   findings: Finding[];
   // The changes of the runs after the first run of the pull request.
   changes: ReplayedChange[];
@@ -376,18 +382,27 @@ export function planHistoriesOf(
     .sort(([a], [b]) => a!.repo.localeCompare(b!.repo) || a!.number - b!.number)
     .map((entriesOfPullRequest) => {
       const { runs, findings } = replayRuns(entriesOfPullRequest, options, ruleSet);
+      const changesOfRuns = replayedChangesOf(entriesOfPullRequest, runs);
       return {
         entries: entriesOfPullRequest,
-        runsToPrint: runs.filter((run, index) => {
-          const runBefore = runs[index - 1];
-          return (
-            runBefore === undefined ||
-            !leavesSameLabelsAndCommentText(runBefore, run) ||
-            runBefore.plan.shouldClose !== run.plan.shouldClose
-          );
-        }),
+        runsToPrint: runs
+          .map((run) => ({
+            ...run,
+            postsNewComment: changesOfRuns.changes.some(
+              (change) => change.kind === 'create comment' && change.changedAt === run.observedAt,
+            ),
+          }))
+          .filter((run, index) => {
+            const runBefore = runs[index - 1];
+            return (
+              runBefore === undefined ||
+              !leavesSameLabelsAndCommentText(runBefore, run) ||
+              runBefore.plan.shouldClose !== run.plan.shouldClose ||
+              run.postsNewComment
+            );
+          }),
         findings,
-        ...replayedChangesOf(entriesOfPullRequest, runs),
+        ...changesOfRuns,
       };
     });
 }

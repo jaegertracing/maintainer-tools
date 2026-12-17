@@ -634,7 +634,35 @@ test('the line below a run that plans no comment and edits the comment to the re
       [
         `- ${runAt(0)}: labels \`stale\`; a comment`,
         `- ${runAt(0, 1)}: labels none; no comment`,
-        `- ${runAt(0, 2)}: labels \`stale\`; a comment`,
+        `- ${runAt(0, 2)}: labels \`stale\`; a new comment`,
+        '',
+      ].join('\n'),
+    ),
+    report,
+  );
+});
+
+test('a run that posts a new comment with the same text and labels after a push is printed', () => {
+  const entries = [
+    entryOf(runAt(0), WAITING_FOR_REPLY),
+    entryOf(runAt(0, 1), withNewHeadCommit(WAITING_FOR_REPLY)),
+    entryOf(runAt(0, 2), withNewHeadCommit(WAITING_FOR_REPLY)),
+  ];
+
+  const histories = planHistoriesOf(entries, { flapHours: DEFAULT_FLAP_HOURS });
+  const report = renderPlanHistoryMarkdown(histories);
+
+  assert.deepEqual(
+    histories[0]!.runsToPrint.map(({ observedAt }) => observedAt),
+    [runAt(0), runAt(0, 1)],
+  );
+  assert.ok(
+    report.includes(
+      [
+        '## example/repo#1',
+        '',
+        `- ${runAt(0)}: labels \`stale\`, \`waiting-for-author\`; a comment`,
+        `- ${runAt(0, 1)}: labels \`stale\`, \`waiting-for-author\`; a new comment`,
         '',
       ].join('\n'),
     ),

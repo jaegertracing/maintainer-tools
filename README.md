@@ -520,11 +520,15 @@ before, and the other the changes of the runs in which neither does.
 
 The command then prints, for each PR that a run in write mode would have
 changed after its first run or that has a finding, one line for the first run and one line for each run
-in which the labels, the text of the comment or the closing changed. A
+in which the labels, the text of the comment or the closing changed, or
+which posts a new comment. A
 line shows the labels, whether a comment is planned, and the closing. A
 run whose plan differs from the plan before it only in whether a comment
-is planned gets no line. A comment whose text differs from the comment of the plan above
-it is printed as `a comment with another text`. Below the plans the
+is planned gets no line, unless the run posts a new comment. A comment
+that the table of the changes counts as created is printed as
+`a new comment`, also when its text and the labels are the ones of the
+run before. A comment whose text differs from the comment of the plan above
+it is printed with the words `with another text`. Below the plans the
 command lists four findings:
 
 - A run in write mode would have changed the labels or the text of the

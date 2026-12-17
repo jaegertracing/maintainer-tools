@@ -36,7 +36,7 @@ Findings:
 ## example/repo#4
 
 - 2026-06-30T12:00:00.000Z: labels `stale`; a comment
-- 2026-07-07T12:00:00.000Z: labels `stale`; a comment; closing
+- 2026-07-07T12:00:00.000Z: labels `stale`; a new comment; closing
 
 Findings:
 
@@ -45,7 +45,7 @@ Findings:
 ## example/repo#6
 
 - 2026-06-30T12:00:00.000Z: labels none; no comment
-- 2026-06-30T13:00:00.000Z: labels `duplicate`, `waiting-for-author`; a comment
+- 2026-06-30T13:00:00.000Z: labels `duplicate`, `waiting-for-author`; a new comment
 
 Findings:
 
@@ -55,7 +55,7 @@ Findings:
 
 - 2026-06-30T12:00:00.000Z: labels `stale`; a comment
 - 2026-06-30T14:00:00.000Z: labels none; no comment
-- 2026-06-30T18:00:00.000Z: labels `stale`; a comment
+- 2026-06-30T18:00:00.000Z: labels `stale`; a new comment
 
 Findings:
 
@@ -67,7 +67,7 @@ Findings:
 
 - 2026-06-30T12:00:00.000Z: labels `stale`, `waiting-for-author`; a comment
 - 2026-06-30T14:00:00.000Z: labels `stale`, `waiting-for-author`; a comment with another text
-- 2026-07-07T12:00:00.000Z: labels `stale`, `waiting-for-author`; a comment; closing
+- 2026-07-07T12:00:00.000Z: labels `stale`, `waiting-for-author`; a new comment; closing
 
 Findings:
 
