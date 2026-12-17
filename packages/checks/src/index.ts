@@ -55,7 +55,7 @@ export { policyCommentsOf } from './policy-comments.js';
 export { lastActivityByPersonAt } from './predicates/idle.js';
 export { reconcile, reconcileBeforeWrite } from './reconciler/reconcile.js';
 export type { Reconciliation } from './reconciler/reconcile.js';
-export { commentDecision, wasToldAboutLabels } from './reconciler/difference.js';
+export { commentDecision, wasToldAboutLabelsWithNoticePeriod } from './reconciler/difference.js';
 export type { Change } from './reconciler/difference.js';
 export { commentFactsOf } from './reconciler/plan.js';
 export { applyChanges } from './reconciler/apply.js';

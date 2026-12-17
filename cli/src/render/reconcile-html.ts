@@ -73,7 +73,7 @@ function renderCard({ pr, plan, changes }: Reconciliation): string {
   );
   const kinds = [...new Set(changes.map((change) => change.kind))];
   // A pull request that stopped being blocked has no comment in its plan,
-  // and the run posts the comment that says so.
+  // and the run edits the comment to say so.
   const shownBody = commentChange?.body ?? plan.comment;
   const comment =
     shownBody === null
@@ -84,7 +84,7 @@ function renderCard({ pr, plan, changes }: Reconciliation): string {
       ? commentChange.kind === 'create comment'
         ? 'Comment that would be posted, which notifies the author'
         : 'Text that the existing comment would be edited to, without a notification'
-      : 'Comment of the plan. The run posts and edits nothing, because the author was already told'
+      : 'Comment of the plan. The run posts and edits nothing'
   }</div>
 ${commentToHtml(shownBody)}
 </div>`;

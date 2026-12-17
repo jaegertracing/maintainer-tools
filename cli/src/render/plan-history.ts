@@ -3,25 +3,28 @@
 // finding, its plans in
 // write mode in the order of the runs and then its findings.
 
-import type { Finding, PlanHistory, ReplayedChange, ReplayedRun } from '../plan-history.js';
+import type { Finding, PlanHistory, ReplayedChange, RunToPrint } from '../plan-history.js';
 import { CHANGE_KINDS, labelList } from './reconcile.js';
 
 function commentPhrase(
-  { plan, newestReconcilerComment }: ReplayedRun,
-  runOfLineAbove: ReplayedRun | undefined,
+  { plan, newestReconcilerComment, postsNewComment }: RunToPrint,
+  runOfLineAbove: RunToPrint | undefined,
 ): string {
   if (!plan.hasComment) return 'no comment';
   const textOfLineAbove = runOfLineAbove?.plan.hasComment
     ? runOfLineAbove.newestReconcilerComment?.text
     : undefined;
-  return newestReconcilerComment?.text !== undefined &&
+  return (
+    (postsNewComment ? 'a new comment' : 'a comment') +
+    (newestReconcilerComment?.text !== undefined &&
     textOfLineAbove !== undefined &&
     textOfLineAbove !== newestReconcilerComment.text
-    ? 'a comment with another text'
-    : 'a comment';
+      ? ' with another text'
+      : '')
+  );
 }
 
-function planLine(run: ReplayedRun, runOfLineAbove: ReplayedRun | undefined): string {
+function planLine(run: RunToPrint, runOfLineAbove: RunToPrint | undefined): string {
   return (
     `- ${run.observedAt}: labels ${labelList(run.plan.labels)}; ` +
     commentPhrase(run, runOfLineAbove) +

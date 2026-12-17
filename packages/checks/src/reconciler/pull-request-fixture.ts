@@ -59,6 +59,17 @@ export function pullRequest(overrides: Partial<PullRequest> = {}): PullRequest {
   };
 }
 
+// `pr` after its author pushed a commit, which nobody dated later than the
+// commit before it, so the push changes no fact of the rules.
+export function afterPush(pr: PullRequest): PullRequest {
+  return { ...pr, commits: [...pr.commits, { ...pr.commits.at(-1)!, sha: 'def5678' }] };
+}
+
+// The commit markers of the head commit of `pullRequest()` and of the commit
+// of `afterPush()`.
+export const HEAD_COMMIT_MARKER = '<!-- jaeger-pr-lifecycle-commit: abc1234 -->';
+export const PUSHED_COMMIT_MARKER = '<!-- jaeger-pr-lifecycle-commit: def5678 -->';
+
 // The dates of a pull request on which no person has acted for `days`: its
 // author opened it then, with its only commit.
 export function quietFor(days: number): Partial<PullRequest> {

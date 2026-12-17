@@ -10,8 +10,8 @@ The changes that the runs after the first run of each pull request would have ma
 | --- | --- | --- |
 | add label | 2 on 2 pull request(s) | 3 on 2 pull request(s) |
 | remove label | 2 on 2 pull request(s) | 1 on 1 pull request(s) |
-| create comment | 4 on 2 pull request(s) | 5 on 4 pull request(s) |
-| edit comment | 0 on 0 pull request(s) | 1 on 1 pull request(s) |
+| create comment | 0 on 0 pull request(s) | 4 on 4 pull request(s) |
+| edit comment | 4 on 2 pull request(s) | 2 on 2 pull request(s) |
 | close | 0 on 0 pull request(s) | 2 on 2 pull request(s) |
 | any | 8 on 2 pull request(s) | 12 on 4 pull request(s) |
 
@@ -36,7 +36,7 @@ Findings:
 ## example/repo#4
 
 - 2026-06-30T12:00:00.000Z: labels `stale`; a comment
-- 2026-07-07T12:00:00.000Z: labels `stale`; a comment; closing
+- 2026-07-07T12:00:00.000Z: labels `stale`; a new comment; closing
 
 Findings:
 
@@ -45,7 +45,7 @@ Findings:
 ## example/repo#6
 
 - 2026-06-30T12:00:00.000Z: labels none; no comment
-- 2026-06-30T13:00:00.000Z: labels `duplicate`, `waiting-for-author`; a comment
+- 2026-06-30T13:00:00.000Z: labels `duplicate`, `waiting-for-author`; a new comment
 
 Findings:
 
@@ -55,7 +55,7 @@ Findings:
 
 - 2026-06-30T12:00:00.000Z: labels `stale`; a comment
 - 2026-06-30T14:00:00.000Z: labels none; no comment
-- 2026-06-30T18:00:00.000Z: labels `stale`; a comment
+- 2026-06-30T18:00:00.000Z: labels `stale`; a new comment
 
 Findings:
 
@@ -67,7 +67,7 @@ Findings:
 
 - 2026-06-30T12:00:00.000Z: labels `stale`, `waiting-for-author`; a comment
 - 2026-06-30T14:00:00.000Z: labels `stale`, `waiting-for-author`; a comment with another text
-- 2026-07-07T12:00:00.000Z: labels `stale`, `waiting-for-author`; a comment; closing
+- 2026-07-07T12:00:00.000Z: labels `stale`, `waiting-for-author`; a new comment; closing
 
 Findings:
 

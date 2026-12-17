@@ -3,12 +3,13 @@
 // would make them.
 
 import { ruleSet } from '../policy.js';
-import { policyCommentsOf } from '../policy-comments.js';
+import { commitMarker, policyCommentsOf } from '../policy-comments.js';
 import type { PolicyComment } from '../policy-comments.js';
-import { labelOutputName, labelPeriodStart, OWNED_LABELS } from '../rules/model.js';
+import { labelPeriodStart, labelsOfLabelAge, OWNED_LABELS } from '../rules/model.js';
 import type { OwnedLabel } from '../rules/model.js';
+import { headShaOf } from '../types.js';
 import type { PullRequest } from '../types.js';
-import { CLOSING_SENTENCE, RESOLVED_COMMENT_BODY } from './plan.js';
+import { CLOSING_SENTENCE, RESOLVED_COMMENT_TEXT } from './plan.js';
 import type { Plan } from './plan.js';
 
 export type Change =
@@ -27,43 +28,38 @@ export type Change =
 // comment of a replaced action into its own without a new creation time.
 const MILLISECONDS_NOTICE_MAY_PRECEDE_LABEL = 60 * 1000;
 
+// The labels that start a notice period: the labels whose age a label age
+// of the rule set measures.
+const LABELS_WITH_NOTICE_PERIOD: ReadonlySet<OwnedLabel> = new Set(
+  ruleSet.baseFacts.flatMap(labelsOfLabelAge),
+);
+
 function sameBody(left: string, right: string): boolean {
   const normalized = (body: string): string => body.replaceAll('\r\n', '\n').trim();
   return normalized(left) === normalized(right);
 }
 
-// The group of a label is the label and the labels that the rule set declares
-// exclusive with it. The reconciler treats the labels of a group as one
-// reason, so a swap between them does not notify the author again.
-function noticeLabelGroupOf(label: OwnedLabel): OwnedLabel[] {
-  const exclusions = ruleSet.exclusions.filter((pair) => pair.includes(labelOutputName(label)));
-  return OWNED_LABELS.filter(
-    (other) => other === label || exclusions.flat().includes(labelOutputName(other)),
-  );
-}
-
-// GitHub notifies the author of a new comment and not of an edited one. The
-// author was therefore told about a label when a policy comment exists that
-// was created after the pull request got the label. A label that this run
-// adds has no such comment yet. `hasNoticeAfterLabelOf` says whether such a
-// comment exists for the labels of one group.
-export function wasToldAboutLabels(
+// GitHub notifies the author of a new comment and not of an edited one, so
+// the author was told about a label when a policy comment was created after
+// the pull request got the label. `hasNoticeAfterLabel` says whether such a
+// comment exists for a label.
+export function wasToldAboutLabelsWithNoticePeriod(
   plannedLabels: readonly OwnedLabel[],
+  labelsWithNoticePeriod: ReadonlySet<OwnedLabel>,
   carriedLabels: readonly string[],
-  hasNoticeAfterLabelOf: (group: readonly OwnedLabel[]) => boolean,
+  hasNoticeAfterLabel: (label: OwnedLabel) => boolean,
 ): boolean {
-  return plannedLabels.every((label) => {
-    const group = noticeLabelGroupOf(label);
-    return group.some((member) => carriedLabels.includes(member)) && hasNoticeAfterLabelOf(group);
-  });
+  return plannedLabels
+    .filter((label) => labelsWithNoticePeriod.has(label))
+    .every((label) => carriedLabels.includes(label) && hasNoticeAfterLabel(label));
 }
 
-function hasPolicyCommentAfterLabelOf(
+function hasPolicyCommentAfterLabel(
   pr: PullRequest,
-  group: readonly OwnedLabel[],
+  label: OwnedLabel,
   policyComments: readonly PolicyComment[],
 ): boolean {
-  const periodStart = labelPeriodStart(pr, group);
+  const periodStart = labelPeriodStart(pr, [label]);
   // No event dates the label when the events were not gathered or when
   // more than 100 followed it. Any policy comment then counts as its
   // notice, or the pull request would get a new comment on every run.
@@ -91,50 +87,90 @@ function newestComment(comments: readonly PolicyComment[]): PolicyComment | unde
 // `commentDecision()` reads them. They are the record of what the author
 // was told, minimized or not.
 export interface PostedComments {
-  hasCommentOfReconciler: boolean;
-  toldAuthorAboutPlannedLabels: boolean;
-  // The newest comment, minimized or not.
-  newestComment?: { body: string; isOfReconciler: boolean; isMinimized: boolean };
-  // The body of the newest visible comment. Only a visible one is edited
-  // or kept.
-  newestVisibleBody?: string;
+  // Whether a policy comment is newer than each planned label that has a
+  // label age. Such a label starts a notice period, and a run that adds it
+  // has no such comment yet.
+  toldAuthorAboutLabelsWithNoticePeriod: boolean;
+  // The newest policy comment of the bot, minimized or not.
+  newestComment?: Pick<PolicyComment, 'body' | 'isOfReconciler' | 'isMinimized' | 'commitSha'>;
 }
 
+type NewestComment = NonNullable<PostedComments['newestComment']>;
+
 export interface CommentDecision {
-  change?: { kind: 'create comment' | 'edit comment'; body: string };
+  // An edit changes the newest comment of the bot. `text` has no commit
+  // marker, and `commitSha` is the commit that the comment names after the
+  // change.
+  change?: {
+    kind: 'create comment' | 'edit comment';
+    text: string;
+    commitSha: string | undefined;
+  };
   // The comments of the bot that stay visible. A run minimizes the others.
-  keeps: 'all' | 'none' | 'newest' | 'newest visible';
+  keeps: 'all' | 'none' | 'newest';
+}
+
+function bodyWithCommitMarker({ text, commitSha }: NonNullable<CommentDecision['change']>): string {
+  return commitSha === undefined ? text : `${text}\n${commitMarker(commitSha)}`;
 }
 
 // A new comment is the last entry of the thread and notifies the author. An
 // edited comment does neither, and on a long thread GitHub may fold it away.
-function newCommentInPlaceOfOthers(body: string): CommentDecision {
-  return { change: { kind: 'create comment', body }, keeps: 'none' };
+function newCommentInPlaceOfOthers(text: string, headSha: string | null): CommentDecision {
+  return {
+    change: { kind: 'create comment', text, commitSha: headSha ?? undefined },
+    keeps: 'none',
+  };
 }
 
-// What a run does with the comments of the bot. The reconciler decides it
-// from the comments of the pull request, and `plan-history` from the
-// comments that its replay of the runs before left.
+// An edit keeps the commit that the comment names, so a problem that
+// appears after a push that left the pull request without a problem gets a
+// new comment. A run that stopped after it posted or edited the comment
+// finds the text posted, and it only minimizes the comments before that
+// comment.
+function editOfNewestComment(
+  newestCommentOfBot: NewestComment,
+  text: string,
+  headSha: string | null,
+): CommentDecision {
+  const { body, commitSha } = newestCommentOfBot;
+  const postedText = commitSha === undefined ? body : body.replace(commitMarker(commitSha), '');
+  const getsCommitMarker = commitSha === undefined && headSha !== null;
+  if (sameBody(postedText, text) && !getsCommitMarker) return { keeps: 'newest' };
+  return {
+    change: { kind: 'edit comment', text, commitSha: commitSha ?? headSha ?? undefined },
+    keeps: 'newest',
+  };
+}
+
+// A comment that names no commit, such as the comment of a replaced action,
+// counts as posted for the head commit, so that the first run edits it and
+// posts no second comment. A minimized one does not count: a run does not
+// edit a minimized comment to a list of problems, so it would never name a
+// commit, and no later push would bring a new comment.
+function isPostedForHeadCommit(comment: NewestComment, headSha: string | null): boolean {
+  if (comment.commitSha === undefined) return !comment.isMinimized;
+  return headSha === null || comment.commitSha === headSha;
+}
+
+// What a run does with the comments of the bot. The reconciler and
+// `plan-history` share this decision, so that the replay predicts the
+// comment changes of a run in write mode. "The comment" in RFC 0003 lists
+// the cases in the order in which the function decides them.
 export function commentDecision(
   plan: Pick<
     Plan,
-    'labels' | 'comment' | 'shouldClose' | 'isResolvedCommentWithheld' | 'isCommentEditWithheld'
+    'comment' | 'shouldClose' | 'isResolvedCommentWithheld' | 'isCommentEditWithheld'
   >,
+  headSha: string | null,
   posted: PostedComments,
 ): CommentDecision {
-  // A run that stopped after it posted its comment has posted the text
-  // already, and the next run only minimizes the comments before it.
-  const isPosted = (body: string): boolean =>
-    posted.newestComment !== undefined && sameBody(posted.newestComment.body, body);
+  const newestCommentOfBot = posted.newestComment;
   if (plan.comment === null) {
-    // The run posts the resolved comment. A pull request that has no comment
-    // of the reconciler has no earlier comment for it to answer, and the
-    // comment of a replaced action is left as it is.
-    if (!posted.hasCommentOfReconciler) return { keeps: 'all' };
-    if (plan.isResolvedCommentWithheld) return { keeps: 'all' };
-    return isPosted(RESOLVED_COMMENT_BODY)
-      ? { keeps: 'newest' }
-      : newCommentInPlaceOfOthers(RESOLVED_COMMENT_BODY);
+    if (newestCommentOfBot?.isOfReconciler !== true || plan.isResolvedCommentWithheld) {
+      return { keeps: 'all' };
+    }
+    return editOfNewestComment(newestCommentOfBot, RESOLVED_COMMENT_TEXT, headSha);
   }
   if (plan.shouldClose) {
     // The reason has to stand next to the closing, at the end of the thread.
@@ -143,30 +179,20 @@ export function commentDecision(
     // one. The comment that closes therefore counts as posted whatever
     // reasons it lists.
     const isClosingPosted =
-      posted.newestComment?.isOfReconciler === true &&
-      posted.newestComment.body.includes(CLOSING_SENTENCE);
-    return isClosingPosted ? { keeps: 'newest' } : newCommentInPlaceOfOthers(plan.comment);
+      newestCommentOfBot?.isOfReconciler === true &&
+      newestCommentOfBot.body.includes(CLOSING_SENTENCE);
+    return isClosingPosted ? { keeps: 'newest' } : newCommentInPlaceOfOthers(plan.comment, headSha);
   }
-  // A newest comment that is the resolved comment told the author nothing
-  // of what the comment of the plan lists.
-  if (!posted.toldAuthorAboutPlannedLabels || isPosted(RESOLVED_COMMENT_BODY)) {
-    return newCommentInPlaceOfOthers(plan.comment);
+  if (
+    newestCommentOfBot === undefined ||
+    !isPostedForHeadCommit(newestCommentOfBot, headSha) ||
+    !posted.toldAuthorAboutLabelsWithNoticePeriod
+  ) {
+    return newCommentInPlaceOfOthers(plan.comment, headSha);
   }
-  // A plan without a label has no label time to compare a comment with, so
-  // only a newest comment that is a visible notice of the reconciler counts
-  // as what the author was told.
-  const isNewestCommentVisibleNoticeOfReconciler =
-    posted.newestComment?.isOfReconciler === true && !posted.newestComment.isMinimized;
-  if (plan.labels.length === 0 && !isNewestCommentVisibleNoticeOfReconciler) {
-    return newCommentInPlaceOfOthers(plan.comment);
-  }
-  // The author knows every reason, so a change of the text is no news. A
-  // comment that a maintainer posted or that a person minimized told the
-  // author, and it stays the notice.
-  if (posted.newestVisibleBody === undefined) return { keeps: 'all' };
-  return plan.isCommentEditWithheld || sameBody(posted.newestVisibleBody, plan.comment)
-    ? { keeps: 'newest visible' }
-    : { change: { kind: 'edit comment', body: plan.comment }, keeps: 'newest visible' };
+  if (newestCommentOfBot.isMinimized) return { keeps: 'all' };
+  if (plan.isCommentEditWithheld) return { keeps: 'newest' };
+  return editOfNewestComment(newestCommentOfBot, plan.comment, headSha);
 }
 
 function commentChanges(pr: PullRequest, plan: Plan): Change[] {
@@ -174,25 +200,26 @@ function commentChanges(pr: PullRequest, plan: Plan): Change[] {
   const commentsOfBot = policyComments.filter((comment) => comment.isOfActionsBot);
   const visibleComments = commentsOfBot.filter((comment) => !comment.isMinimized);
   const newestCommentOfBot = newestComment(commentsOfBot);
-  const newestVisibleComment = newestComment(visibleComments);
-  const { change, keeps } = commentDecision(plan, {
-    hasCommentOfReconciler: commentsOfBot.some((comment) => comment.isOfReconciler),
-    toldAuthorAboutPlannedLabels: wasToldAboutLabels(plan.labels, pr.labels, (group) =>
-      hasPolicyCommentAfterLabelOf(pr, group, policyComments),
+  const { change, keeps } = commentDecision(plan, headShaOf(pr), {
+    toldAuthorAboutLabelsWithNoticePeriod: wasToldAboutLabelsWithNoticePeriod(
+      plan.labels,
+      LABELS_WITH_NOTICE_PERIOD,
+      pr.labels,
+      (label) => hasPolicyCommentAfterLabel(pr, label, policyComments),
     ),
     newestComment: newestCommentOfBot,
-    newestVisibleBody: newestVisibleComment?.body,
   });
   const keptComments: readonly (PolicyComment | undefined)[] = {
     all: visibleComments,
     none: [],
     newest: [newestCommentOfBot],
-    'newest visible': [newestVisibleComment],
   }[keeps];
   return [
-    ...(change?.kind === 'create comment' ? [{ kind: change.kind, body: change.body }] : []),
-    ...(change?.kind === 'edit comment' && newestVisibleComment
-      ? [{ kind: change.kind, id: newestVisibleComment.id, body: change.body }]
+    ...(change?.kind === 'create comment'
+      ? [{ kind: change.kind, body: bodyWithCommitMarker(change) }]
+      : []),
+    ...(change?.kind === 'edit comment' && newestCommentOfBot
+      ? [{ kind: change.kind, id: newestCommentOfBot.id, body: bodyWithCommitMarker(change) }]
       : []),
     ...visibleComments
       .filter((comment) => !keptComments.includes(comment))

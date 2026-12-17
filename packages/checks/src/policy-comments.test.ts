@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isPolicyComment, policyCommentsOf } from './policy-comments.js';
+import {
+  commitMarker,
+  isPolicyComment,
+  LIFECYCLE_COMMENT_MARKER,
+  policyCommentsOf,
+} from './policy-comments.js';
 import type { PullRequest } from './types.js';
 
 const STALE_NOTICE = 'This pull request has been automatically marked as stale.';
@@ -35,6 +40,32 @@ for (const [comment, author, authorIsBot, body, expected] of commentsWithoutMark
     assert.equal(isReadAsPolicyComment(author, authorIsBot, body), expected);
   });
 }
+
+test('a policy comment names the commit of its commit marker, and a comment without the marker names none', () => {
+  const commentWith = (id: string, body: string) => ({
+    id,
+    author: 'github-actions',
+    authorIsBot: true,
+    createdAt: '2026-06-01T00:00:00Z',
+    body,
+  });
+  const notice = `${LIFECYCLE_COMMENT_MARKER}\nThis pull request needs attention.`;
+  const pr = {
+    comments: [
+      commentWith('c1', `${notice}\n${commitMarker('abc1234')}`),
+      commentWith('c2', notice),
+    ],
+  } as unknown as PullRequest;
+
+  assert.equal(commitMarker('abc1234'), '<!-- jaeger-pr-lifecycle-commit: abc1234 -->');
+  assert.deepEqual(
+    policyCommentsOf(pr).map(({ id, commitSha }) => [id, commitSha]),
+    [
+      ['c1', 'abc1234'],
+      ['c2', undefined],
+    ],
+  );
+});
 
 const policyCommentCases: Array<[string, string, boolean]> = [
   [
