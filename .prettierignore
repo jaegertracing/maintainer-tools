@@ -21,6 +21,10 @@ cli/testdata/plan-history/history.md
 # reconciler plans.
 packages/checks/testdata/reconciler/comments.md
 
+# A test compares this file byte for byte with the decision table that the
+# generator writes.
+packages/checks/testdata/decision-tables/output-of-23-base-facts.md
+
 # `make download-plans` and the `plan-history` command of the README write
 # these at the root of the repository.
 /plans/

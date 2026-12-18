@@ -6,9 +6,9 @@
 // by `derivedFactOrder()` when the rule set is loaded, because nothing can
 // be evaluated without an order of the derived facts.
 //
-// `allPossibleBaseFacts()` and `baseFactsAffecting()` are exported for the
-// generator of the decision tables, which evaluates every combination of the
-// base facts that affect one output.
+// `RuleSetDiagrams` and `baseFactsAffecting()` are exported for the
+// generator of the decision tables, which derives the rows of a table from
+// the diagram of an output.
 
 import { ALWAYS_FALSE, ALWAYS_TRUE, DecisionDiagrams } from './decision-diagram.js';
 import type { Diagram } from './decision-diagram.js';
@@ -30,18 +30,6 @@ import {
 import type { BaseFact, Conclusion, Rule } from './model.js';
 import { InvalidRuleSetError } from './violations.js';
 import type { RuleSetViolation } from './violations.js';
-
-// Every combination of values of the named base facts.
-export function allPossibleBaseFacts(names: readonly string[]): BaseFacts[] {
-  let combinations: BaseFacts[] = [{}];
-  for (const name of names) {
-    combinations = combinations.flatMap((baseFacts) => [
-      { ...baseFacts, [name]: false },
-      { ...baseFacts, [name]: true },
-    ]);
-  }
-  return combinations;
-}
 
 function distinctConclusions(rules: readonly Rule[]): Conclusion[] {
   const conclusions: Conclusion[] = [];
@@ -151,7 +139,7 @@ function structuralViolations(ruleSet: RuleSet): RuleSetViolation[] {
 // The diagram of a rule holds for the combinations of base-fact values for
 // which every premise of the rule holds, and the diagram of a conclusion
 // holds for those for which the conclusion holds.
-class RuleSetDiagrams {
+export class RuleSetDiagrams {
   readonly decisionDiagrams: DecisionDiagrams;
   readonly #rules: readonly Rule[];
   readonly #derivedFactNames: ReadonlySet<string>;
