@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { loadRuleSet } from './evaluate.js';
 import { Policy } from './model.js';
-import { assertRuleSetIsValid } from './rule-set-check.js';
+import { assertRuleSetIsValid, baseFactsAffecting } from './rule-set-check.js';
 import { InvalidRuleSetError } from './violations.js';
 import type { RuleSetViolationKind } from './violations.js';
 
@@ -270,23 +270,95 @@ test('the rule-set check reports an output that no person can clear and a rule o
   );
 });
 
-test('the check of the rules that never hold reuses the verdicts of an output', () => {
+// A policy in which `label:stale` reads the age of `waiting-for-author`, so
+// that the two labels are one group of outputs that 23 base facts affect.
+// `expiry` is a fact that is no reason for `waiting-for-author`.
+function policyWithWideGroup() {
   const policy = new Policy();
-  const quiet = policy.baseFact('quiet', () => true, { changedBy: 'author', description: '' });
-  policy.triageHidden.when(quiet);
-  const ruleSet = loadRuleSet(policy);
-  let evaluatedCombinationCount = 0;
-  assertRuleSetIsValid({
-    ...ruleSet,
-    evaluateBaseFacts(hypotheticalPullRequests) {
-      evaluatedCombinationCount += hypotheticalPullRequests.length;
-      return ruleSet.evaluateBaseFacts(hypotheticalPullRequests);
-    },
+  const authorFacts = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      policy.baseFact(`${prefix}_${index}`, () => true, { changedBy: 'author', description: '' }),
+    );
+  const waitingLabelOutput = policy.label('waiting-for-author');
+  const waitingReasons = authorFacts('waiting_reason', 11);
+  for (const waitingReason of waitingReasons) waitingLabelOutput.when(waitingReason);
+  const waitingLabelOld = policy.labelAge('waiting_label_old', {
+    of: [waitingLabelOutput],
+    age: 'idleNoticeDays',
   });
-  assert.equal(evaluatedCombinationCount, 2);
+  const [expiry] = authorFacts('expiry', 1);
+  const staleLabelOutput = policy.label('stale');
+  for (const staleReason of authorFacts('stale_reason', 10)) staleLabelOutput.when(staleReason);
+  return {
+    policy,
+    waitingLabelOutput,
+    waitingReason: waitingReasons[0]!,
+    waitingLabelOld,
+    expiry: expiry!,
+    staleLabelOutput,
+  };
+}
+
+// The group has 2^23 combinations of base-fact values, and a check that
+// evaluates each of them runs out of memory.
+test('the rule-set check accepts a group of outputs that 23 base facts affect', () => {
+  const wideGroup = policyWithWideGroup();
+  wideGroup.staleLabelOutput.when(
+    wideGroup.waitingReason,
+    wideGroup.expiry,
+    wideGroup.waitingLabelOld,
+  );
+  const ruleSet = loadRuleSet(wideGroup.policy);
+  const affectingBaseFactNames = new Set(
+    [wideGroup.staleLabelOutput, wideGroup.waitingLabelOutput].flatMap(({ name }) =>
+      baseFactsAffecting(ruleSet.rules, { kind: 'output', name }),
+    ),
+  );
+  assert.equal(affectingBaseFactNames.size, 23);
+  assertRuleSetIsValid(ruleSet);
 });
 
-// The check enumerates `label:stale` and `close` as one group and passes
+test('the rule-set check rejects a plan that does not converge in a group of outputs that 23 base facts affect', () => {
+  const wideGroup = policyWithWideGroup();
+  wideGroup.staleLabelOutput.when(wideGroup.expiry, wideGroup.waitingLabelOld);
+  assert.throws(
+    () => assertRuleSetIsValid(loadRuleSet(wideGroup.policy)),
+    (error: unknown) => {
+      assert.ok(error instanceof InvalidRuleSetError);
+      assert.deepEqual(
+        error.violations.map(({ kind, rules }) => ({ kind, rules })),
+        [
+          {
+            kind: 'plan that does not converge',
+            rules: ['expiry_0 ∧ waiting_label_old ⇒ label:stale'],
+          },
+        ],
+      );
+      return true;
+    },
+  );
+});
+
+test('the rule-set check throws an error that is no violation when the evaluator derives one plan where the diagrams found two', () => {
+  const valid = validPolicy();
+  valid.staleLabelOutput.unless(valid.quietExpired);
+  const ruleSet = loadRuleSet(valid.policy);
+  assert.throws(
+    () =>
+      assertRuleSetIsValid({
+        ...ruleSet,
+        evaluateBaseFacts: (hypotheticalPullRequests) =>
+          ruleSet.evaluateBaseFacts(hypotheticalPullRequests.map(() => ({}))),
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error && !(error instanceof InvalidRuleSetError));
+      assert.match(error.message, /^the evaluator derives the plan \[\] twice for /);
+      return true;
+    },
+  );
+});
+
+// The check reports `label:stale` and `close` as one group and passes
 // every label of the first plan to `planGivenLabels()`. The first plan of a
 // quiet pull request has `waiting-for-author`, so the carried label
 // `waiting_for_author_label`, which is outside the group, becomes true. The

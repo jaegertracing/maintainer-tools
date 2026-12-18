@@ -1,24 +1,29 @@
 // The rule-set check rejects a rule set that has a violation. It checks the
-// structure of the rules first, and then it enumerates the values of the
-// base facts. A dependency cycle is reported earlier, by `derivedFactOrder()`
-// when the rule set is loaded, because nothing can be evaluated without an
-// order of the derived facts.
+// structure of the rules first. It then builds a decision diagram of each
+// rule and of each conclusion, and the diagrams say what holds for every
+// combination of values of the base facts, so the check evaluates no
+// combination to find a violation. A dependency cycle is reported earlier,
+// by `derivedFactOrder()` when the rule set is loaded, because nothing can
+// be evaluated without an order of the derived facts.
 //
 // `allPossibleBaseFacts()` and `baseFactsAffecting()` are exported for the
-// generator of the decision tables, which enumerates the same combinations.
+// generator of the decision tables, which evaluates every combination of the
+// base facts that affect one output.
 
+import { ALWAYS_FALSE, ALWAYS_TRUE, DecisionDiagrams } from './decision-diagram.js';
+import type { Diagram } from './decision-diagram.js';
 import {
   baseFactsGivenLabels,
+  decideConclusion,
   derivedFactNamesWithRule,
   planGivenLabels,
   plannedOutputsOf,
 } from './evaluate.js';
-import type { BaseFacts, RuleSet, Verdict } from './evaluate.js';
+import type { BaseFacts, BooleanOperations, Decision, RuleSet, Verdict } from './evaluate.js';
 import {
   isSameConclusion,
   labelOutputName,
   OutputName,
-  OWNED_LABELS,
   RECONCILER_OUTPUT_NAMES,
   ruleText,
 } from './model.js';
@@ -142,16 +147,79 @@ function structuralViolations(ruleSet: RuleSet): RuleSetViolation[] {
   return violations;
 }
 
-type OutputEnumeration = { combinations: BaseFacts[]; verdicts: Verdict[] };
+// The decision diagrams of one rule set, whose variables are the base facts.
+// The diagram of a rule holds for the combinations of base-fact values for
+// which every premise of the rule holds, and the diagram of a conclusion
+// holds for those for which the conclusion holds.
+class RuleSetDiagrams {
+  readonly decisionDiagrams: DecisionDiagrams;
+  readonly #rules: readonly Rule[];
+  readonly #derivedFactNames: ReadonlySet<string>;
+  readonly #diagramOperations: BooleanOperations<Diagram>;
+  readonly #decisionByConclusion = new Map<string, Decision<Diagram>>();
+
+  constructor({ rules, baseFacts }: Pick<RuleSet, 'rules' | 'baseFacts'>) {
+    this.#rules = rules;
+    this.#derivedFactNames = derivedFactNamesWithRule(rules);
+    const decisionDiagrams = new DecisionDiagrams(baseFacts.map(({ name }) => name));
+    this.decisionDiagrams = decisionDiagrams;
+    this.#diagramOperations = {
+      alwaysTrue: ALWAYS_TRUE,
+      alwaysFalse: ALWAYS_FALSE,
+      and: (left, right) => decisionDiagrams.and(left, right),
+      or: (left, right) => decisionDiagrams.or(left, right),
+      not: (diagram) => decisionDiagrams.not(diagram),
+    };
+  }
+
+  diagramOfRule(rule: Rule): Diagram {
+    const { rulesOfConclusion, premisesOfRuleHold } = this.#decisionOf(rule.conclusion);
+    return premisesOfRuleHold[rulesOfConclusion.indexOf(rule)]!;
+  }
+
+  diagramOfConclusion(conclusion: Conclusion): Diagram {
+    return this.#decisionOf(conclusion).holds;
+  }
+
+  diagramOfOutput(name: OutputName): Diagram {
+    return this.diagramOfConclusion({ kind: 'output', name });
+  }
+
+  #decisionOf(conclusion: Conclusion): Decision<Diagram> {
+    const key = `${conclusion.kind}:${conclusion.name}`;
+    let decision = this.#decisionByConclusion.get(key);
+    if (decision === undefined) {
+      decision = decideConclusion(
+        this.#rules,
+        conclusion,
+        (name) =>
+          this.#derivedFactNames.has(name)
+            ? this.diagramOfConclusion({ kind: 'derived fact', name })
+            : this.decisionDiagrams.variable(name),
+        this.#diagramOperations,
+      );
+      this.#decisionByConclusion.set(key, decision);
+    }
+    return decision;
+  }
+}
 
 function baseFactsText(baseFacts: BaseFacts, names: readonly string[]): string {
   return names.map((name) => `${name}=${baseFacts[name] ? 'yes' : 'no'}`).join(' ');
 }
 
-function conclusionHolds(verdict: Verdict, conclusion: Conclusion): boolean {
-  return conclusion.kind === 'output'
-    ? verdict.outputsThatHold.includes(conclusion.name)
-    : verdict.factsThatHold.includes(conclusion.name);
+// One combination of values of the base facts `names` for which `diagram`
+// holds, or undefined when it holds for none. A base fact that the
+// satisfying assignment leaves out does not change whether the diagram
+// holds, and the combination gives it the value "no".
+function combinationThatSatisfies(
+  { decisionDiagrams }: RuleSetDiagrams,
+  diagram: Diagram,
+  names: readonly string[],
+): BaseFacts | undefined {
+  const assignment = decisionDiagrams.satisfyingAssignment(diagram);
+  if (assignment === undefined) return undefined;
+  return { ...Object.fromEntries(names.map((name) => [name, false])), ...assignment };
 }
 
 // The rules that held in a verdict, for the given conclusion and every
@@ -176,13 +244,12 @@ function heldRuleTexts(ruleSet: RuleSet, verdict: Verdict, conclusion: Conclusio
 }
 
 // A person clears an output by changing base facts whose change source is
-// the author or a maintainer. The check takes each combination of base-fact
-// values for which the output holds, and it looks for a combination for
-// which the output does not hold and which has the same values of the base
-// facts that only time changes.
+// the author or a maintainer. An output that holds for some values of the
+// base facts that only time changes, whatever values the other base facts
+// take, is one that no person can clear.
 function outputThatNoPersonCanClearViolations(
   ruleSet: RuleSet,
-  enumerationOfOutput: (name: OutputName) => OutputEnumeration,
+  ruleSetDiagrams: RuleSetDiagrams,
 ): RuleSetViolation[] {
   const violations: RuleSetViolation[] = [];
   const changeSourceOf = new Map(
@@ -191,33 +258,31 @@ function outputThatNoPersonCanClearViolations(
   const isChangedByPerson = (name: string): boolean => changeSourceOf.get(name) !== 'time';
   for (const name of Object.values(OutputName)) {
     const output = { kind: 'output', name } as const;
-    if (!ruleSet.rules.some((rule) => isSameConclusion(rule.conclusion, output))) continue;
     const affectingBaseFactNames = baseFactsAffecting(ruleSet.rules, output);
-    const namesChangedByTime = affectingBaseFactNames.filter((name) => !isChangedByPerson(name));
-    const { combinations, verdicts } = enumerationOfOutput(name);
-    const timeValuesThatAllowClearing = new Set<string>();
-    combinations.forEach((baseFacts, index) => {
-      if (!verdicts[index]!.outputsThatHold.includes(output.name)) {
-        timeValuesThatAllowClearing.add(baseFactsText(baseFacts, namesChangedByTime));
-      }
-    });
-    const index = combinations.findIndex(
-      (baseFacts, at) =>
-        verdicts[at]!.outputsThatHold.includes(output.name) &&
-        !timeValuesThatAllowClearing.has(baseFactsText(baseFacts, namesChangedByTime)),
+    const namesChangedByPerson = affectingBaseFactNames.filter(isChangedByPerson);
+    const baseFacts = combinationThatSatisfies(
+      ruleSetDiagrams,
+      ruleSetDiagrams.decisionDiagrams.forAll(
+        ruleSetDiagrams.diagramOfOutput(name),
+        namesChangedByPerson,
+      ),
+      affectingBaseFactNames,
     );
-    if (index >= 0) {
-      violations.push({
-        kind: 'output that no person can clear',
-        rules: heldRuleTexts(ruleSet, verdicts[index]!, output),
-        detail: `${output.name} holds for ${baseFactsText(combinations[index]!, affectingBaseFactNames)}, and it holds for every value of the base facts that the author or a maintainer can change (${affectingBaseFactNames.filter(isChangedByPerson).join(', ') || 'none'})`,
-      });
-    }
+    if (baseFacts === undefined) continue;
+    const [verdict] = ruleSet.evaluateBaseFacts([baseFacts]);
+    violations.push({
+      kind: 'output that no person can clear',
+      rules: heldRuleTexts(ruleSet, verdict!, output),
+      detail: `${name} holds for ${baseFactsText(baseFacts, affectingBaseFactNames)}, and it holds for every value of the base facts that the author or a maintainer can change (${namesChangedByPerson.join(', ') || 'none'})`,
+    });
   }
   return violations;
 }
 
-function exclusiveOutputsThatBothHoldViolations(ruleSet: RuleSet): RuleSetViolation[] {
+function exclusiveOutputsThatBothHoldViolations(
+  ruleSet: RuleSet,
+  ruleSetDiagrams: RuleSetDiagrams,
+): RuleSetViolation[] {
   const violations: RuleSetViolation[] = [];
   for (const [left, right] of ruleSet.exclusions) {
     const leftOutput = { kind: 'output', name: left } as const;
@@ -228,34 +293,35 @@ function exclusiveOutputsThatBothHoldViolations(ruleSet: RuleSet): RuleSetViolat
         ...baseFactsAffecting(ruleSet.rules, rightOutput),
       ]),
     ];
-    const combinations = allPossibleBaseFacts(names);
-    const verdicts = ruleSet.evaluateBaseFacts(combinations);
-    const index = verdicts.findIndex(
-      (verdict) =>
-        verdict.outputsThatHold.includes(left) && verdict.outputsThatHold.includes(right),
+    const baseFacts = combinationThatSatisfies(
+      ruleSetDiagrams,
+      ruleSetDiagrams.decisionDiagrams.and(
+        ruleSetDiagrams.diagramOfOutput(left),
+        ruleSetDiagrams.diagramOfOutput(right),
+      ),
+      names,
     );
-    if (index >= 0) {
-      violations.push({
-        kind: 'exclusive outputs that both hold',
-        rules: [
-          ...new Set([
-            ...heldRuleTexts(ruleSet, verdicts[index]!, leftOutput),
-            ...heldRuleTexts(ruleSet, verdicts[index]!, rightOutput),
-          ]),
-        ],
-        detail: `${left} and ${right} both hold for ${baseFactsText(combinations[index]!, names)}`,
-      });
-    }
+    if (baseFacts === undefined) continue;
+    const [verdict] = ruleSet.evaluateBaseFacts([baseFacts]);
+    violations.push({
+      kind: 'exclusive outputs that both hold',
+      rules: [
+        ...new Set([
+          ...heldRuleTexts(ruleSet, verdict!, leftOutput),
+          ...heldRuleTexts(ruleSet, verdict!, rightOutput),
+        ]),
+      ],
+      detail: `${left} and ${right} both hold for ${baseFactsText(baseFacts, names)}`,
+    });
   }
   return violations;
 }
 
 // The outputs of the reconciler that can differ between the two plans, in
-// groups that the check enumerates one by one, because each base fact that
-// it enumerates doubles its time. A base fact that reads a label joins the
-// outputs that depend on it and the labels that it reads into one group, so
-// the labels of one group change no output of another. An output that is in
-// no group reads no label and cannot differ.
+// groups, and the check reports one violation for a group. A base fact that
+// reads a label joins the outputs that depend on it and the labels that it
+// reads into one group, so the labels of one group change no output of
+// another.
 function outputGroupsJoinedByLabels(
   labelReadingFacts: readonly BaseFact[],
   baseFactNamesByOutput: ReadonlyMap<OutputName, readonly string[]>,
@@ -280,11 +346,14 @@ function outputGroupsJoinedByLabels(
 
 // A run can stop after it changed the labels and before it closed the pull
 // request, and the next run must derive the same plan from that state. The
-// check therefore asks `planGivenLabels()` for the plan of each combination
-// once the labels of its first plan are on the pull request: a label age
-// keeps its value while the plan has one of its labels and does not hold
-// otherwise, and a carried label holds exactly when the plan has its label.
-function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[] {
+// check therefore replaces each base fact that reads a label by the value
+// that `baseFactsGivenLabels()` gives it once the labels of the first plan
+// are on the pull request, and it rejects an output whose diagram changes.
+function planThatDoesNotConvergeViolations(
+  ruleSet: RuleSet,
+  ruleSetDiagrams: RuleSetDiagrams,
+): RuleSetViolation[] {
+  const { decisionDiagrams } = ruleSetDiagrams;
   const baseFactNamesByOutput = new Map(
     RECONCILER_OUTPUT_NAMES.map((name) => [
       name,
@@ -296,45 +365,68 @@ function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[]
       labelsReadBy(baseFact).length > 0 &&
       [...baseFactNamesByOutput.values()].some((names) => names.includes(baseFact.name)),
   );
+  const diagramAfterLabelsByBaseFact = new Map(
+    labelReadingFacts.map((baseFact) => {
+      const firstPlanHasLabel = decisionDiagrams.anyOf(
+        labelsReadBy(baseFact).map((name) => ruleSetDiagrams.diagramOfOutput(name)),
+      );
+      return [
+        baseFact.name,
+        baseFact.carriedLabelOutput
+          ? firstPlanHasLabel
+          : decisionDiagrams.and(decisionDiagrams.variable(baseFact.name), firstPlanHasLabel),
+      ];
+    }),
+  );
   return outputGroupsJoinedByLabels(labelReadingFacts, baseFactNamesByOutput).flatMap((outputs) => {
     const names = [...new Set(outputs.flatMap((name) => baseFactNamesByOutput.get(name)!))];
     const planText = (outputsThatHold: readonly OutputName[]): string =>
       outputs.filter((name) => outputsThatHold.includes(name)).join(', ');
-    const combinations = allPossibleBaseFacts(names);
-    const firstVerdicts = ruleSet.evaluateBaseFacts(combinations);
-    const labelsOfFirstPlan = (index: number) => {
-      const isInFirstPlan = (name: OutputName): boolean =>
-        firstVerdicts[index]!.outputsThatHold.includes(name);
-      return {
-        carriedLabels: plannedOutputsOf(firstVerdicts[index]!).labels,
-        labelAgeHolds: ({ name, ageOf }: BaseFact): boolean =>
-          combinations[index]![name] === true && ageOf.some(isInFirstPlan),
-      };
-    };
-    const secondPlanText = (index: number): string => {
-      const { carriedLabels, labelAgeHolds } = labelsOfFirstPlan(index);
-      const plan = planGivenLabels(ruleSet, combinations[index]!, carriedLabels, labelAgeHolds);
-      return planText([
-        ...plan.labels.map(labelOutputName),
-        ...(plan.hasComment ? [OutputName.Comment] : []),
-        ...(plan.shouldClose ? [OutputName.Close] : []),
-      ]);
-    };
-    const index = combinations.findIndex(
-      (_, at) => planText(firstVerdicts[at]!.outputsThatHold) !== secondPlanText(at),
+    const someOutputDiffers = decisionDiagrams.anyOf(
+      outputs.map((name) => {
+        const firstDiagram = ruleSetDiagrams.diagramOfOutput(name);
+        const secondDiagram = decisionDiagrams.substitute(
+          firstDiagram,
+          diagramAfterLabelsByBaseFact,
+        );
+        return decisionDiagrams.ifThenElse(
+          firstDiagram,
+          decisionDiagrams.not(secondDiagram),
+          secondDiagram,
+        );
+      }),
     );
-    if (index < 0) return [];
-    const { carriedLabels, labelAgeHolds } = labelsOfFirstPlan(index);
+    const baseFacts = combinationThatSatisfies(ruleSetDiagrams, someOutputDiffers, names);
+    if (baseFacts === undefined) return [];
+    const [firstVerdict] = ruleSet.evaluateBaseFacts([baseFacts]);
+    const carriedLabels = plannedOutputsOf(firstVerdict!).labels;
+    const labelAgeHolds = ({ name, ageOf }: BaseFact): boolean =>
+      baseFacts[name] === true &&
+      ageOf.some((label) => firstVerdict!.outputsThatHold.includes(label));
+    const secondPlan = planGivenLabels(ruleSet, baseFacts, carriedLabels, labelAgeHolds);
+    const firstPlanText = planText(firstVerdict!.outputsThatHold);
+    const secondPlanText = planText([
+      ...secondPlan.labels.map(labelOutputName),
+      ...(secondPlan.hasComment ? [OutputName.Comment] : []),
+      ...(secondPlan.shouldClose ? [OutputName.Close] : []),
+    ]);
+    // `diagramAfterLabelsByBaseFact` and the arguments of `planGivenLabels()`
+    // each say what a base fact that reads a label becomes after the first
+    // plan. Two equal plans mean that the two disagree, which is a defect of
+    // the check and not of the rule set.
+    if (firstPlanText === secondPlanText) {
+      throw new Error(
+        `the evaluator derives the plan [${firstPlanText}] twice for ${JSON.stringify(baseFacts)}, for which the decision diagrams found a plan that does not converge`,
+      );
+    }
     const baseFactsAfterLabels = baseFactsGivenLabels(
       ruleSet,
-      combinations[index]!,
+      baseFacts,
       carriedLabels,
       labelAgeHolds,
     );
     const [secondVerdict] = ruleSet.evaluateBaseFacts([baseFactsAfterLabels]);
-    const changedNames = names.filter(
-      (name) => combinations[index]![name] !== baseFactsAfterLabels[name],
-    );
+    const changedNames = names.filter((name) => baseFacts[name] !== baseFactsAfterLabels[name]);
     return [
       {
         kind: 'plan that does not converge',
@@ -342,11 +434,11 @@ function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[]
           .filter(
             (rule) =>
               rule.premises.some((name) => changedNames.includes(name)) &&
-              (firstVerdicts[index]!.rulesThatHold.includes(rule) ||
+              (firstVerdict!.rulesThatHold.includes(rule) ||
                 secondVerdict!.rulesThatHold.includes(rule)),
           )
           .map(ruleText),
-        detail: `${baseFactsText(combinations[index]!, names)} gives the plan [${planText(firstVerdicts[index]!.outputsThatHold)}], and after the labels of that plan are applied, which gives ${baseFactsText(baseFactsAfterLabels, changedNames)}, it gives [${secondPlanText(index)}]`,
+        detail: `${baseFactsText(baseFacts, names)} gives the plan [${firstPlanText}], and after the labels of that plan are applied, which gives ${baseFactsText(baseFactsAfterLabels, changedNames)}, it gives [${secondPlanText}]`,
       },
     ];
   });
@@ -354,21 +446,15 @@ function planThatDoesNotConvergeViolations(ruleSet: RuleSet): RuleSetViolation[]
 
 function ruleThatNeverHoldsViolations(
   ruleSet: RuleSet,
-  enumerationOfOutput: (name: OutputName) => OutputEnumeration,
+  ruleSetDiagrams: RuleSetDiagrams,
 ): RuleSetViolation[] {
   const violations: RuleSetViolation[] = [];
   for (const conclusion of distinctConclusions(ruleSet.rules)) {
-    const verdicts =
-      conclusion.kind === 'output'
-        ? enumerationOfOutput(conclusion.name).verdicts
-        : ruleSet.evaluateBaseFacts(
-            allPossibleBaseFacts(baseFactsAffecting(ruleSet.rules, conclusion)),
-          );
     const rulesOfConclusion = ruleSet.rules.filter((rule) =>
       isSameConclusion(rule.conclusion, conclusion),
     );
     for (const rule of rulesOfConclusion) {
-      if (!verdicts.some((verdict) => verdict.rulesThatHold.includes(rule))) {
+      if (ruleSetDiagrams.diagramOfRule(rule) === ALWAYS_FALSE) {
         violations.push({
           kind: 'rule that never holds',
           rules: [ruleText(rule)],
@@ -376,7 +462,7 @@ function ruleThatNeverHoldsViolations(
         });
       }
     }
-    if (!verdicts.some((verdict) => conclusionHolds(verdict, conclusion))) {
+    if (ruleSetDiagrams.diagramOfConclusion(conclusion) === ALWAYS_FALSE) {
       violations.push({
         kind: 'rule that never holds',
         rules: rulesOfConclusion.map(ruleText),
@@ -387,34 +473,20 @@ function ruleThatNeverHoldsViolations(
   return violations;
 }
 
-// An enumeration evaluates 2^n combinations for a conclusion that
-// depends on n base facts, which takes about 1.5 s for 18 base facts and 6 s
-// for 20 on a laptop. The convergence check then calls `planGivenLabels()`
-// once for each combination, which takes about 1.9 s more for 18 base facts
-// and 8 s more for 20.
-function enumeratedViolations(ruleSet: RuleSet): RuleSetViolation[] {
-  const enumerationByOutput = new Map<OutputName, OutputEnumeration>();
-  const enumerationOfOutput = (name: OutputName): OutputEnumeration => {
-    if (!enumerationByOutput.has(name)) {
-      const output = { kind: 'output', name } as const;
-      const combinations = allPossibleBaseFacts(baseFactsAffecting(ruleSet.rules, output));
-      const verdicts = ruleSet.evaluateBaseFacts(combinations);
-      enumerationByOutput.set(name, { combinations, verdicts });
-    }
-    return enumerationByOutput.get(name)!;
-  };
+function diagramViolations(ruleSet: RuleSet): RuleSetViolation[] {
+  const ruleSetDiagrams = new RuleSetDiagrams(ruleSet);
   return [
-    ...exclusiveOutputsThatBothHoldViolations(ruleSet),
-    ...outputThatNoPersonCanClearViolations(ruleSet, enumerationOfOutput),
-    ...planThatDoesNotConvergeViolations(ruleSet),
-    ...ruleThatNeverHoldsViolations(ruleSet, enumerationOfOutput),
+    ...exclusiveOutputsThatBothHoldViolations(ruleSet, ruleSetDiagrams),
+    ...outputThatNoPersonCanClearViolations(ruleSet, ruleSetDiagrams),
+    ...planThatDoesNotConvergeViolations(ruleSet, ruleSetDiagrams),
+    ...ruleThatNeverHoldsViolations(ruleSet, ruleSetDiagrams),
   ];
 }
 
-// The enumeration assumes the structure that the first part checks, so it
-// runs only on a rule set that passed it.
+// The diagrams assume the structure that the first part checks, so the
+// second part runs only on a rule set that passed it.
 export function assertRuleSetIsValid(ruleSet: RuleSet): void {
   const violations = structuralViolations(ruleSet);
-  if (violations.length === 0) violations.push(...enumeratedViolations(ruleSet));
+  if (violations.length === 0) violations.push(...diagramViolations(ruleSet));
   if (violations.length > 0) throw new InvalidRuleSetError(violations);
 }
