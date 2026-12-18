@@ -30,7 +30,7 @@ export const ALWAYS_FALSE: Diagram = { id: 0, value: false };
 // The formula that holds for all values of the variables.
 export const ALWAYS_TRUE: Diagram = { id: 1, value: true };
 
-function isTerminal(diagram: Diagram): diagram is Terminal {
+export function isTerminal(diagram: Diagram): diagram is Terminal {
   return 'value' in diagram;
 }
 
