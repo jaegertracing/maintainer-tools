@@ -23,8 +23,9 @@ import type {
 import { InvalidRuleSetError } from './violations.js';
 
 // The values of the base facts of one pull request, by the name of the fact.
-// The pull request is a real one, or a hypothetical one that the rule-set
-// check makes up to enumerate what the rules decide.
+// The pull request is a real one, or a hypothetical one: the rule-set check
+// makes one up to show a violation, and the generator of the decision tables
+// makes up one for each row.
 export type BaseFacts = Record<string, boolean>;
 
 // A verdict is the result of a rule set for one pull request. It names the
@@ -82,22 +83,62 @@ export interface RuleSet {
   evaluate(pr: PullRequest, context: PredicateContext): Verdict;
 }
 
-interface Decision {
-  holds: boolean;
-  rulesThatHold: Rule[];
+// The Boolean operations of a type of values. `decideConclusion()` is written
+// once over them, so that the evaluator decides a conclusion with booleans
+// and the rule-set check decides it with decision diagrams.
+export interface BooleanOperations<T> {
+  readonly alwaysTrue: T;
+  readonly alwaysFalse: T;
+  and(left: T, right: T): T;
+  or(left: T, right: T): T;
+  not(value: T): T;
 }
 
-export function decideConclusion(
+const BOOLEAN_OPERATIONS: BooleanOperations<boolean> = {
+  alwaysTrue: true,
+  alwaysFalse: false,
+  and: (left, right) => left && right,
+  or: (left, right) => left || right,
+  not: (value) => !value,
+};
+
+export interface Decision<T> {
+  holds: T;
+  rulesOfConclusion: Rule[];
+  // Whether every premise holds, for the rule at the same index of
+  // `rulesOfConclusion`.
+  premisesOfRuleHold: T[];
+}
+
+export function decideConclusion<T>(
   rules: readonly Rule[],
   conclusion: Conclusion,
-  factHolds: (name: string) => boolean,
-): Decision {
-  const rulesThatHold = rules.filter(
-    (rule) => isSameConclusion(rule.conclusion, conclusion) && rule.premises.every(factHolds),
-  );
-  const hasReason = rulesThatHold.some((rule) => !rule.isVeto);
-  const hasVeto = rulesThatHold.some((rule) => rule.isVeto);
-  return { holds: hasReason && !hasVeto, rulesThatHold };
+  valueOfFact: (name: string) => T,
+  operations: BooleanOperations<T>,
+): Decision<T> {
+  const rulesOfConclusion: Rule[] = [];
+  const premisesOfRuleHold: T[] = [];
+  let someReasonHolds = operations.alwaysFalse;
+  let someVetoHolds = operations.alwaysFalse;
+  for (const rule of rules) {
+    if (!isSameConclusion(rule.conclusion, conclusion)) continue;
+    let allPremisesHold = operations.alwaysTrue;
+    for (const name of rule.premises) {
+      allPremisesHold = operations.and(allPremisesHold, valueOfFact(name));
+    }
+    rulesOfConclusion.push(rule);
+    premisesOfRuleHold.push(allPremisesHold);
+    if (rule.isVeto) {
+      someVetoHolds = operations.or(someVetoHolds, allPremisesHold);
+    } else {
+      someReasonHolds = operations.or(someReasonHolds, allPremisesHold);
+    }
+  }
+  return {
+    holds: operations.and(someReasonHolds, operations.not(someVetoHolds)),
+    rulesOfConclusion,
+    premisesOfRuleHold,
+  };
 }
 
 export function derivedFactNamesWithRule(rules: readonly Rule[]): Set<string> {
@@ -169,16 +210,20 @@ export function loadRuleSet(policy: Pick<Policy, 'rules' | 'baseFacts' | 'exclus
     for (const { name } of baseFacts) {
       if (factHolds(name)) verdict.factsThatHold.push(name);
     }
+    const decideAndRecordRules = (conclusion: Conclusion): boolean => {
+      const decision = decideConclusion(rules, conclusion, factHolds, BOOLEAN_OPERATIONS);
+      for (const [index, rule] of decision.rulesOfConclusion.entries()) {
+        if (decision.premisesOfRuleHold[index]) verdict.rulesThatHold.push(rule);
+      }
+      return decision.holds;
+    };
     for (const name of derivedFactNames) {
-      const decision = decideConclusion(rules, { kind: 'derived fact', name }, factHolds);
-      values.set(name, decision.holds);
-      if (decision.holds) verdict.factsThatHold.push(name);
-      verdict.rulesThatHold.push(...decision.rulesThatHold);
+      const holds = decideAndRecordRules({ kind: 'derived fact', name });
+      values.set(name, holds);
+      if (holds) verdict.factsThatHold.push(name);
     }
     for (const name of outputs) {
-      const decision = decideConclusion(rules, { kind: 'output', name }, factHolds);
-      if (decision.holds) verdict.outputsThatHold.push(name);
-      verdict.rulesThatHold.push(...decision.rulesThatHold);
+      if (decideAndRecordRules({ kind: 'output', name })) verdict.outputsThatHold.push(name);
     }
     return verdict;
   };

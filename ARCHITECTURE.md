@@ -123,16 +123,16 @@ and the comments in `src/rules/` use the terms with these meanings only.
 - **Plan that does not converge**: the outputs of the reconciler change
   when their own labels are applied. A run can stop after it changed the
   labels and before it closed the pull request, and the next run must
-  derive the same plan. For every combination of base facts the rule-set
-  check derives the plan. It then asks `planGivenLabels()` what the rules
-  plan once the labels of that plan are on the pull request, and it rejects
-  a combination for which the two plans differ. `planGivenLabels()`
-  evaluates the rule set after it has set two kinds of base facts. A
-  carried label is true when its label is among the labels that the caller
-  passes as `carriedLabels`, and false otherwise. A label age takes the
-  value that the caller returns for it. The check returns the value that
-  the label age has in the combination when the first plan has a label
-  whose age the fact measures, and false when the plan has none, because a
+  derive the same plan. The rule-set check rejects a rule set in which some
+  combination of base facts gives one plan and, once the labels of that
+  plan are on the pull request, another plan. `planGivenLabels()` says what
+  the rules plan once labels are on the pull request: it evaluates the rule
+  set after it has set two kinds of base facts. A carried label is true
+  when its label is among the labels that the caller passes as
+  `carriedLabels`, and false otherwise. A label age takes the value that
+  the caller returns for it. For the check, a label age keeps the value
+  that it has in the combination when the first plan has a label whose age
+  the fact measures, and it is false when the plan has none, because a
   label that is not on the pull request has no age. The JSON report of the
   `reconcile` command carries the base facts of every pull request, so that
   a program which compares the reports of shadow runs asks the same
@@ -140,10 +140,10 @@ and the comments in `src/rules/` use the terms with these meanings only.
   `label:stale` that names a derived fact which holds once the PR carries
   `stale` is rejected here, because one run would add the label and the
   next would remove it. A veto that names the carried label itself is
-  rejected before that, as a rule that reads an output. The check
-  enumerates only the outputs that depend on a label
-  age or on a carried label, and the labels that those facts read, because
-  no other output can differ between the two plans.
+  rejected before that, as a rule that reads an output. The check compares
+  only the outputs that depend on a label age or on a carried label, and
+  the labels that those facts read, because no other output can differ
+  between the two plans.
 - **Output that no person can clear**: an output that a person cannot stop
   from holding. The output holds for some values of the base facts that time
   changes, and with those values it holds whatever values the other base

@@ -2,7 +2,7 @@
 
 * **Status**: Draft
 * **Created**: 2026-11-21
-* **Last Updated**: 2026-12-15
+* **Last Updated**: 2026-12-17
 
 ---
 
@@ -193,7 +193,7 @@ The reconciler does four things in one run, and only the last one changes GitHub
 
 **Decision tables.** A fact for which no reason holds is false, so a missing rule is silent. A generator therefore writes, for each output, one row for each combination of the base facts that the output depends on. The tables are committed under [`docs/decision-tables/`](../decision-tables/README.md), and the reviewer of a new rule reads its consequences as a diff.
 
-**The rule-set check.** The check runs as a test and as the first step of `make build`, which builds the bundle of the action only from a rule set that passes. CI runs the tests, builds the bundle again and compares it with the committed one, so a PR with a rule set that fails the check does not merge. The check does not run when the reconciler loads: the rule set is a constant of the source, and the time of the check doubles with each base fact that the widest output depends on. A dependency cycle is still reported when the rule set loads, because the evaluator cannot order the derived facts of a rule set that has one. The check reports six kinds of defect:
+**The rule-set check.** The check runs as a test and as the first step of `make build`, which builds the bundle of the action only from a rule set that passes. CI runs the tests, builds the bundle again and compares it with the committed one, so a PR with a rule set that fails the check does not merge. The check does not run when the reconciler loads, because the rule set is a constant of the source, so the result of the check at build time holds for every run of the bundle. A dependency cycle is still reported when the rule set loads, because the evaluator cannot order the derived facts of a rule set that has one. The check reports six kinds of defect:
 
 - a dependency cycle;
 - a rule that reads an output;
@@ -202,7 +202,18 @@ The reconciler does four things in one run, and only the last one changes GitHub
 - a plan that differs when it is derived again after it was applied;
 - a rule that never holds.
 
-It finds them by a walk over what each rule reads and by the enumeration of the decision tables, which is a complete decision procedure at this size. To find a plan that differs after it was applied, the check sets each carried label to what the first plan applies and then derives the second plan. It compares the labels, the presence of the comment and the closing of the two plans. It does not cover the two decisions about the comment that read a label outside the rules of the outputs ("Rules that read a label of the reconciler").
+It finds the first two by a walk over what each rule reads. For the other four it builds a "reduced ordered binary decision diagram" [\[17\]](https://doi.org/10.1109/TC.1986.1676819) of each rule and of each conclusion. A conclusion holds when at least one of its reasons holds and none of its vetoes does, so it is one Boolean formula of the base facts. The diagram is a canonical form of that formula: two formulas are equal exactly when they have the same diagram, and a formula that holds for no combination of base facts has the diagram of "false". The check therefore answers each question for every combination of base facts without evaluating one:
+
+- Two outputs both hold for some combination when the diagram of "both hold" is not the diagram of "false".
+- A rule never holds when the diagram of "all of its premises hold" is the diagram of "false", and a conclusion never holds when its own diagram is.
+- No person can clear an output when the diagram of "the output holds for every value of the base facts that the author or a maintainer changes" is not the diagram of "false".
+- A plan differs after it was applied when the diagram of an output of the reconciler changes once every carried label is replaced by the diagram of its label and every label age by the diagram of "the age holds and the plan has a label that it measures".
+
+The time of the check follows the number of nodes in the diagrams and not the number of combinations. For some rule sets the number of nodes still doubles with each base fact. The diagrams of the rules and the conclusions of the policy had 226 nodes on 2026-12-17, when the policy had 29 base facts.
+
+The evaluator and the check take the condition under which a conclusion holds from one function, which the evaluator applies to booleans and the check to diagrams. The cost is that the evaluator calls a function for each Boolean operation: 100000 combinations of the base facts of the policy took 812 ms with the condition written for booleans and take 857 ms with the shared function. The check prints each violation from the verdict of the evaluator for one combination that a diagram names.
+
+The check compares the labels, the presence of the comment and the closing of the two plans. It does not cover the two decisions about the comment that read a label outside the rules of the outputs ("Rules that read a label of the reconciler").
 
 ### The run model
 
@@ -328,7 +339,7 @@ A stored state is also a second copy of the truth, and it goes wrong when an eve
 
 The alternative to prevention by construction is detection: rules assert arbitrary actions on an output, tests or an SMT solver find the conflicts, and priorities between rules resolve them. Detection finds a contradiction, or an oscillation between runs, only in the cases that it covers, and a priority is the imperative form coming back.
 
-This RFC recommends prevention, at the cost that the consequences of a rule are read from a generated table. A solver would earn its place if one output depended on more base facts than enumeration can cover. Authorization engines combine statements in the same way: in Cedar a `forbid` policy overrides every `permit` [\[12\]](https://docs.cedarpolicy.com/).
+This RFC recommends prevention, at the cost that the consequences of a rule are read from a generated table. The rule-set check answers its questions with decision diagrams and uses no solver. A solver would earn its place if the diagrams of a rule set grew too large to build. Authorization engines combine statements in the same way: in Cedar a `forbid` policy overrides every `permit` [\[12\]](https://docs.cedarpolicy.com/).
 
 ### TypeScript, not a rule language
 
@@ -338,7 +349,7 @@ Rego was tried on the same rules and is not used, for three reasons:
 
 - Its check at load time reported the dependency cycle and none of the other kinds of defect.
 - It rejected a combinator that is written once for all facts as recursion, so the reason-and-veto pattern had to be repeated on every fact.
-- It evaluated the enumeration more slowly than the TypeScript evaluator.
+- It evaluated every combination of the base facts of an output more slowly than the TypeScript evaluator.
 
 This RFC recommends TypeScript. A maintainer reads one language, and the rules are not recursive and nothing is searched for, so the design needs no inference engine. The cost is that the project owns the evaluator and the rule-set check.
 
@@ -457,3 +468,4 @@ Reverting the cutover PR is the rollback: the old workflows return and the recon
 14. [maintainer-tools ARCHITECTURE.md](https://github.com/jaegertracing/maintainer-tools/blob/main/ARCHITECTURE.md)
 15. [rustybot `issue-manager.yml`](https://github.com/yurishkuro/rustybot/blob/main/issue-manager.yml)
 16. [GitHub: Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+17. [R. E. Bryant, "Graph-Based Algorithms for Boolean Function Manipulation", IEEE Transactions on Computers, 1986](https://doi.org/10.1109/TC.1986.1676819)
