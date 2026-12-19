@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
+import { announcementMarker, LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
 import type { OwnedLabel } from '../rules/model.js';
 import { DEFAULT_POLICY_AGES } from '../types.js';
 import type { PullRequest } from '../types.js';
@@ -139,7 +139,7 @@ function notice(id: string, days: number): PullRequest['comments'][number] {
     author: 'github-actions',
     authorIsBot: true,
     createdAt: daysAgo(days),
-    body: `${LIFECYCLE_COMMENT_MARKER}\nAn earlier notice.`,
+    body: `${LIFECYCLE_COMMENT_MARKER}\nAn earlier notice.\n${announcementMarker('author_owes_issue')}`,
     isMinimized: false,
   };
 }
@@ -270,7 +270,12 @@ test('a run edits the comment for a problem that comes or goes on the same head 
   });
   const gitHub = new GitHubStandIn([pr]);
   await run(gitHub);
-  pr.mergeable = 'CONFLICTING';
+  pr.comments.push({
+    id: 'request',
+    author: 'maintainer',
+    authorIsBot: false,
+    createdAt: gitHub.now.toISOString(),
+  });
   await run(gitHub);
   assert.equal(
     pr.comments[0]!.body,
@@ -289,26 +294,59 @@ test('a run edits the comment for a problem that comes or goes on the same head 
 });
 
 test('a run edits the comment to the resolved text when nothing is wrong, and back when the problem returns on the same head commit', async () => {
-  const pr = pullRequest({ mergeable: 'CONFLICTING' });
+  const pr = pullRequest({
+    statusCheckRollup: 'FAILURE',
+    labels: ['changelog:bugfix-or-minor-feature'],
+  });
   const gitHub = new GitHubStandIn([pr]);
   await run(gitHub);
-  const noticeOfConflict = pr.comments[0]!.body;
-  pr.mergeable = 'MERGEABLE';
+  const noticeOfFailedChecks = pr.comments[0]!.body;
+  pr.statusCheckRollup = 'SUCCESS';
   await run(gitHub);
   assert.equal(pr.comments[0]!.body, `${RESOLVED_COMMENT_TEXT}\n${HEAD_COMMIT_MARKER}`);
   assert.equal(await run(gitHub), 0);
+  pr.statusCheckRollup = 'FAILURE';
+  await run(gitHub);
+
+  assert.equal(pr.comments[0]!.body, noticeOfFailedChecks);
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 create comment',
+    'edit comment IC_1_0',
+    'edit comment IC_1_0',
+  ]);
+});
+
+test('a conflict that appears on the head commit of the comment gets a new comment once, and the comment that names it is edited', async () => {
+  const pr = pullRequest({
+    statusCheckRollup: 'FAILURE',
+    labels: ['changelog:bugfix-or-minor-feature'],
+  });
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  pr.mergeable = 'CONFLICTING';
+  await run(gitHub);
+  assert.equal(await run(gitHub), 0);
+  pr.statusCheckRollup = 'SUCCESS';
+  await run(gitHub);
+  pr.mergeable = 'MERGEABLE';
+  await run(gitHub);
+  assert.equal(pr.comments[1]!.body, `${RESOLVED_COMMENT_TEXT}\n${HEAD_COMMIT_MARKER}`);
   pr.mergeable = 'CONFLICTING';
   await run(gitHub);
 
-  assert.equal(pr.comments[0]!.body, noticeOfConflict);
   assert.deepEqual(gitHub.changesReceived, [
+    '#1 create comment',
     '#1 add label waiting-for-author',
     '#1 create comment',
+    'minimize comment IC_1_0',
+    'edit comment IC_1_1',
     '#1 remove label waiting-for-author',
-    'edit comment IC_1_0',
+    'edit comment IC_1_1',
     '#1 add label waiting-for-author',
-    'edit comment IC_1_0',
+    '#1 create comment',
+    'minimize comment IC_1_1',
   ]);
+  assert.equal(await run(gitHub), 0);
 });
 
 test('a run after a push that left the pull request without a problem posts no comment, and a problem that appears on the pushed commit gets a new comment', async () => {
@@ -329,6 +367,163 @@ test('a run after a push that left the pull request without a problem posts no c
     '#1 remove label waiting-for-author',
     'edit comment IC_1_0',
     '#1 add label waiting-for-author',
+    '#1 create comment',
+    'minimize comment IC_1_0',
+  ]);
+  assert.equal(await run(gitHub), 0);
+});
+
+test('an issue that the author comes to owe on the head commit of the comment gets a new comment once, and the comment that names it is edited', async () => {
+  const pr = pullRequest({ mergeable: 'CONFLICTING' });
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  // The linked issue loses `help wanted`.
+  pr.linkedIssues = [unapprovedIssue];
+  await run(gitHub);
+  assert.ok(pr.comments[1]!.body!.includes(announcementMarker('author_owes_issue')));
+  assert.equal(await run(gitHub), 0);
+  pr.mergeable = 'MERGEABLE';
+  await run(gitHub);
+
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 add label waiting-for-author',
+    '#1 create comment',
+    '#1 add label unapproved-issue',
+    '#1 create comment',
+    'minimize comment IC_1_0',
+    'edit comment IC_1_1',
+  ]);
+  assert.equal(await run(gitHub), 0);
+});
+
+test('a push that leaves an owed issue gets one new comment that names the issue, and the later runs edit it', async () => {
+  const pr = pullRequest(withoutIssue);
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  pr.commits = afterPush(pr).commits;
+  await run(gitHub);
+  assert.ok(pr.comments[1]!.body!.includes(announcementMarker('author_owes_issue')));
+  assert.equal(await run(gitHub), 0);
+  // The author links an issue that no maintainer approved.
+  pr.linkedIssues = [unapprovedIssue];
+  await run(gitHub);
+
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 add label missing-issue',
+    '#1 add label waiting-for-author',
+    '#1 create comment',
+    '#1 create comment',
+    'minimize comment IC_1_0',
+    '#1 add label unapproved-issue',
+    '#1 remove label missing-issue',
+    'edit comment IC_1_1',
+  ]);
+  assert.equal(await run(gitHub), 0);
+});
+
+test('a run after a push posts no comment while the mergeable state is unknown, and the next run posts one comment that names the conflict', async () => {
+  const pr = pullRequest(withoutIssue);
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  pr.commits = afterPush(pr).commits;
+  pr.mergeable = 'UNKNOWN';
+  assert.equal(await run(gitHub), 0);
+  pr.mergeable = 'CONFLICTING';
+  await run(gitHub);
+  assert.ok(pr.comments[1]!.body!.includes(announcementMarker('merge_conflict')));
+
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 add label missing-issue',
+    '#1 add label waiting-for-author',
+    '#1 create comment',
+    '#1 create comment',
+    'minimize comment IC_1_0',
+  ]);
+  assert.equal(await run(gitHub), 0);
+});
+
+test('a run adds stale without a comment while the mergeable state is unknown, and the next run posts the new comment', async () => {
+  const pr = pullRequest({
+    statusCheckRollup: 'FAILURE',
+    labels: ['changelog:bugfix-or-minor-feature'],
+  });
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  gitHub.now = new Date(NOW.getTime() + 14 * 24 * 60 * 60 * 1000);
+  pr.mergeable = 'UNKNOWN';
+  await run(gitHub);
+  assert.deepEqual(pr.labels, ['changelog:bugfix-or-minor-feature', 'stale']);
+  assert.equal(pr.comments.length, 1);
+  assert.equal(await run(gitHub), 0);
+  pr.mergeable = 'MERGEABLE';
+  await run(gitHub);
+
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 create comment',
+    '#1 add label stale',
+    '#1 create comment',
+    'minimize comment IC_1_0',
+  ]);
+  assert.equal(await run(gitHub), 0);
+});
+
+test('a comment that the reconciler posted 30 seconds before stale is no notice of stale, so the run that knows the mergeable state posts a new comment', async () => {
+  const secondsAfterNow = (seconds: number): Date => new Date(NOW.getTime() + seconds * 1000);
+  const pushedAt = new Date(secondsAfterNow(30).getTime() - 14 * 24 * 60 * 60 * 1000);
+  const pr = pullRequest({
+    createdAt: pushedAt.toISOString(),
+    commits: [{ ...pullRequest().commits[0]!, committedDate: pushedAt.toISOString() }],
+    statusCheckRollup: 'FAILURE',
+    labels: ['changelog:bugfix-or-minor-feature'],
+  });
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  gitHub.now = secondsAfterNow(30);
+  pr.mergeable = 'UNKNOWN';
+  await run(gitHub);
+  gitHub.now = secondsAfterNow(40);
+  pr.mergeable = 'MERGEABLE';
+  await run(gitHub);
+
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 create comment',
+    '#1 add label stale',
+    '#1 create comment',
+    'minimize comment IC_1_0',
+  ]);
+  assert.equal(await run(gitHub), 0);
+});
+
+test('stale that leaves the plan takes its name out of the comment by an edit, so stale that returns gets a new comment', async () => {
+  const daysAfterNow = (days: number): Date => new Date(NOW.getTime() + days * 24 * 60 * 60 * 1000);
+  const pr = pullRequest({
+    ...quietFor(30),
+    statusCheckRollup: 'FAILURE',
+    labels: ['changelog:bugfix-or-minor-feature'],
+  });
+  const gitHub = new GitHubStandIn([pr]);
+  await run(gitHub);
+  assert.ok(pr.comments[0]!.body!.includes(announcementMarker('label:stale')));
+  gitHub.now = daysAfterNow(1);
+  pr.comments.push({
+    id: 'IC_of_author',
+    author: 'contributor',
+    authorIsBot: false,
+    createdAt: gitHub.now.toISOString(),
+    body: 'Ping.',
+    isMinimized: false,
+  });
+  await run(gitHub);
+  assert.ok(!pr.comments[0]!.body!.includes(announcementMarker('label:stale')));
+  gitHub.now = daysAfterNow(16);
+  await run(gitHub);
+
+  assert.deepEqual(gitHub.changesReceived, [
+    '#1 add label stale',
+    '#1 create comment',
+    '#1 remove label stale',
+    'edit comment IC_1_0',
+    '#1 add label stale',
     '#1 create comment',
     'minimize comment IC_1_0',
   ]);

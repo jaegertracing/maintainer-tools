@@ -68,6 +68,17 @@ and the comments in `src/rules/` use the terms with these meanings only.
 - **Notice form**: the only form of rule that may read a label age: a
   reason that has a fact beside the age that reads no label of the
   reconciler.
+- **Label with a notice period**: a label of the reconciler whose age a
+  label age measures. Such a label announces the closing, so a run posts a
+  new comment for one that the newest comment of the reconciler does not
+  name.
+- **Fact that only the comment announces** (`isAnnouncedOnlyByComment`):
+  a base fact or a derived fact that can start to hold while the head
+  commit of the pull request stays, without a notification of GitHub to
+  the author. The policy declares it on the fact, and the rule set lists
+  the names as `namesOfFactsAnnouncedOnlyByComment`. A run posts a new
+  comment for such a fact when the newest comment of the reconciler does
+  not name it.
 - **Carried label**: a base fact that holds when a pull request carries one
   given label of the reconciler at the time of the run. `policy.labelCarried()`
   creates it for the output of the label. Only a reason for that label may
@@ -687,6 +698,12 @@ with `reconcile --write`.
   When `resolved_comment_withheld` holds, which the `Plan` carries as
   `isResolvedCommentWithheld`, it makes no change to the comments. The
   JSON report has no field for `isResolvedCommentWithheld`.
+- **Withheld comment.** Case 3 of "The comment" in
+  [RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md#the-comment)
+  says what `changesOf()` does with the comment when
+  `new_comment_withheld` holds, which the `Plan` carries as
+  `isNewCommentWithheld`. The labels of the plan are still among the
+  changes.
 - **Apply.** `applyChanges()` in `reconciler/apply.ts` makes the changes
   through a `ChangeWriter`, one PR after the other, with a pause after each
   change. A change that GitHub refuses ends the run, and the next run
@@ -706,9 +723,12 @@ A comment of the reconciler carries a hidden marker, `commitMarker()` in
 run that posted the comment, or, for a comment posted without a marker,
 in the first run that edited it. A later run sees a push by that marker,
 without stored state.
-The author counts as told about a label
-when a policy comment is newer than the label, which is why a PR carries
-its label events. `policy-comments.ts` recognizes a policy comment: one
+A comment also names, with `announcementMarker()`, each fact that leads
+to it and that only the comment announces, and each label with a notice
+period that the plan of its run has. "The comment" in
+[RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md#the-comment)
+says how a later run reads these names.
+`policy-comments.ts` recognizes a policy comment: one
 with the marker of the reconciler, one with the marker of a replaced
 action, or a comment of the bot of GitHub Actions with a phrase of the
 quota workflow or of `actions/stale`.

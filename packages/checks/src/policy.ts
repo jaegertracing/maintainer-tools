@@ -70,6 +70,9 @@ export const labelOnlyFailure = policy.baseFact('label_only_failure', labelOnlyF
 });
 export const mergeConflict = policy.baseFact('merge_conflict', mergeConflictPredicate, {
   changedBy: 'author',
+  // A merge into the base branch starts a conflict, and GitHub notifies the
+  // author of neither.
+  isAnnouncedOnlyByComment: true,
   description: 'The branch of the pull request has a conflict with its base branch.',
 });
 const overQuota = policy.baseFact('over_quota', overQuotaPredicate, {
@@ -237,8 +240,10 @@ const authorOwesPush = policy
   .when(dcoMissing)
   .unless(authorIsDependencyBot);
 
+// GitHub notifies the author of none of the changes that make the author
+// owe an issue on an unchanged head commit.
 export const authorOwesIssue = policy
-  .derivedFact('author_owes_issue')
+  .derivedFact('author_owes_issue', { isAnnouncedOnlyByComment: true })
   .when(needsIssue)
   .unless(maintainerTookPart)
   .unless(hasChangelogLabel);
@@ -305,6 +310,11 @@ export const commentEditWithheld = policy
   .derivedFact('comment_edit_withheld')
   .when(mergeableUnknown)
   .when(rollupPending);
+
+// GitHub computes the mergeable state shortly after a run asks for it, and
+// it bounds no time for a pending rollup, so only the first withholds a new
+// comment.
+export const newCommentWithheld = policy.derivedFact('new_comment_withheld').when(mergeableUnknown);
 
 policy.comment
   .when(blocked)

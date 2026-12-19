@@ -251,6 +251,10 @@ function rulesListing(ruleSet: RuleSet): string {
     '',
     ...ruleLinesOf('derived fact'),
     '',
+    `GitHub does not notify the author when one of the following facts starts to hold while the head commit of the pull request stays. Only the comment of the reconciler announces such a fact, so a run posts a new comment for one that its newest comment does not name: ${ruleSet.namesOfFactsAnnouncedOnlyByComment
+      .map((name) => `\`${name}\``)
+      .join(', ')}.`,
+    '',
     '## Rules of the outputs',
     '',
     'An output is a decision that one tool acts on, and its rules decide it as the rules of a derived fact do. The [decision table](README.md) of an output shows the result of its rules for each combination of base facts.',

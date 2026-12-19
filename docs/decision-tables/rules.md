@@ -86,6 +86,9 @@ A derived fact holds when one of its reasons, written `… ⇒ fact`, holds and 
 - `author_is_dependency_bot ⇒ resolved_comment_withheld`
 - `mergeable_unknown ⇒ comment_edit_withheld`
 - `rollup_pending ⇒ comment_edit_withheld`
+- `mergeable_unknown ⇒ new_comment_withheld`
+
+GitHub does not notify the author when one of the following facts starts to hold while the head commit of the pull request stays. Only the comment of the reconciler announces such a fact, so a run posts a new comment for one that its newest comment does not name: `merge_conflict`, `author_owes_issue`.
 
 ## Rules of the outputs
 
