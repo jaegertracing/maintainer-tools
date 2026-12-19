@@ -10,10 +10,10 @@ The changes that the runs after the first run of each pull request would have ma
 | --- | --- | --- |
 | add label | 2 on 2 pull request(s) | 3 on 2 pull request(s) |
 | remove label | 2 on 2 pull request(s) | 1 on 1 pull request(s) |
-| create comment | 0 on 0 pull request(s) | 4 on 4 pull request(s) |
+| create comment | 0 on 0 pull request(s) | 3 on 3 pull request(s) |
 | edit comment | 4 on 2 pull request(s) | 2 on 2 pull request(s) |
-| close | 0 on 0 pull request(s) | 2 on 2 pull request(s) |
-| any | 8 on 2 pull request(s) | 12 on 4 pull request(s) |
+| close | 0 on 0 pull request(s) | 1 on 1 pull request(s) |
+| any | 8 on 2 pull request(s) | 10 on 4 pull request(s) |
 
 In 0 run(s) of 0 pull request(s) an edit of the comment cannot be counted. The report of such a run or of an earlier run plans other labels or another closing than a run in write mode, so the reports do not give the two texts of the comment to compare.
 
@@ -65,11 +65,9 @@ Findings:
 
 ## example/repo#8
 
-- 2026-06-30T12:00:00.000Z: labels `stale`, `waiting-for-author`; a comment
-- 2026-06-30T14:00:00.000Z: labels `stale`, `waiting-for-author`; a comment with another text
-- 2026-07-07T12:00:00.000Z: labels `stale`, `waiting-for-author`; a new comment; closing
+- 2026-06-30T12:00:00.000Z: labels `waiting-for-author`; a comment
+- 2026-06-30T14:00:00.000Z: labels `waiting-for-author`; a comment with another text
 
 Findings:
 
 - A run in write mode would have changed the labels or the comment at 2026-06-30T14:00:00.000Z, and `updatedAt` and the head commit of the pull request did not change.
-- A run in write mode would have closed the pull request at 2026-07-07T12:00:00.000Z, with `stale` planned since 2026-06-30T12:00:00.000Z.

@@ -39,6 +39,9 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
 - `author_is_dependency_bot ⇒ not author_owes_reply`
+- `merge_conflict ⇒ author_owes_push_that_passes_turn`
+- `dco_missing ⇒ author_owes_push_that_passes_turn`
+- `author_is_dependency_bot ⇒ not author_owes_push_that_passes_turn`
 - `needs_issue ⇒ author_owes_issue`
 - `maintainer_took_part ⇒ not author_owes_issue`
 - `has_changelog_label ⇒ not author_owes_issue`
@@ -46,7 +49,6 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `author_owes_issue ⇒ authors_turn`
 - `is_duplicate ⇒ authors_turn`
 - `over_quota ⇒ authors_turn`
-- `merge_conflict ⇒ authors_turn`
-- `dco_missing ⇒ authors_turn`
+- `author_owes_push_that_passes_turn ⇒ authors_turn`
 - `author_is_dependency_bot ⇒ not authors_turn`
 - `waiting_for_author_label ∧ mergeable_unknown ⇒ waiting_for_author_kept_while_unsettled`

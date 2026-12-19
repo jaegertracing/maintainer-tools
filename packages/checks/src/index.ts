@@ -43,6 +43,7 @@ export {
   unresolvedFromReviewer,
 } from './policy.js';
 export {
+  labelsWithNoticePeriodOf,
   planGivenLabels,
   plannedOutputsOf,
   supportingFacts,

@@ -34,9 +34,10 @@ A predicate reads the pull request and decides whether a base fact holds. The la
 | `no_tests_for_code_change` | The pull request changes source files and no test file, and it carries none of the labels `docs`, `documentation`, `ci`, `trivial` and `chore`. | author |
 | `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is, GitHub Copilot included. | author |
 | `resolved_without_reply` | The author resolved a review thread without a reply to the last comment of the reviewer in it. | author |
+| `waiting_for_author_label` | The pull request carries the `waiting-for-author` label. | maintainer |
+| `waiting_for_author_label_old` | The pull request has carried `waiting-for-author` without a break for at least the days of the `idleNoticeDays` age. | time |
 | `stale_label` | The pull request carries the `stale` label. | maintainer |
 | `stale_label_old` | The pull request has carried `stale` without a break for at least the days of the `idleCloseDays` age. | time |
-| `waiting_for_author_label` | The pull request carries the `waiting-for-author` label. | maintainer |
 
 ## Rules of the derived facts
 
@@ -54,17 +55,28 @@ A derived fact holds when one of its reasons, written `… ⇒ fact`, holds and 
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
 - `author_is_dependency_bot ⇒ not author_owes_reply`
+- `merge_conflict ⇒ author_owes_push_that_passes_turn`
+- `dco_missing ⇒ author_owes_push_that_passes_turn`
+- `author_is_dependency_bot ⇒ not author_owes_push_that_passes_turn`
 - `rollup_failing ∧ has_changelog_label ⇒ author_owes_push`
-- `merge_conflict ⇒ author_owes_push`
-- `dco_missing ⇒ author_owes_push`
+- `author_owes_push_that_passes_turn ⇒ author_owes_push`
 - `author_is_dependency_bot ⇒ not author_owes_push`
 - `needs_issue ⇒ author_owes_issue`
 - `maintainer_took_part ⇒ not author_owes_issue`
 - `has_changelog_label ⇒ not author_owes_issue`
-- `quiet ∧ author_owes_reply ⇒ idle`
-- `quiet ∧ author_owes_issue ⇒ idle`
-- `quiet ∧ author_owes_push ⇒ idle`
+- `author_owes_reply ⇒ authors_turn`
+- `author_owes_issue ⇒ authors_turn`
+- `is_duplicate ⇒ authors_turn`
+- `over_quota ⇒ authors_turn`
+- `author_owes_push_that_passes_turn ⇒ authors_turn`
+- `author_is_dependency_bot ⇒ not authors_turn`
+- `waiting_for_author_label ∧ mergeable_unknown ⇒ waiting_for_author_kept_while_unsettled`
+- `quiet ∧ author_owes_reply ∧ waiting_for_author_label_old ⇒ idle`
+- `quiet ∧ author_owes_issue ∧ waiting_for_author_label_old ⇒ idle`
+- `quiet ∧ author_owes_push_that_passes_turn ∧ waiting_for_author_label_old ⇒ idle`
+- `quiet ∧ rollup_failing ∧ has_changelog_label ⇒ idle`
 - `do_not_expire ⇒ not idle`
+- `author_is_dependency_bot ⇒ not idle`
 - `quiet ∧ stale_label ∧ mergeable_unknown ⇒ stale_kept_while_unsettled`
 - `quiet ∧ stale_label ∧ rollup_pending ⇒ stale_kept_while_unsettled`
 - `do_not_expire ⇒ not stale_kept_while_unsettled`
@@ -72,14 +84,6 @@ A derived fact holds when one of its reasons, written `… ⇒ fact`, holds and 
 - `needs_issue ⇒ blocked`
 - `is_duplicate ⇒ blocked`
 - `over_quota ⇒ blocked`
-- `author_owes_reply ⇒ authors_turn`
-- `author_owes_issue ⇒ authors_turn`
-- `is_duplicate ⇒ authors_turn`
-- `over_quota ⇒ authors_turn`
-- `merge_conflict ⇒ authors_turn`
-- `dco_missing ⇒ authors_turn`
-- `author_is_dependency_bot ⇒ not authors_turn`
-- `waiting_for_author_label ∧ mergeable_unknown ⇒ waiting_for_author_kept_while_unsettled`
 - `stale_kept_while_unsettled ⇒ resolved_comment_withheld`
 - `waiting_for_author_kept_while_unsettled ⇒ resolved_comment_withheld`
 - `rollup_pending ⇒ resolved_comment_withheld`
@@ -99,10 +103,10 @@ An output is a decision that one tool acts on, and its rules decide it as the ru
 - `needs_issue ∧ links_open_issue ⇒ label:unapproved-issue`
 - `over_quota ⇒ label:pr-quota-reached`
 - `is_duplicate ⇒ label:duplicate`
-- `idle ⇒ label:stale`
-- `stale_kept_while_unsettled ⇒ label:stale`
 - `authors_turn ⇒ label:waiting-for-author`
 - `waiting_for_author_kept_while_unsettled ⇒ label:waiting-for-author`
+- `idle ⇒ label:stale`
+- `stale_kept_while_unsettled ⇒ label:stale`
 - `blocked ⇒ comment`
 - `idle ⇒ comment`
 - `authors_turn ⇒ comment`

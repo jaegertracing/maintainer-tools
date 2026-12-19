@@ -233,11 +233,16 @@ const authorOwesReply = policy
   .when(unresolvedFromReviewer)
   .unless(authorIsDependencyBot);
 
+const authorOwesPushThatPassesTurn = policy
+  .derivedFact('author_owes_push_that_passes_turn')
+  .when(mergeConflict)
+  .when(dcoMissing)
+  .unless(authorIsDependencyBot);
+
 const authorOwesPush = policy
   .derivedFact('author_owes_push')
   .when(rollupFailing, hasChangelogLabel)
-  .when(mergeConflict)
-  .when(dcoMissing)
+  .when(authorOwesPushThatPassesTurn)
   .unless(authorIsDependencyBot);
 
 // GitHub notifies the author of none of the changes that make the author
@@ -248,12 +253,39 @@ export const authorOwesIssue = policy
   .unless(maintainerTookPart)
   .unless(hasChangelogLabel);
 
+export const authorsTurn = policy
+  .derivedFact('authors_turn')
+  .when(authorOwesReply)
+  .when(authorOwesIssue)
+  .when(isDuplicate)
+  .when(overQuota)
+  .when(authorOwesPushThatPassesTurn)
+  .unless(authorIsDependencyBot);
+const waitingForAuthorLabelOutput = policy.label('waiting-for-author').when(authorsTurn);
+const waitingForAuthorLabel = policy.labelCarried('waiting_for_author_label', {
+  of: waitingForAuthorLabelOutput,
+});
+// A conflict is the one reason of the label that GitHub can leave unsettled.
+const waitingForAuthorKeptWhileUnsettled = policy
+  .derivedFact('waiting_for_author_kept_while_unsettled')
+  .when(waitingForAuthorLabel, mergeableUnknown);
+waitingForAuthorLabelOutput.when(waitingForAuthorKeptWhileUnsettled);
+
+// GitHub dates neither a conflict nor the start of the turn of the author,
+// so the label dates the day from which the author has owed something.
+const waitingForAuthorLabelOld = policy.labelAge('waiting_for_author_label_old', {
+  of: [waitingForAuthorLabelOutput],
+  age: 'idleNoticeDays',
+});
+
 export const idle = policy
   .derivedFact('idle')
-  .when(quiet, authorOwesReply)
-  .when(quiet, authorOwesIssue)
-  .when(quiet, authorOwesPush)
-  .unless(doNotExpire);
+  .when(quiet, authorOwesReply, waitingForAuthorLabelOld)
+  .when(quiet, authorOwesIssue, waitingForAuthorLabelOld)
+  .when(quiet, authorOwesPushThatPassesTurn, waitingForAuthorLabelOld)
+  .when(quiet, rollupFailing, hasChangelogLabel)
+  .unless(doNotExpire)
+  .unless(authorIsDependencyBot);
 
 const staleLabelOutput = policy.label('stale').when(idle);
 const staleLabel = policy.labelCarried('stale_label', { of: staleLabelOutput });
@@ -275,25 +307,6 @@ export const blocked = policy
   .when(needsIssue)
   .when(isDuplicate)
   .when(overQuota);
-
-export const authorsTurn = policy
-  .derivedFact('authors_turn')
-  .when(authorOwesReply)
-  .when(authorOwesIssue)
-  .when(isDuplicate)
-  .when(overQuota)
-  .when(mergeConflict)
-  .when(dcoMissing)
-  .unless(authorIsDependencyBot);
-const waitingForAuthorLabelOutput = policy.label('waiting-for-author').when(authorsTurn);
-const waitingForAuthorLabel = policy.labelCarried('waiting_for_author_label', {
-  of: waitingForAuthorLabelOutput,
-});
-// A conflict is the one reason of the label that GitHub can leave unsettled.
-const waitingForAuthorKeptWhileUnsettled = policy
-  .derivedFact('waiting_for_author_kept_while_unsettled')
-  .when(waitingForAuthorLabel, mergeableUnknown);
-waitingForAuthorLabelOutput.when(waitingForAuthorKeptWhileUnsettled);
 
 // A run edits its comment to say that everything is resolved when the plan
 // has no comment. The plan for the pull request of a dependency bot never

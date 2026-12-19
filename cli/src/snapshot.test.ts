@@ -15,7 +15,7 @@ import {
 import { openCache } from '@jaegertracing/maintainer-tools-checks/cache';
 
 import {
-  carrying,
+  carryingFor,
   daysAgo,
   NOW,
   pullRequest as lifecyclePullRequest,
@@ -311,7 +311,7 @@ test('while no permission changes, a run from an empty cache, a run from a cache
 const expiredPullRequest = lifecyclePullRequest({
   linkedIssues: [],
   ...quietFor(30),
-  ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
+  ...carryingFor({ 'missing-issue': 22, stale: 8, 'waiting-for-author': 22 }),
 });
 
 function githubWithExpiredPullRequest(onGitHub: {

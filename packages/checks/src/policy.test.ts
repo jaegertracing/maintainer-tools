@@ -21,3 +21,13 @@ test('the label age of `stale` carries the idleCloseDays of the run as its days'
   const staleLabelOld = ruleSet.baseFacts.find(({ name }) => name === 'stale_label_old')!;
   assert.equal(daysOfLabelAge(staleLabelOld, { idleNoticeDays: 30, idleCloseDays: 10 }), 10);
 });
+
+test('the label age of `waiting-for-author` carries the idleNoticeDays of the run as its days', () => {
+  const waitingForAuthorLabelOld = ruleSet.baseFacts.find(
+    ({ name }) => name === 'waiting_for_author_label_old',
+  )!;
+  assert.equal(
+    daysOfLabelAge(waitingForAuthorLabelOld, { idleNoticeDays: 30, idleCloseDays: 10 }),
+    30,
+  );
+});

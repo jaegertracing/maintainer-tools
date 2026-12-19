@@ -6,6 +6,7 @@ import type { PullRequest, PredicateContext } from '../types.js';
 import {
   isSameConclusion,
   labelOutputName,
+  labelsOfLabelAge,
   OutputName,
   OWNED_LABELS,
   premiseText,
@@ -147,6 +148,53 @@ export function derivedFactNamesWithRule(rules: readonly Rule[]): Set<string> {
     rules
       .filter((rule) => rule.conclusion.kind === 'derived fact')
       .map((rule) => rule.conclusion.name),
+  );
+}
+
+// The base facts that a conclusion depends on through its rules and the
+// rules of the derived facts that they read.
+export function baseFactsAffecting(rules: readonly Rule[], conclusion: Conclusion): string[] {
+  const derivedFactNames = derivedFactNamesWithRule(rules);
+  const baseFactNames = new Set<string>();
+  const visitedDerivedFactNames = new Set<string>();
+  const visitConclusion = (conclusionToVisit: Conclusion): void => {
+    for (const rule of rules.filter((candidate) =>
+      isSameConclusion(candidate.conclusion, conclusionToVisit),
+    )) {
+      for (const premise of rule.premises) {
+        if (!derivedFactNames.has(premise)) {
+          baseFactNames.add(premise);
+        } else if (!visitedDerivedFactNames.has(premise)) {
+          visitedDerivedFactNames.add(premise);
+          visitConclusion({ kind: 'derived fact', name: premise });
+        }
+      }
+    }
+  };
+  visitConclusion(conclusion);
+  return [...baseFactNames];
+}
+
+// The labels that start a notice period: the closing depends on the age of
+// such a label, and no rule of a label reads that age. When a rule of a
+// label reads a label age, that age only brings the label whose rule reads
+// the age, and the label whose age is read starts no notice period.
+export function labelsWithNoticePeriodOf({
+  rules,
+  baseFacts,
+}: Pick<RuleSet, 'rules' | 'baseFacts'>): ReadonlySet<OwnedLabel> {
+  const namesAffecting = (name: OutputName): string[] =>
+    baseFactsAffecting(rules, { kind: 'output', name });
+  const namesAffectingClosing = namesAffecting(OutputName.Close);
+  const namesAffectingLabel = OWNED_LABELS.flatMap((label) =>
+    namesAffecting(labelOutputName(label)),
+  );
+  return new Set(
+    baseFacts
+      .filter(
+        ({ name }) => namesAffectingClosing.includes(name) && !namesAffectingLabel.includes(name),
+      )
+      .flatMap(labelsOfLabelAge),
   );
 }
 

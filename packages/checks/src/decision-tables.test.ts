@@ -12,11 +12,11 @@ import { fileURLToPath } from 'node:url';
 import { ruleSet as checksRuleSet } from './policy.js';
 import { ALWAYS_FALSE, ALWAYS_TRUE, isTerminal } from './rules/decision-diagram.js';
 import type { DecisionDiagrams, Diagram } from './rules/decision-diagram.js';
-import { loadRuleSet } from './rules/evaluate.js';
+import { baseFactsAffecting, loadRuleSet } from './rules/evaluate.js';
 import type { BaseFacts, RuleSet } from './rules/evaluate.js';
 import { isSameConclusion, OutputName, Policy, premiseText, ruleText } from './rules/model.js';
 import type { Conclusion, Rule } from './rules/model.js';
-import { baseFactsAffecting, RuleSetDiagrams } from './rules/rule-set-check.js';
+import { RuleSetDiagrams } from './rules/rule-set-check.js';
 
 const DECISION_TABLES_DIRECTORY = fileURLToPath(
   new URL('../../../docs/decision-tables/', import.meta.url),

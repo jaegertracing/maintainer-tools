@@ -79,10 +79,23 @@ export function quietFor(days: number): Partial<PullRequest> {
   };
 }
 
+// The labels of a pull request that has carried each of them for the days
+// that `daysByLabel` gives for it.
+export function carryingFor(
+  daysByLabel: Partial<Record<OwnedLabel, number>>,
+): Partial<PullRequest> {
+  const labels = Object.keys(daysByLabel) as OwnedLabel[];
+  return {
+    labels,
+    labelEvents: labels.map((label) => ({
+      label,
+      event: 'labeled',
+      at: daysAgo(daysByLabel[label]!),
+    })),
+  };
+}
+
 // The labels of a pull request that has carried each of them for `days`.
 export function carrying(days: number, ...labels: OwnedLabel[]): Partial<PullRequest> {
-  return {
-    labels: [...labels],
-    labelEvents: labels.map((label) => ({ label, event: 'labeled', at: daysAgo(days) })),
-  };
+  return carryingFor(Object.fromEntries(labels.map((label) => [label, days])));
 }

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { loadRuleSet } from './evaluate.js';
+import { baseFactsAffecting, loadRuleSet } from './evaluate.js';
 import { Policy } from './model.js';
-import { assertRuleSetIsValid, baseFactsAffecting } from './rule-set-check.js';
+import { assertRuleSetIsValid } from './rule-set-check.js';
 import { InvalidRuleSetError } from './violations.js';
 import type { RuleSetViolationKind } from './violations.js';
 

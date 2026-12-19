@@ -3,10 +3,18 @@ import test from 'node:test';
 
 import { ruleSet } from '../policy.js';
 import { planGivenLabels } from '../rules/evaluate.js';
+import { labelsOfLabelAge } from '../rules/model.js';
 import type { OwnedLabel } from '../rules/model.js';
 import { DEFAULT_POLICY_AGES } from '../types.js';
 import type { PullRequest, RepositoryPermission } from '../types.js';
-import { approvedIssue, carrying, NOW, pullRequest, quietFor } from './pull-request-fixture.js';
+import {
+  approvedIssue,
+  carrying,
+  carryingFor,
+  NOW,
+  pullRequest,
+  quietFor,
+} from './pull-request-fixture.js';
 import { reconcile, reconcileBeforeWrite } from './reconcile.js';
 import type { Reconciliation } from './reconcile.js';
 
@@ -20,15 +28,15 @@ function reconciliationOf(pr: PullRequest): Reconciliation {
 }
 
 // Each case asks `planGivenLabels()` what the rules plan for `pr` once the
-// labels `carriedLabels` are on it, and `isLabelOld` is the value of every label
-// age. No pull request of the cases carries a label itself, as in a run in
-// shadow mode.
+// labels `carriedLabels` are on it, and the label age of each label of
+// `oldLabels` holds. No pull request of the cases carries a label itself, as
+// in a run in shadow mode.
 const BOTH_KEPT_LABELS: OwnedLabel[] = ['stale', 'waiting-for-author'];
 const casesOfPlanGivenLabels: {
   name: string;
   pr: PullRequest;
   carriedLabels: OwnedLabel[];
-  isLabelOld: boolean;
+  oldLabels: OwnedLabel[];
   labels: OwnedLabel[];
   hasComment: boolean;
   shouldClose: boolean;
@@ -37,7 +45,7 @@ const casesOfPlanGivenLabels: {
     name: 'a pull request whose inputs GitHub has settled keeps no label that it carries',
     pr: pullRequest(quietFor(30)),
     carriedLabels: BOTH_KEPT_LABELS,
-    isLabelOld: true,
+    oldLabels: BOTH_KEPT_LABELS,
     labels: [],
     hasComment: false,
     shouldClose: false,
@@ -46,7 +54,7 @@ const casesOfPlanGivenLabels: {
     name: 'a quiet pull request gets no stale under an unknown mergeable state while it carries none',
     pr: pullRequest({ ...quietFor(30), mergeable: 'UNKNOWN' }),
     carriedLabels: [],
-    isLabelOld: false,
+    oldLabels: [],
     labels: [],
     hasComment: false,
     shouldClose: false,
@@ -55,7 +63,7 @@ const casesOfPlanGivenLabels: {
     name: 'a quiet pull request keeps stale under an unknown mergeable state once it carries it',
     pr: pullRequest({ ...quietFor(30), mergeable: 'UNKNOWN' }),
     carriedLabels: ['stale'],
-    isLabelOld: false,
+    oldLabels: [],
     labels: ['stale'],
     hasComment: false,
     shouldClose: false,
@@ -64,7 +72,7 @@ const casesOfPlanGivenLabels: {
     name: 'a stale that is only kept closes nothing and has no comment, however old it is',
     pr: pullRequest({ ...quietFor(30), mergeable: 'UNKNOWN' }),
     carriedLabels: ['stale'],
-    isLabelOld: true,
+    oldLabels: BOTH_KEPT_LABELS,
     labels: ['stale'],
     hasComment: false,
     shouldClose: false,
@@ -73,7 +81,7 @@ const casesOfPlanGivenLabels: {
     name: 'a quiet pull request keeps both labels under an unknown mergeable state',
     pr: pullRequest({ ...quietFor(30), mergeable: 'UNKNOWN' }),
     carriedLabels: BOTH_KEPT_LABELS,
-    isLabelOld: false,
+    oldLabels: [],
     labels: BOTH_KEPT_LABELS,
     hasComment: false,
     shouldClose: false,
@@ -82,7 +90,7 @@ const casesOfPlanGivenLabels: {
     name: 'a quiet pull request keeps only stale under a pending rollup',
     pr: pullRequest({ ...quietFor(30), statusCheckRollup: 'PENDING' }),
     carriedLabels: BOTH_KEPT_LABELS,
-    isLabelOld: false,
+    oldLabels: [],
     labels: ['stale'],
     hasComment: false,
     shouldClose: false,
@@ -91,7 +99,7 @@ const casesOfPlanGivenLabels: {
     name: 'a pull request on which a person acted yesterday keeps no label under a pending rollup',
     pr: pullRequest({ statusCheckRollup: 'PENDING' }),
     carriedLabels: BOTH_KEPT_LABELS,
-    isLabelOld: false,
+    oldLabels: [],
     labels: [],
     hasComment: false,
     shouldClose: false,
@@ -100,7 +108,16 @@ const casesOfPlanGivenLabels: {
     name: 'a label that the plan has for a reason of its own stays when the pull request carries none',
     pr: pullRequest({ ...quietFor(30), mergeable: 'UNKNOWN', linkedIssues: [] }),
     carriedLabels: [],
-    isLabelOld: false,
+    oldLabels: [],
+    labels: ['missing-issue', 'waiting-for-author'],
+    hasComment: true,
+    shouldClose: false,
+  },
+  {
+    name: 'a quiet pull request whose author owes an issue gets stale once its waiting-for-author is old',
+    pr: pullRequest({ ...quietFor(30), linkedIssues: [] }),
+    carriedLabels: ['waiting-for-author'],
+    oldLabels: ['waiting-for-author'],
     labels: ['missing-issue', 'stale', 'waiting-for-author'],
     hasComment: true,
     shouldClose: false,
@@ -109,7 +126,7 @@ const casesOfPlanGivenLabels: {
     name: 'do-not-expire leaves only waiting-for-author to keep',
     pr: pullRequest({ ...quietFor(30), mergeable: 'UNKNOWN', labels: ['do-not-expire'] }),
     carriedLabels: BOTH_KEPT_LABELS,
-    isLabelOld: false,
+    oldLabels: [],
     labels: ['waiting-for-author'],
     hasComment: false,
     shouldClose: false,
@@ -117,8 +134,8 @@ const casesOfPlanGivenLabels: {
   {
     name: 'an idle pull request is not closed while its stale is young',
     pr: pullRequest({ ...quietFor(30), linkedIssues: [] }),
-    carriedLabels: ['stale'],
-    isLabelOld: false,
+    carriedLabels: BOTH_KEPT_LABELS,
+    oldLabels: ['waiting-for-author'],
     labels: ['missing-issue', 'stale', 'waiting-for-author'],
     hasComment: true,
     shouldClose: false,
@@ -126,19 +143,21 @@ const casesOfPlanGivenLabels: {
   {
     name: 'an idle pull request is closed once its stale is old',
     pr: pullRequest({ ...quietFor(30), linkedIssues: [] }),
-    carriedLabels: ['stale'],
-    isLabelOld: true,
+    carriedLabels: BOTH_KEPT_LABELS,
+    oldLabels: BOTH_KEPT_LABELS,
     labels: ['missing-issue', 'stale', 'waiting-for-author'],
     hasComment: true,
     shouldClose: true,
   },
 ];
 
-for (const { name, pr, carriedLabels, isLabelOld, ...plan } of casesOfPlanGivenLabels) {
+for (const { name, pr, carriedLabels, oldLabels, ...plan } of casesOfPlanGivenLabels) {
   test(name, () => {
     const { baseFacts } = reconciliationOf(pr);
     assert.deepEqual(
-      planGivenLabels(ruleSet, baseFacts, carriedLabels, () => isLabelOld),
+      planGivenLabels(ruleSet, baseFacts, carriedLabels, (labelAge) =>
+        labelsOfLabelAge(labelAge).some((label) => oldLabels.includes(label)),
+      ),
       plan,
     );
   });
@@ -158,12 +177,14 @@ test('a reconciliation holds the value of every base fact of the rule set', () =
       stale_label: baseFacts.stale_label,
       stale_label_old: baseFacts.stale_label_old,
       waiting_for_author_label: baseFacts.waiting_for_author_label,
+      waiting_for_author_label_old: baseFacts.waiting_for_author_label_old,
     },
     {
       mergeable_unknown: true,
       stale_label: true,
       stale_label_old: false,
       waiting_for_author_label: false,
+      waiting_for_author_label_old: false,
     },
   );
 });
@@ -181,7 +202,7 @@ test('the plan of a pull request is the plan given the labels and the label ages
 const expiredPullRequestFields = {
   linkedIssues: [],
   ...quietFor(30),
-  ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
+  ...carryingFor({ 'missing-issue': 22, stale: 8, 'waiting-for-author': 22 }),
 };
 
 test('a pull request that the plan closes is decided again from fresh facts', async () => {

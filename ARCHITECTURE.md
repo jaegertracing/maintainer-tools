@@ -68,10 +68,13 @@ and the comments in `src/rules/` use the terms with these meanings only.
 - **Notice form**: the only form of rule that may read a label age: a
   reason that has a fact beside the age that reads no label of the
   reconciler.
-- **Label with a notice period**: a label of the reconciler whose age a
-  label age measures. Such a label announces the closing, so a run posts a
-  new comment for one that the newest comment of the reconciler does not
-  name.
+- **Label with a notice period** (`labelsWithNoticePeriodOf()`): a label of
+  the reconciler for which the closing depends on the age of the label, and
+  no rule of a label reads that age. Such a label announces the closing, so
+  a run posts a new comment for one that the newest comment of the
+  reconciler does not name.
+  A rule of `stale` reads the age of `waiting-for-author`, so that age only
+  brings `stale`, and it starts no notice period.
 - **Fact that only the comment announces** (`isAnnouncedOnlyByComment`):
   a base fact or a derived fact that can start to hold while the head
   commit of the pull request stays, without a notification of GitHub to

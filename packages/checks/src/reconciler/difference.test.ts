@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
 import { ruleSet } from '../policy.js';
+import { labelsWithNoticePeriodOf } from '../rules/evaluate.js';
 import { DEFAULT_POLICY_AGES } from '../types.js';
 import type { HeadCheckRun, OpenPullRequests, PolicyAges, PullRequest } from '../types.js';
 import { changesOf, commentDecision } from './difference.js';
@@ -15,6 +16,7 @@ import {
   afterPush,
   approvedIssue,
   carrying,
+  carryingFor,
   daysAgo,
   HEAD_COMMIT_MARKER,
   NOW,
@@ -74,11 +76,12 @@ function changes(
 
 const withoutIssue = { linkedIssues: [], body: '' };
 // A pull request without an issue that the reconciler closes: nobody has
-// acted on it for 30 days, and it has carried `stale` for 8 days.
+// acted on it for 30 days, and it has carried `waiting-for-author` for 22
+// days and `stale` for 8 days.
 const expiredWithoutIssue = {
   ...withoutIssue,
   ...quietFor(30),
-  ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
+  ...carryingFor({ 'missing-issue': 22, stale: 8, 'waiting-for-author': 22 }),
 };
 const EARLIER_NOTICE = `${LIFECYCLE_COMMENT_MARKER}\nAn earlier notice.\n${HEAD_COMMIT_MARKER}`;
 const OWED_ISSUE_MARKER = '<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->';
@@ -113,7 +116,7 @@ test('a pull request without an issue gets its labels and a new comment', () => 
       '',
       '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
       '',
-      'While it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.',
+      'While it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.',
       OWED_ISSUE_MARKER,
     ].join('\n'),
   );
@@ -125,7 +128,10 @@ test('the first comment of a pull request without an issue states the ages of th
     idleNoticeDays: 30,
     idleCloseDays: 20,
   }).comment!;
-  assert.match(comment, /`stale` after 30 days .* closed 20 days after that/);
+  assert.match(
+    comment,
+    /for 30 days after it got `waiting-for-author`, and it is closed 20 days after that/,
+  );
 });
 
 test('a pull request that is never closed is told of no closing', () => {
@@ -174,7 +180,7 @@ test('the stale notice that a replaced action posted a second before its label i
     labels: ['stale', 'waiting-for-author'],
     labelEvents: [
       { label: 'stale', event: 'labeled', at: labelledAt.toISOString() },
-      { label: 'waiting-for-author', event: 'labeled', at: labelledAt.toISOString() },
+      { label: 'waiting-for-author', event: 'labeled', at: daysAgo(15) },
     ],
   });
   const noticeOfReplacedAction: Comment = {
@@ -191,7 +197,7 @@ test('the stale notice that a replaced action posted a second before its label i
 test('a notice of a replaced action that is 2 days older than stale is no notice of it', () => {
   const pr = pullRequest({
     ...quietAfterMaintainerSpoke,
-    ...carrying(3, 'stale', 'waiting-for-author'),
+    ...carryingFor({ stale: 3, 'waiting-for-author': 15 }),
   });
   const noticeOf5DaysAgo = reconcilerComment('c1', 5, NOTICE_OF_ACTIONS_STALE);
   assert.deepEqual(changes({ ...pr, comments: [...pr.comments, noticeOf5DaysAgo] }), [
@@ -207,7 +213,7 @@ test('a comment of the reconciler that is a second older than stale and does not
     labels: ['stale', 'waiting-for-author'],
     labelEvents: [
       { label: 'stale', event: 'labeled', at: labelledAt.toISOString() },
-      { label: 'waiting-for-author', event: 'labeled', at: labelledAt.toISOString() },
+      { label: 'waiting-for-author', event: 'labeled', at: daysAgo(15) },
     ],
   });
   const noticeBeforeLabel: Comment = {
@@ -226,7 +232,7 @@ test('a comment of the reconciler that is a second older than stale and does not
 test('stale that the earlier notice does not name gets a new comment, and another label gets an edit', () => {
   const stalePullRequest = pullRequest({
     ...quietAfterMaintainerSpoke,
-    ...carrying(3, 'stale', 'waiting-for-author'),
+    ...carryingFor({ stale: 3, 'waiting-for-author': 15 }),
   });
   const pullRequestWithoutStale = pullRequest({
     ...withoutIssue,
@@ -246,7 +252,11 @@ test('stale that the earlier notice does not name gets a new comment, and anothe
 });
 
 test('a label that no event dates gets no second comment with the same text', () => {
-  const pr = pullRequest({ ...quietAfterMaintainerSpoke, labels: ['stale', 'waiting-for-author'] });
+  const pr = pullRequest({
+    ...quietAfterMaintainerSpoke,
+    labels: ['stale', 'waiting-for-author'],
+    labelEvents: carrying(15, 'waiting-for-author').labelEvents,
+  });
   assert.deepEqual(changes(pr), ['create comment']);
   const told = {
     ...pr,
@@ -260,6 +270,7 @@ test('stale that a person removed is applied again without a new comment, becaus
     ...quietAfterMaintainerSpoke,
     labels: ['waiting-for-author'],
     labelEvents: [
+      { label: 'waiting-for-author', event: 'labeled', at: daysAgo(15) },
       { label: 'stale', event: 'labeled', at: daysAgo(9) },
       { label: 'stale', event: 'unlabeled', at: daysAgo(1) },
     ],
@@ -336,7 +347,7 @@ test('a run that stopped between the comment and the closing only closes', () =>
 test('a closing comment counts as posted when a reason went away after it', () => {
   const pr = pullRequest({
     ...expiredWithoutIssue,
-    ...carrying(8, 'missing-issue', 'stale', 'duplicate', 'waiting-for-author'),
+    ...carryingFor({ 'missing-issue': 22, stale: 8, duplicate: 8, 'waiting-for-author': 22 }),
   });
   const closingCommentWithDuplicate = plan(pr).comment!.replace(
     '\n\nIt can be reopened',
@@ -440,7 +451,7 @@ function silentAfterMaintainerSpokeFor(days: number) {
 const quietAfterMaintainerSpoke = silentAfterMaintainerSpokeFor(15);
 
 test('a pull request that waited 14 days for its author is labelled stale and told', () => {
-  const pr = pullRequest({ ...quietAfterMaintainerSpoke, labels: ['waiting-for-author'] });
+  const pr = pullRequest({ ...quietAfterMaintainerSpoke, ...carrying(15, 'waiting-for-author') });
   assert.deepEqual(changes(pr), ['add label stale', 'create comment']);
 });
 
@@ -464,14 +475,18 @@ const idleCases: {
   changes: string[];
 }[] = [
   {
-    name: 'a quiet pull request without an issue is labelled stale',
+    name: 'a quiet pull request without an issue that carries no label is not stale',
     pr: pullRequest({ ...withoutIssue, ...quietFor(30) }),
-    changes: [
-      'add label missing-issue',
-      'add label stale',
-      'add label waiting-for-author',
-      'create comment',
-    ],
+    changes: ['add label missing-issue', 'add label waiting-for-author', 'create comment'],
+  },
+  {
+    name: 'a quiet pull request without an issue that has carried waiting-for-author for 14 days is labelled stale',
+    pr: pullRequest({
+      ...withoutIssue,
+      ...quietFor(30),
+      ...carrying(14, 'missing-issue', 'waiting-for-author'),
+    }),
+    changes: ['add label stale', 'create comment'],
   },
   {
     name: 'a pull request without an issue on which a person commented 5 days ago is not stale',
@@ -510,6 +525,17 @@ const idleCases: {
     changes: ['add label duplicate', 'add label waiting-for-author', 'create comment'],
   },
   {
+    name: 'a quiet duplicate that has carried waiting-for-author for 15 days is stale in the run that first sees its conflict',
+    pr: pullRequest({
+      number: 2,
+      ...quietFor(30),
+      ...carryingFor({ duplicate: 15, 'waiting-for-author': 15 }),
+      mergeable: 'CONFLICTING',
+    }),
+    others: [olderQuietPullRequest],
+    changes: ['add label stale', 'create comment'],
+  },
+  {
     name: 'a quiet pull request over the quota that needs no issue is not stale',
     pr: pullRequest({
       number: 2,
@@ -542,12 +568,10 @@ function commentOf(author: string, days: number): Comment {
   return { id: `${author}-${days}`, author, authorIsBot: false, createdAt: daysAgo(days) };
 }
 
-const CHANGES_OF_QUIET_PR_OWING_ISSUE = [
-  'add label missing-issue',
-  'add label stale',
-  'add label waiting-for-author',
-  'create comment',
-];
+const LABEL_AND_NOTICE_OF_STALE = ['add label stale', 'create comment'];
+// The pull request of a case that is stale has carried its flag label and
+// `waiting-for-author` for 15 days.
+const flaggedFor15Days = carrying(15, 'missing-issue', 'waiting-for-author');
 const authorOwesIssueCases: {
   name: string;
   pr: PullRequest;
@@ -556,8 +580,8 @@ const authorOwesIssueCases: {
 }[] = [
   {
     name: 'in which no maintainer took part is stale and waits for its author',
-    pr: pullRequest({ ...withoutIssue, ...quietFor(15) }),
-    changes: CHANGES_OF_QUIET_PR_OWING_ISSUE,
+    pr: pullRequest({ ...withoutIssue, ...quietFor(15), ...flaggedFor15Days }),
+    changes: LABEL_AND_NOTICE_OF_STALE,
     announcesClosing: true,
   },
   {
@@ -588,8 +612,13 @@ const authorOwesIssueCases: {
   },
   {
     name: 'on which a maintainer spoke last is stale and waits for its author',
-    pr: pullRequest({ ...withoutIssue, ...quietFor(30), comments: [commentOf('maintainer', 15)] }),
-    changes: CHANGES_OF_QUIET_PR_OWING_ISSUE,
+    pr: pullRequest({
+      ...withoutIssue,
+      ...quietFor(30),
+      ...flaggedFor15Days,
+      comments: [commentOf('maintainer', 15)],
+    }),
+    changes: LABEL_AND_NOTICE_OF_STALE,
     announcesClosing: true,
   },
   {
@@ -637,11 +666,11 @@ const withRedRollup: Partial<PullRequest> = {
   labels: [CHANGELOG_LABEL],
 };
 // A conflict makes it the author's turn on the first day, so the quiet pull
-// request already carries `waiting-for-author`.
+// request has carried `waiting-for-author` for its 30 days.
 const withConflict: Partial<PullRequest> = {
   ...quietFor(30),
   mergeable: 'CONFLICTING',
-  labels: ['waiting-for-author'],
+  ...carrying(30, 'waiting-for-author'),
 };
 const UNSIGNED_COMMIT: PullRequest['commits'][number] = {
   ...pullRequest().commits[0]!,
@@ -651,7 +680,7 @@ const UNSIGNED_COMMIT: PullRequest['commits'][number] = {
 // `action_required`, which the CI facts do not count as a failed check, so
 // only the missing sign-off can make this pull request idle. Like a conflict,
 // it makes it the author's turn on the first day, so the quiet pull request
-// already carries `waiting-for-author`.
+// has carried `waiting-for-author` for its 30 days.
 const withUnsignedCommit: Partial<PullRequest> = {
   createdAt: daysAgo(30),
   commits: [{ ...UNSIGNED_COMMIT, committedDate: daysAgo(30) }],
@@ -660,10 +689,86 @@ const withUnsignedCommit: Partial<PullRequest> = {
     { name: 'unit', conclusion: 'success', startedAt: daysAgo(30) },
     { name: 'DCO', conclusion: 'action_required', startedAt: daysAgo(30) },
   ],
-  labels: ['waiting-for-author'],
+  ...carrying(30, 'waiting-for-author'),
 };
 const dependencyBot: PullRequest['author'] = { login: 'renovate', typename: 'Bot' };
-const LABEL_AND_NOTICE_OF_STALE = ['add label stale', 'create comment'];
+
+// Nobody has acted on the pull request of any case for at least 14 days.
+// The cases differ in what the author owes and in the days for which the
+// pull request has carried `waiting-for-author`.
+const quietWithConflict: Partial<PullRequest> = { ...quietFor(30), mergeable: 'CONFLICTING' };
+const casesOfSilenceSinceWaitingForAuthor: { name: string; pr: PullRequest; changes: string[] }[] =
+  [
+    {
+      name: 'a quiet pull request that gets a conflict today is labelled waiting-for-author and is not stale',
+      pr: pullRequest(quietWithConflict),
+      changes: ['add label waiting-for-author', 'create comment'],
+    },
+    {
+      name: 'a quiet pull request with a conflict that has carried waiting-for-author for 13 days is not stale',
+      pr: pullRequest({ ...quietWithConflict, ...carrying(13, 'waiting-for-author') }),
+      changes: ['create comment'],
+    },
+    {
+      name: 'a quiet pull request with a conflict that has carried waiting-for-author for 14 days is labelled stale',
+      pr: pullRequest({ ...quietWithConflict, ...carrying(14, 'waiting-for-author') }),
+      changes: LABEL_AND_NOTICE_OF_STALE,
+    },
+    {
+      name: 'a pull request whose author has owed a reply for 14 days and that has carried waiting-for-author for 13 days is not stale',
+      pr: pullRequest({
+        ...silentAfterMaintainerSpokeFor(14),
+        ...carrying(13, 'waiting-for-author'),
+      }),
+      changes: ['create comment'],
+    },
+    {
+      name: 'a pull request whose author has owed a reply for 14 days and that has carried waiting-for-author for 14 days is labelled stale',
+      pr: pullRequest({
+        ...silentAfterMaintainerSpokeFor(14),
+        ...carrying(14, 'waiting-for-author'),
+      }),
+      changes: LABEL_AND_NOTICE_OF_STALE,
+    },
+    {
+      name: 'a quiet pull request with a conflict that lost waiting-for-author and got it again 5 days ago is not stale',
+      pr: pullRequest({
+        ...quietWithConflict,
+        labels: ['waiting-for-author'],
+        labelEvents: [
+          { label: 'waiting-for-author', event: 'labeled', at: daysAgo(30) },
+          { label: 'waiting-for-author', event: 'unlabeled', at: daysAgo(20) },
+          { label: 'waiting-for-author', event: 'labeled', at: daysAgo(5) },
+        ],
+      }),
+      changes: ['create comment'],
+    },
+    {
+      name: 'a quiet pull request with a conflict whose waiting-for-author no event dates is not stale',
+      pr: pullRequest({ ...quietWithConflict, labels: ['waiting-for-author'] }),
+      changes: ['create comment'],
+    },
+    {
+      name: 'a quiet pull request with a red rollup and a changelog label that gets a conflict today is labelled stale for the red rollup',
+      pr: pullRequest({ ...withRedRollup, mergeable: 'CONFLICTING' }),
+      changes: ['add label stale', 'add label waiting-for-author', 'create comment'],
+    },
+  ];
+
+for (const { name, pr, changes: expected } of casesOfSilenceSinceWaitingForAuthor) {
+  test(name, () => {
+    assert.deepEqual(changes(pr), expected);
+  });
+}
+
+test('the silence of the author is counted in the idleNoticeDays of the config', () => {
+  const pr = pullRequest({ ...quietWithConflict, ...carrying(20, 'waiting-for-author') });
+  const labelsWithNoticeDays = (idleNoticeDays: number): string[] =>
+    plan(pr, [], { ...DEFAULT_POLICY_AGES, idleNoticeDays }).labels;
+
+  assert.deepEqual(labelsWithNoticeDays(20), ['stale', 'waiting-for-author']);
+  assert.deepEqual(labelsWithNoticeDays(21), ['waiting-for-author']);
+});
 
 const authorOwesPushCases: { name: string; pr: PullRequest; changes: string[] }[] = [
   {
@@ -1103,11 +1208,7 @@ function withNoticeOfReconciler(days: number, pr: Partial<PullRequest>): Partial
     comments: [...(pr.comments ?? []), reconcilerComment('c1', days, EARLIER_NOTICE)],
   };
 }
-const STALE_WAITING_FOR_AUTHOR_AND_NOTICE_ARE_ADDED = [
-  'add label stale',
-  'add label waiting-for-author',
-  'create comment',
-];
+const WAITING_FOR_AUTHOR_IS_REMOVED = ['remove label waiting-for-author'];
 const STALE_AND_WAITING_FOR_AUTHOR_ARE_REMOVED = [
   'remove label stale',
   'remove label waiting-for-author',
@@ -1137,28 +1238,28 @@ const casesOfDependencyBot: {
     changesOfDependencyBot: [],
   },
   {
-    name: 'a quiet pull request of a dependency bot with a review thread that has no answer is not stale',
-    pr: reviewThreadWithoutAnswerFor(29),
-    changesOfContributor: STALE_WAITING_FOR_AUTHOR_AND_NOTICE_ARE_ADDED,
-    changesOfDependencyBot: [],
+    name: 'a quiet pull request of a dependency bot with a review thread that has no answer is not stale, and loses a waiting-for-author label of 29 days',
+    pr: { ...reviewThreadWithoutAnswerFor(29), ...carrying(29, 'waiting-for-author') },
+    changesOfContributor: LABEL_AND_NOTICE_OF_STALE,
+    changesOfDependencyBot: WAITING_FOR_AUTHOR_IS_REMOVED,
   },
   {
-    name: 'a quiet pull request of a dependency bot on which a maintainer spoke last is not stale',
-    pr: silentAfterMaintainerSpokeFor(15),
-    changesOfContributor: STALE_WAITING_FOR_AUTHOR_AND_NOTICE_ARE_ADDED,
-    changesOfDependencyBot: [],
+    name: 'a quiet pull request of a dependency bot on which a maintainer spoke last is not stale, and loses a waiting-for-author label of 15 days',
+    pr: { ...silentAfterMaintainerSpokeFor(15), ...carrying(15, 'waiting-for-author') },
+    changesOfContributor: LABEL_AND_NOTICE_OF_STALE,
+    changesOfDependencyBot: WAITING_FOR_AUTHOR_IS_REMOVED,
   },
   {
-    name: 'a quiet pull request of a dependency bot with a commit without a sign-off is not stale',
-    pr: { ...withUnsignedCommit, labels: [] },
-    changesOfContributor: STALE_WAITING_FOR_AUTHOR_AND_NOTICE_ARE_ADDED,
-    changesOfDependencyBot: [],
+    name: 'a quiet pull request of a dependency bot with a commit without a sign-off is not stale, and loses a waiting-for-author label of 30 days',
+    pr: withUnsignedCommit,
+    changesOfContributor: LABEL_AND_NOTICE_OF_STALE,
+    changesOfDependencyBot: WAITING_FOR_AUTHOR_IS_REMOVED,
   },
   {
     name: 'a pull request of a dependency bot with a review thread that has no answer loses a stale label of 8 days and is not closed',
     pr: withNoticeOfReconciler(8, {
       ...reviewThreadWithoutAnswerFor(29),
-      ...carrying(8, 'stale', 'waiting-for-author'),
+      ...carryingFor({ stale: 8, 'waiting-for-author': 29 }),
     }),
     changesOfContributor: ['create comment', 'minimize comment c1', 'close'],
     changesOfDependencyBot: STALE_AND_WAITING_FOR_AUTHOR_ARE_REMOVED,
@@ -1167,7 +1268,7 @@ const casesOfDependencyBot: {
     name: 'a pull request of a dependency bot on which a maintainer spoke last loses a stale label of 8 days and is not closed',
     pr: withNoticeOfReconciler(8, {
       ...silentAfterMaintainerSpokeFor(15),
-      ...carrying(8, 'stale', 'waiting-for-author'),
+      ...carryingFor({ stale: 8, 'waiting-for-author': 15 }),
     }),
     changesOfContributor: ['create comment', 'minimize comment c1', 'close'],
     changesOfDependencyBot: STALE_AND_WAITING_FOR_AUTHOR_ARE_REMOVED,
@@ -1226,7 +1327,7 @@ function staleFor(reason: Partial<PullRequest>): Partial<PullRequest> {
   return {
     ...reason,
     labels: [...(reason.labels ?? []), 'stale'],
-    labelEvents: carrying(3, 'stale').labelEvents,
+    labelEvents: [...(reason.labelEvents ?? []), ...carrying(3, 'stale').labelEvents!],
     comments: [reconcilerComment('c1', 3, noticeOf(pullRequest(reason)))],
   };
 }
@@ -1351,7 +1452,7 @@ const casesOfUnsettledInput: { name: string; pr: PullRequest; changes: string[] 
     pr: pullRequest({
       ...staleFor(withConflict),
       mergeable: 'UNKNOWN',
-      labelEvents: carrying(8, 'stale').labelEvents,
+      labelEvents: carryingFor({ stale: 8, 'waiting-for-author': 30 }).labelEvents,
     }),
     changes: [],
   },
@@ -1443,12 +1544,12 @@ for (const { name, pr, changes: expected } of casesOfUnsettledInput) {
   });
 }
 
-// A quiet pull request without an issue that got its labels and its
-// notice 3 days ago. The notice lists the missing issue, the silence, and
-// the conflict or the failed checks of `reason`.
+// A quiet pull request without an issue that got `stale` and its notice 3
+// days ago, and its other labels 30 days ago. The notice lists the missing
+// issue, the silence, and the conflict or the failed checks of `reason`.
 function toldWithoutIssue(
   reason: Partial<PullRequest>,
-  carried = carrying(3, 'missing-issue', 'stale', 'waiting-for-author'),
+  carried = carryingFor({ 'missing-issue': 30, stale: 3, 'waiting-for-author': 30 }),
 ): PullRequest {
   const pr = pullRequest({
     ...withoutIssue,
@@ -1552,7 +1653,8 @@ const casesOfNoticeWhoseTextChanges: { name: string; pr: PullRequest; changes: s
     pr: {
       ...toldOfConflictAndFailedChecks,
       statusCheckRollup: 'PENDING',
-      labelEvents: carrying(8, 'missing-issue', 'stale', 'waiting-for-author').labelEvents,
+      labelEvents: carryingFor({ 'missing-issue': 30, stale: 8, 'waiting-for-author': 30 })
+        .labelEvents,
     },
     changes: ['create comment', 'minimize comment c1', 'close'],
   },
@@ -1578,14 +1680,18 @@ test('a new comment names the head commit, and a new comment after a push names 
   ]);
 });
 
+test('stale is the only label that starts a notice period, because the age of waiting-for-author leads to stale and not to the closing', () => {
+  assert.deepEqual([...labelsWithNoticePeriodOf(ruleSet)], ['stale']);
+});
+
 test('a run that adds stale on an unchanged head commit posts a new comment', () => {
   const waitingForAuthor = pullRequest({
     ...quietAfterMaintainerSpoke,
-    ...carrying(10, 'waiting-for-author'),
+    ...carrying(15, 'waiting-for-author'),
   });
   const told = {
     ...waitingForAuthor,
-    comments: [...waitingForAuthor.comments, reconcilerComment('c1', 10, EARLIER_NOTICE)],
+    comments: [...waitingForAuthor.comments, reconcilerComment('c1', 15, EARLIER_NOTICE)],
   };
 
   assert.deepEqual(changes(told), ['add label stale', 'create comment', 'minimize comment c1']);
@@ -1820,7 +1926,9 @@ test('a stale duplicate that is idle for a red rollup is told when it is closed'
 
 // The three runs of this test show that a `stale` label is not kept through
 // a rollup of EXPECTED. Each run sees the labels that the run before it left.
-test('a pull request with a required check that has not reported loses stale when its issue is approved, and a conflict 5 days later closes nothing', () => {
+// On the day of the first run the pull request has carried its flag label and
+// `waiting-for-author` for 14 days.
+test('a pull request with a required check that has not reported loses stale when its issue is approved, and a conflict 5 days later brings only waiting-for-author', () => {
   const dayOfLastRun = 8;
   const reconcileOnDay = (
     day: number,
@@ -1862,14 +1970,10 @@ test('a pull request with a required check that has not reported loses stale whe
       ...quietFor(30),
       linkedIssues: [unapprovedIssue],
       statusCheckRollup: 'EXPECTED',
+      ...carrying(dayOfLastRun + 14, 'unapproved-issue', 'waiting-for-author'),
     }),
   );
-  assert.deepEqual(day0.changes, [
-    'add label unapproved-issue',
-    'add label stale',
-    'add label waiting-for-author',
-    'create comment',
-  ]);
+  assert.deepEqual(day0.changes, LABEL_AND_NOTICE_OF_STALE);
 
   const day3 = reconcileOnDay(3, { ...day0.prAfterRun, linkedIssues: [approvedIssue] });
   assert.deepEqual(day3.changes, [
@@ -1879,11 +1983,7 @@ test('a pull request with a required check that has not reported loses stale whe
   ]);
 
   const day8 = reconcileOnDay(8, { ...day3.prAfterRun, mergeable: 'CONFLICTING' });
-  assert.deepEqual(day8.changes, [
-    'add label stale',
-    'add label waiting-for-author',
-    'create comment',
-  ]);
+  assert.deepEqual(day8.changes, ['add label waiting-for-author', 'create comment']);
 });
 
 test('a stale pull request gets the resolved text when its author pushed and the rollup is green', () => {
@@ -1951,7 +2051,13 @@ test('a stale pull request whose changelog label a maintainer removed owes no pu
 
 test('the comment of a quiet pull request without an issue lists both reasons and one deadline', () => {
   assert.equal(
-    plan(pullRequest({ ...withoutIssue, ...quietFor(30) })).comment,
+    plan(
+      pullRequest({
+        ...withoutIssue,
+        ...quietFor(30),
+        ...carrying(30, 'missing-issue', 'waiting-for-author'),
+      }),
+    ).comment,
     [
       LIFECYCLE_COMMENT_MARKER,
       '@contributor, this pull request needs attention.',
@@ -1969,7 +2075,7 @@ test('the comment of a quiet pull request without an issue lists both reasons an
 test('a comment of a bot is no activity on an idle pull request', () => {
   const pr = pullRequest({
     ...quietAfterMaintainerSpoke,
-    labels: ['waiting-for-author'],
+    ...carrying(15, 'waiting-for-author'),
     comments: [
       ...quietAfterMaintainerSpoke.comments,
       { author: 'codecov', authorIsBot: true, createdAt: daysAgo(2), id: 'c1', isMinimized: false },
@@ -1982,6 +2088,7 @@ test('a pull request that carries do-not-expire is told and is neither stale nor
   const pr = pullRequest({
     ...quietAfterMaintainerSpoke,
     labels: ['do-not-expire', 'waiting-for-author'],
+    labelEvents: carrying(15, 'waiting-for-author').labelEvents,
   });
   assert.deepEqual(changes(pr), ['create comment']);
   assert.doesNotMatch(plan(pr).comment!, /closed/);
@@ -1989,7 +2096,10 @@ test('a pull request that carries do-not-expire is told and is neither stale nor
 
 test('an idle pull request is closed 7 days after it was labelled stale', () => {
   const carryingStaleFor = (days: number): PullRequest =>
-    pullRequest({ ...quietAfterMaintainerSpoke, ...carrying(days, 'stale', 'waiting-for-author') });
+    pullRequest({
+      ...quietAfterMaintainerSpoke,
+      ...carryingFor({ stale: days, 'waiting-for-author': 15 }),
+    });
   assert.deepEqual(changes(carryingStaleFor(8)), ['create comment', 'close']);
   assert.deepEqual(changes(carryingStaleFor(6)), ['create comment']);
 
@@ -2028,12 +2138,9 @@ test('a review thread of a bot that the author left unanswered makes a quiet pul
         comments: [{ author: 'copilot-pull-request-reviewer', createdAt: daysAgo(29) }],
       },
     ],
+    ...carrying(29, 'waiting-for-author'),
   });
-  assert.deepEqual(changes(pr), [
-    'add label stale',
-    'add label waiting-for-author',
-    'create comment',
-  ]);
+  assert.deepEqual(changes(pr), LABEL_AND_NOTICE_OF_STALE);
   assert.match(
     plan(pr).comment!,
     /- 1 review thread has no answer of the author\. Answer each one or resolve it/,
@@ -2051,7 +2158,7 @@ test('a review thread of a bot that the author left unanswered makes a quiet pul
       },
     ],
   };
-  assert.deepEqual(changes(prWithAnsweredThread), []);
+  assert.deepEqual(changes(prWithAnsweredThread), ['remove label waiting-for-author']);
 });
 
 test('the younger of two pull requests of one issue is labelled duplicate', () => {

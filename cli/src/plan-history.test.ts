@@ -66,18 +66,25 @@ interface EntryOptions {
   ages?: PolicyAges;
 }
 
-// No person has acted on the pull requests of the next four states for
+// No person has acted on the pull requests of the next three states for
 // `idleNoticeDays` at any run of the tests. The `changelog:` label makes a
 // red rollup count as a push that the author owes.
 const QUIET_FIELDS: Partial<PullRequest> = { ...quietFor(30), labels: ['changelog:bug-fix'] };
 const NOTHING_OWED = pullRequest(QUIET_FIELDS);
 const RED_ROLLUP = pullRequest({ ...QUIET_FIELDS, statusCheckRollup: 'FAILURE' });
 const PENDING_ROLLUP = pullRequest({ ...QUIET_FIELDS, statusCheckRollup: 'PENDING' });
-// A maintainer spoke last on this pull request 20 days ago.
+// A maintainer spoke last on this pull request 5 days before the first run,
+// so it is not quiet in a run of the first 9 days, and a red rollup changes
+// only the text of its comment.
 const WAITING_FOR_REPLY = pullRequest({
   ...QUIET_FIELDS,
-  comments: [{ author: 'maintainer', createdAt: daysAgo(20) }],
+  comments: [{ author: 'maintainer', createdAt: daysAgo(5) }],
 });
+// Nobody has acted on these two pull requests for 30 days at the first run.
+// The conflict passes the turn to the author, and no report of a shadow run
+// plans `stale` for it, because no shadow run applies `waiting-for-author`.
+const QUIET_WITHOUT_CONFLICT = pullRequest(quietFor(30));
+const QUIET_WITH_CONFLICT = pullRequest({ ...quietFor(30), mergeable: 'CONFLICTING' });
 // An older open pull request that closes the issue of the pull request of
 // the tests, which makes the latter a duplicate.
 const OLDER_PULL_REQUEST_OF_ISSUE = {
@@ -277,6 +284,18 @@ const casesOfFindings: {
     ],
   },
   {
+    name: 'a closing that follows the days of waiting-for-author and of stale names stale and the run that planned it',
+    entries: [
+      entryOf(runAt(0), QUIET_WITH_CONFLICT),
+      entryOf(runAt(14), QUIET_WITH_CONFLICT),
+      entryOf(runAt(21), QUIET_WITH_CONFLICT),
+    ],
+    findings: [
+      { kind: 'unexplained change', changedAt: runAt(14) },
+      { kind: 'closing due', label: 'stale', plannedSince: runAt(14), dueAt: runAt(21) },
+    ],
+  },
+  {
     name: 'a label that is dropped and planned again within flapHours flaps',
     entries: [
       entryOf(runAt(0), MAINTAINER_SPOKE_LAST),
@@ -331,10 +350,96 @@ for (const { name, entries, flapHours = DEFAULT_FLAP_HOURS, findings } of casesO
   });
 }
 
-// A quiet pull request without an issue is blocked, so its plan has the same
-// three labels and a comment whatever its mergeable state and its rollup
-// are. Only the text of the comment follows them.
-const WITHOUT_ISSUE: Partial<PullRequest> = { ...QUIET_FIELDS, linkedIssues: [], body: '' };
+// `daysOfRuns` are the days of the runs, and the state of the pull request
+// in each of them. `labelsByDay` holds the labels of the first run and of
+// each run that leaves other labels than the run before it.
+const casesOfSilenceSinceWaitingForAuthor: {
+  name: string;
+  daysOfRuns: [day: number, pr: PullRequest][];
+  labelsByDay: [day: number, labels: string[]][];
+}[] = [
+  {
+    name: 'a quiet pull request that gets waiting-for-author in the first run is not stale in that run',
+    daysOfRuns: [[0, QUIET_WITH_CONFLICT]],
+    labelsByDay: [[0, ['waiting-for-author']]],
+  },
+  {
+    name: 'a quiet pull request gets stale in the run in which its plans have had waiting-for-author for idleNoticeDays',
+    daysOfRuns: [
+      [0, QUIET_WITH_CONFLICT],
+      [13, QUIET_WITH_CONFLICT],
+      [14, QUIET_WITH_CONFLICT],
+    ],
+    labelsByDay: [
+      [0, ['waiting-for-author']],
+      [14, ['stale', 'waiting-for-author']],
+    ],
+  },
+  {
+    name: 'waiting-for-author that is dropped and planned again counts from the run that planned it again',
+    daysOfRuns: [
+      [0, QUIET_WITH_CONFLICT],
+      [10, QUIET_WITHOUT_CONFLICT],
+      [11, QUIET_WITH_CONFLICT],
+      [24, QUIET_WITH_CONFLICT],
+      [25, QUIET_WITH_CONFLICT],
+    ],
+    labelsByDay: [
+      [0, ['waiting-for-author']],
+      [10, []],
+      [11, ['waiting-for-author']],
+      [25, ['stale', 'waiting-for-author']],
+    ],
+  },
+  {
+    name: 'a run that only keeps waiting-for-author does not restart its days',
+    daysOfRuns: [
+      [0, QUIET_WITH_CONFLICT],
+      [10, { ...QUIET_WITH_CONFLICT, mergeable: 'UNKNOWN' }],
+      [14, QUIET_WITH_CONFLICT],
+    ],
+    labelsByDay: [
+      [0, ['waiting-for-author']],
+      [14, ['stale', 'waiting-for-author']],
+    ],
+  },
+  {
+    name: 'a quiet pull request with failed checks under a changelog label is stale in the first run',
+    daysOfRuns: [[0, RED_ROLLUP]],
+    labelsByDay: [[0, ['stale']]],
+  },
+];
+
+for (const { name, daysOfRuns, labelsByDay } of casesOfSilenceSinceWaitingForAuthor) {
+  test(`in write mode, ${name}`, () => {
+    const [history] = planHistoriesOf(
+      daysOfRuns.map(([day, pr]) => entryOf(runAt(day), pr)),
+      { flapHours: DEFAULT_FLAP_HOURS },
+    );
+    assert.deepEqual(
+      history!.runsToPrint.map(({ observedAt, plan }) => [observedAt, plan.labels]),
+      labelsByDay.map(([day, labels]) => [runAt(day), labels]),
+    );
+  });
+}
+
+test('the reports of the shadow runs plan no stale for a conflict, however long the pull request is quiet', () => {
+  assert.deepEqual(
+    [0, 14, 30].map((day) => entryOf(runAt(day), QUIET_WITH_CONFLICT).plan.labels),
+    [['waiting-for-author'], ['waiting-for-author'], ['waiting-for-author']],
+  );
+});
+
+// A pull request without an issue is blocked, and this one is not quiet,
+// because its author pushed a day before the first run. Its plan therefore
+// has a comment and no `stale` whatever its rollup is, and a conflict that
+// GitHub computes again keeps `waiting-for-author`. Only the text of the
+// comment follows the mergeable state and the rollup.
+const WITHOUT_ISSUE: Partial<PullRequest> = {
+  labels: ['changelog:bug-fix'],
+  linkedIssues: [],
+  body: '',
+};
 const WITHOUT_ISSUE_WITH_CONFLICT = pullRequest({ ...WITHOUT_ISSUE, mergeable: 'CONFLICTING' });
 const WITHOUT_ISSUE_WITH_UNKNOWN_MERGEABLE_STATE = pullRequest({
   ...WITHOUT_ISSUE,
@@ -349,6 +454,10 @@ const PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT: PullRequest = {
   ...PUSHED_YESTERDAY_WITH_RED_ROLLUP,
   mergeable: 'CONFLICTING',
 };
+// The replay plans `stale` and `waiting-for-author` for this pull request in
+// its first run, and it keeps `stale` while the checks run again. The report
+// of a shadow run keeps no label, so it plans `waiting-for-author` without `stale` in that run.
+const QUIET_WITH_RED_ROLLUP_AND_CONFLICT: PullRequest = { ...RED_ROLLUP, mergeable: 'CONFLICTING' };
 // No maintainer has taken part in a pull request with these fields, and it
 // has no `changelog:` label, so its author owes the issue.
 const OWED_ISSUE_FIELDS: Partial<PullRequest> = { linkedIssues: [], body: '' };
@@ -574,9 +683,12 @@ const casesOfChanges: {
   {
     name: 'an edit of a comment that was created while the replay kept a label cannot be counted',
     entries: [
-      entryOf(runAt(0), RED_ROLLUP, OLDER_PULL_REQUEST_OF_ISSUE),
-      entryOf(runAt(0, 1), withNewHeadCommit(PENDING_ROLLUP), OLDER_PULL_REQUEST_OF_ISSUE),
-      entryOf(runAt(0, 2), withNewHeadCommit(RED_ROLLUP), OLDER_PULL_REQUEST_OF_ISSUE),
+      entryOf(runAt(0), QUIET_WITH_RED_ROLLUP_AND_CONFLICT),
+      entryOf(
+        runAt(0, 1),
+        withNewHeadCommit({ ...QUIET_WITH_RED_ROLLUP_AND_CONFLICT, statusCheckRollup: 'PENDING' }),
+      ),
+      entryOf(runAt(0, 2), withNewHeadCommit(QUIET_WITH_RED_ROLLUP_AND_CONFLICT)),
     ],
     changes: [{ kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true }],
     countOfRunsWithUnknownCommentText: 1,
@@ -741,9 +853,9 @@ test('the line of a run that drops a label and withholds the edit of the comment
   assert.ok(
     report.includes(
       [
-        `- ${runAt(0)}: labels \`missing-issue\`, \`stale\`, \`waiting-for-author\`; a comment`,
-        `- ${runAt(0, 1)}: labels \`stale\`, \`waiting-for-author\`; a comment`,
-        `- ${runAt(0, 2)}: labels \`stale\`, \`waiting-for-author\`; a comment with another text`,
+        `- ${runAt(0)}: labels \`missing-issue\`, \`waiting-for-author\`; a comment`,
+        `- ${runAt(0, 1)}: labels \`waiting-for-author\`; a comment`,
+        `- ${runAt(0, 2)}: labels \`waiting-for-author\`; a comment with another text`,
         '',
       ].join('\n'),
     ),
@@ -794,8 +906,8 @@ test('a run that posts a new comment with the same text and labels after a push 
       [
         '## example/repo#1',
         '',
-        `- ${runAt(0)}: labels \`stale\`, \`waiting-for-author\`; a comment`,
-        `- ${runAt(0, 1)}: labels \`stale\`, \`waiting-for-author\`; a new comment`,
+        `- ${runAt(0)}: labels \`waiting-for-author\`; a comment`,
+        `- ${runAt(0, 1)}: labels \`waiting-for-author\`; a new comment`,
         '',
       ].join('\n'),
     ),
@@ -819,8 +931,8 @@ test('a run that posts a new comment for a conflict on the head commit of the co
       [
         '## example/repo#1',
         '',
-        `- ${runAt(0)}: labels \`stale\`, \`waiting-for-author\`; a comment`,
-        `- ${runAt(0, 1)}: labels \`stale\`, \`waiting-for-author\`; a new comment with another text`,
+        `- ${runAt(0)}: labels \`waiting-for-author\`; a comment`,
+        `- ${runAt(0, 1)}: labels \`waiting-for-author\`; a new comment with another text`,
         '',
       ].join('\n'),
     ),
@@ -1103,7 +1215,7 @@ const refusedEntries: { name: string; entry: Partial<ReconcileReportEntry>; erro
     name: 'ages without the age that a label age reads',
     entry: { ...entryOf(runAt(0), RED_ROLLUP), ages: {} as PolicyAges },
     error:
-      /plan\.json is a report of another rule set: the label age stale_label_old has no finite number of days in the ages \{\}\.\n$/,
+      /plan\.json is a report of another rule set: the label age waiting_for_author_label_old has no finite number of days in the ages \{\}\.\n$/,
   },
   {
     name: 'no baseFacts, as a report of an older version has it',
