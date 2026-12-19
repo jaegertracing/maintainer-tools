@@ -10,103 +10,123 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { ruleSet as checksRuleSet } from './policy.js';
-import type { RuleSet } from './rules/evaluate.js';
-import { isSameConclusion, OutputName, premiseText, ruleText } from './rules/model.js';
+import { ALWAYS_FALSE, ALWAYS_TRUE, isTerminal } from './rules/decision-diagram.js';
+import type { DecisionDiagrams, Diagram } from './rules/decision-diagram.js';
+import { loadRuleSet } from './rules/evaluate.js';
+import type { BaseFacts, RuleSet } from './rules/evaluate.js';
+import { isSameConclusion, OutputName, Policy, premiseText, ruleText } from './rules/model.js';
 import type { Conclusion, Rule } from './rules/model.js';
-import { allPossibleBaseFacts, baseFactsAffecting } from './rules/rule-set-check.js';
+import { baseFactsAffecting, RuleSetDiagrams } from './rules/rule-set-check.js';
 
 const DECISION_TABLES_DIRECTORY = fileURLToPath(
   new URL('../../../docs/decision-tables/', import.meta.url),
 );
 const README_FILE = 'README.md';
 const RULES_LISTING_FILE = 'rules.md';
+const TABLE_OF_23_BASE_FACTS_SNAPSHOT_PATH = fileURLToPath(
+  new URL('../testdata/decision-tables/output-of-23-base-facts.md', import.meta.url),
+);
+// To choose a split, `tableRows()` tries every sequence of this many further
+// splits, and for a diagram that remains after them it counts one row more
+// than the base facts that the diagram depends on. Four is the smallest
+// number that gives the tables with the fewest rows for `policy.ts`.
+const SPLIT_LOOKAHEAD = 4;
 
-// A "merged row" is one row of a decision table. It stands for a set of
-// combinations of base-fact values, and it is written with one character for
-// each base fact: `1` and `0` fix the value of the base fact, and `-` leaves
-// it free.
-type MergedRow = string;
+// A split of a diagram on one base fact: the diagrams that it becomes when
+// the base fact is true and when it is false.
+interface Split {
+  baseFactName: string;
+  whenTrue: Diagram;
+  whenFalse: Diagram;
+}
 
-const CHARACTERS_OF_MERGED_ROW = '01-';
-const FREE_DIGIT = CHARACTERS_OF_MERGED_ROW.indexOf('-');
-const OutputValue = { Unknown: 0, No: 1, Yes: 2, Both: 3 };
+// The split that `tableRows()` takes at a diagram, with the count of rows
+// that the lookahead expects of it.
+interface ChosenSplit {
+  split: Split;
+  expectedRowCount: number;
+}
 
-// `mergedRows()` returns merged rows that together cover every combination,
-// and the output has one value within each. It splits a merged row in which
-// the output has both values on one base fact, choosing the base fact that
-// gives the fewest merged rows.
+// A row of a decision table is a `BaseFacts` object that holds the base
+// facts whose value the row fixes. It stands for every combination of
+// base-fact values that agrees with it, and the output has one value for all
+// of them.
 //
-// Inside, a merged row is a number with one digit in base 3 for each base
-// fact, and what is known of a merged row is kept in arrays that the number
-// indexes. An output of 16 base facts has 3^16 merged rows, which is more
-// entries than a Map holds.
-function mergedRows(
-  baseFactCount: number,
-  holdsByCombination: Map<MergedRow, boolean>,
-): MergedRow[] {
-  const placeValues = Array.from({ length: baseFactCount }, (_, index) => 3 ** index);
-  const digitAt = (mergedRowNumber: number, index: number): number =>
-    Math.floor(mergedRowNumber / placeValues[index]!) % 3;
-  const withBaseFactValue = (mergedRowNumber: number, index: number, value: 0 | 1): number =>
-    mergedRowNumber - (FREE_DIGIT - value) * placeValues[index]!;
-  const freeBaseFactIndices = (mergedRowNumber: number): number[] =>
-    placeValues.flatMap((_, index) =>
-      digitAt(mergedRowNumber, index) === FREE_DIGIT ? [index] : [],
+// Of the splits that it expects to give the fewest rows, `tableRows()` takes
+// the split on the first base fact of `baseFactNames`.
+function tableRows(
+  decisionDiagrams: DecisionDiagrams,
+  outputDiagram: Diagram,
+  baseFactNames: readonly string[],
+): BaseFacts[] {
+  const diagramGiven = (diagram: Diagram, baseFactName: string, value: boolean): Diagram =>
+    decisionDiagrams.substitute(
+      diagram,
+      new Map([[baseFactName, value ? ALWAYS_TRUE : ALWAYS_FALSE]]),
     );
-  const numberOf = (mergedRow: MergedRow): number =>
-    [...mergedRow].reduce(
-      (sum, character, index) =>
-        sum + CHARACTERS_OF_MERGED_ROW.indexOf(character) * placeValues[index]!,
-      0,
-    );
-  const textOf = (mergedRowNumber: number): MergedRow =>
-    placeValues
-      .map((_, index) => CHARACTERS_OF_MERGED_ROW[digitAt(mergedRowNumber, index)])
-      .join('');
+  const splitsByDiagram = new Map<Diagram, Split[]>();
+  const splitsOf = (diagram: Diagram): Split[] => {
+    let splits = splitsByDiagram.get(diagram);
+    if (splits === undefined) {
+      splits = baseFactNames.flatMap((baseFactName) => {
+        const whenTrue = diagramGiven(diagram, baseFactName, true);
+        const whenFalse = diagramGiven(diagram, baseFactName, false);
+        return whenTrue === whenFalse ? [] : [{ baseFactName, whenTrue, whenFalse }];
+      });
+      splitsByDiagram.set(diagram, splits);
+    }
+    return splits;
+  };
 
-  const mergedRowCount = 3 ** baseFactCount;
-  const outputValues = new Uint8Array(mergedRowCount);
-  for (const [combination, holds] of holdsByCombination) {
-    outputValues[numberOf(combination)] = holds ? OutputValue.Yes : OutputValue.No;
-  }
-  const outputValueIn = (mergedRowNumber: number): number => {
-    if (outputValues[mergedRowNumber] === OutputValue.Unknown) {
-      const index = freeBaseFactIndices(mergedRowNumber)[0]!;
-      const whenTrue = outputValueIn(withBaseFactValue(mergedRowNumber, index, 1));
-      const whenFalse = outputValueIn(withBaseFactValue(mergedRowNumber, index, 0));
-      outputValues[mergedRowNumber] = whenTrue === whenFalse ? whenTrue : OutputValue.Both;
-    }
-    return outputValues[mergedRowNumber]!;
+  const chosenSplitsByLookahead = Array.from(
+    { length: SPLIT_LOOKAHEAD + 1 },
+    () => new Map<Diagram, ChosenSplit>(),
+  );
+  const expectedRowCountOf = (diagram: Diagram, lookahead: number): number => {
+    if (isTerminal(diagram)) return 1;
+    // A table has at least one row more than the base facts that its diagram
+    // depends on.
+    if (lookahead === 0) return splitsOf(diagram).length + 1;
+    return chosenSplitOf(diagram, lookahead).expectedRowCount;
   };
-  // `splitCounts` holds the fewest merged rows that a merged row with both
-  // output values splits into, and `splitIndices` holds the base fact of
-  // that split.
-  const splitCounts = new Uint32Array(mergedRowCount);
-  const splitIndices = new Uint8Array(mergedRowCount);
-  const mergedRowCountOf = (mergedRowNumber: number): number => {
-    if (outputValueIn(mergedRowNumber) !== OutputValue.Both) return 1;
-    if (splitCounts[mergedRowNumber] === 0) {
-      let bestSplit = { count: Infinity, index: -1 };
-      for (const index of freeBaseFactIndices(mergedRowNumber)) {
-        const count =
-          mergedRowCountOf(withBaseFactValue(mergedRowNumber, index, 1)) +
-          mergedRowCountOf(withBaseFactValue(mergedRowNumber, index, 0));
-        if (count < bestSplit.count) bestSplit = { count, index };
-      }
-      splitCounts[mergedRowNumber] = bestSplit.count;
-      splitIndices[mergedRowNumber] = bestSplit.index;
+  const chosenSplitOf = (diagram: Diagram, lookahead: number): ChosenSplit => {
+    let chosenSplit = chosenSplitsByLookahead[lookahead]!.get(diagram);
+    if (chosenSplit === undefined) {
+      const splits = splitsOf(diagram);
+      // No split gives fewer rows than a split with a terminal side, so the
+      // search tries no other split and does not count this one against the
+      // lookahead. Every table of the diagram has a row that fixes the base
+      // fact at the value that leads to the terminal, and its other rows are
+      // a table of the other side.
+      const splitWithTerminalSide = splits.find(
+        ({ whenTrue, whenFalse }) => isTerminal(whenTrue) || isTerminal(whenFalse),
+      );
+      const lookaheadOfSides = splitWithTerminalSide ? lookahead : lookahead - 1;
+      chosenSplit = (splitWithTerminalSide ? [splitWithTerminalSide] : splits)
+        .map((split) => ({
+          split,
+          expectedRowCount:
+            expectedRowCountOf(split.whenTrue, lookaheadOfSides) +
+            expectedRowCountOf(split.whenFalse, lookaheadOfSides),
+        }))
+        .reduce((splitWithFewestRows, candidate) =>
+          candidate.expectedRowCount < splitWithFewestRows.expectedRowCount
+            ? candidate
+            : splitWithFewestRows,
+        );
+      chosenSplitsByLookahead[lookahead]!.set(diagram, chosenSplit);
     }
-    return splitCounts[mergedRowNumber]!;
+    return chosenSplit;
   };
-  const mergedRowsOf = (mergedRowNumber: number): number[] => {
-    if (mergedRowCountOf(mergedRowNumber) === 1) return [mergedRowNumber];
-    const index = splitIndices[mergedRowNumber]!;
+  const rowsOf = (diagram: Diagram, fixedBaseFacts: BaseFacts): BaseFacts[] => {
+    if (isTerminal(diagram)) return [fixedBaseFacts];
+    const { baseFactName, whenTrue, whenFalse } = chosenSplitOf(diagram, SPLIT_LOOKAHEAD).split;
     return [
-      ...mergedRowsOf(withBaseFactValue(mergedRowNumber, index, 1)),
-      ...mergedRowsOf(withBaseFactValue(mergedRowNumber, index, 0)),
+      ...rowsOf(whenTrue, { ...fixedBaseFacts, [baseFactName]: true }),
+      ...rowsOf(whenFalse, { ...fixedBaseFacts, [baseFactName]: false }),
     ];
   };
-  return mergedRowsOf(mergedRowCount - 1).map(textOf);
+  return rowsOf(outputDiagram, {});
 }
 
 // Returns the rules of the derived facts among `facts`, and of the derived
@@ -129,29 +149,24 @@ function rulesOfDerivedFacts(ruleSet: RuleSet, facts: readonly string[]): Rule[]
 function decisionTable(ruleSet: RuleSet, output: OutputName): string {
   const conclusion: Conclusion = { kind: 'output', name: output };
   const baseFactNames = baseFactsAffecting(ruleSet.rules, conclusion);
-  const combinations = allPossibleBaseFacts(baseFactNames);
-  const verdicts = ruleSet.evaluateBaseFacts(combinations);
-  const combinationKeys = combinations.map((baseFacts) =>
-    baseFactNames.map((name) => (baseFacts[name] ? '1' : '0')).join(''),
+  const ruleSetDiagrams = new RuleSetDiagrams(ruleSet);
+  const rows = tableRows(
+    ruleSetDiagrams.decisionDiagrams,
+    ruleSetDiagrams.diagramOfOutput(output),
+    baseFactNames,
   );
-  const verdictByCombination = new Map(
-    combinationKeys.map((combinationKey, index) => [combinationKey, verdicts[index]!]),
-  );
-  const holdsByCombination = new Map(
-    combinationKeys.map((combinationKey, index) => [
-      combinationKey,
-      verdicts[index]!.outputsThatHold.includes(output),
-    ]),
-  );
-  const cellOf = { '1': 'yes', '0': 'no', '-': '-' } as Record<string, string>;
+  // The evaluator takes a base fact that a row leaves out as false.
+  const verdicts = ruleSet.evaluateBaseFacts(rows);
+  const cellOf = (value: boolean | undefined): string =>
+    value === undefined ? '-' : value ? 'yes' : 'no';
   const premiseTextsInTable = new Set<string>();
-  const tableLines = mergedRows(baseFactNames.length, holdsByCombination).map((mergedRow) => {
-    const verdict = verdictByCombination.get(mergedRow.replaceAll('-', '0'))!;
+  const tableLines = rows.map((row, index) => {
+    const verdict = verdicts[index]!;
     const reasons = verdict.reasons(conclusion);
     const vetoes = verdict.vetoes(conclusion);
     for (const text of [...reasons, ...vetoes]) premiseTextsInTable.add(text);
     const cells = [
-      ...[...mergedRow].map((character) => cellOf[character]),
+      ...baseFactNames.map((name) => cellOf(row[name])),
       verdict.outputsThatHold.includes(output) ? '**yes**' : 'no',
       reasons.join('<br>'),
       vetoes.join('<br>'),
@@ -262,4 +277,22 @@ test('the committed decision tables and rule listing are the ones that the rules
       .map((file) => [file, readFileSync(DECISION_TABLES_DIRECTORY + file, 'utf8')]),
   );
   assert.deepEqual(committedFiles, new Map([...generatedFiles].sort()));
+});
+
+// The output depends on 23 base facts, which have 2^23 combinations of
+// values, and a generator that evaluates each of them runs out of memory.
+test('the generator writes the table of an output that 23 base facts affect', () => {
+  const policy = new Policy();
+  const baseFact = (name: string) =>
+    policy.baseFact(name, () => true, { changedBy: 'author', description: '' });
+  const blocked = policy.derivedFact('blocked').unless(baseFact('exempt'));
+  for (let index = 0; index < 20; index++) blocked.when(baseFact(`blocker_${index}`));
+  policy.triageHidden.when(blocked).when(baseFact('quiet'), baseFact('old'));
+
+  const table = decisionTable(loadRuleSet(policy), OutputName.TriageHidden);
+
+  if (process.env.UPDATE_DECISION_TABLES) {
+    writeFileSync(TABLE_OF_23_BASE_FACTS_SNAPSHOT_PATH, table);
+  }
+  assert.equal(table, readFileSync(TABLE_OF_23_BASE_FACTS_SNAPSHOT_PATH, 'utf8'));
 });
