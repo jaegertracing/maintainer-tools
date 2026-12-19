@@ -2,26 +2,26 @@
 
 Generated from the rules by `pnpm run decision-tables`. Each column but the last three is a base fact. A dash marks a base fact that does not change whether `comment` holds in the row. The last two columns name the reasons and the vetoes for `comment` that hold in the row when every base fact with a dash is false. A row without a reason is a combination about which the rules say nothing.
 
-| no_approved_issue | no_issue_needed | author_can_write | author_is_dependency_bot | collaborators_not_gathered | is_duplicate | over_quota | quiet | maintainer_spoke_last | unresolved_from_reviewer | maintainer_took_part | has_changelog_label | rollup_failing | merge_conflict | dco_missing | do_not_expire | `comment` | reasons that held | vetoes that held |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| - | - | - | yes | - | - | - | - | - | - | - | - | - | - | - | - | no |  | author_is_dependency_bot |
-| - | - | - | no | - | yes | - | - | - | - | - | - | - | - | - | - | **yes** | blocked<br>authors_turn |  |
-| - | - | - | no | - | no | yes | - | - | - | - | - | - | - | - | - | **yes** | blocked<br>authors_turn |  |
-| - | - | - | no | - | no | no | - | yes | - | - | - | - | - | - | - | **yes** | authors_turn |  |
-| - | - | - | no | - | no | no | - | no | yes | - | - | - | - | - | - | **yes** | authors_turn |  |
-| - | - | - | no | - | no | no | - | no | no | - | - | - | yes | - | - | **yes** | authors_turn<br>author_owes_push |  |
-| - | - | - | no | - | no | no | - | no | no | - | - | - | no | yes | - | **yes** | authors_turn<br>author_owes_push |  |
-| - | - | - | no | - | no | no | - | no | no | - | yes | yes | no | no | - | **yes** | author_owes_push |  |
-| yes | yes | - | no | - | no | no | - | no | no | - | yes | no | no | no | - | no |  |  |
-| yes | no | yes | no | - | no | no | - | no | no | - | yes | no | no | no | - | no |  |  |
-| yes | no | no | no | yes | no | no | - | no | no | - | yes | no | no | no | - | no |  |  |
-| yes | no | no | no | no | no | no | - | no | no | - | yes | no | no | no | - | **yes** | blocked |  |
-| no | - | - | no | - | no | no | - | no | no | - | yes | no | no | no | - | no |  |  |
-| yes | yes | - | no | - | no | no | - | no | no | - | no | - | no | no | - | no |  |  |
-| yes | no | yes | no | - | no | no | - | no | no | - | no | - | no | no | - | no |  |  |
-| yes | no | no | no | yes | no | no | - | no | no | - | no | - | no | no | - | no |  |  |
-| yes | no | no | no | no | no | no | - | no | no | - | no | - | no | no | - | **yes** | blocked<br>authors_turn |  |
-| no | - | - | no | - | no | no | - | no | no | - | no | - | no | no | - | no |  |  |
+| no_approved_issue | no_issue_needed | author_can_write | author_is_dependency_bot | collaborators_not_gathered | is_duplicate | over_quota | quiet | maintainer_spoke_last | unresolved_from_reviewer | waiting_for_author_label_old | maintainer_took_part | has_changelog_label | merge_conflict | dco_missing | rollup_failing | do_not_expire | `comment` | reasons that held | vetoes that held |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| - | - | - | yes | - | - | - | - | - | - | - | - | - | - | - | - | - | no |  | author_is_dependency_bot |
+| - | - | - | no | - | yes | - | - | - | - | - | - | - | - | - | - | - | **yes** | blocked<br>authors_turn |  |
+| - | - | - | no | - | no | yes | - | - | - | - | - | - | - | - | - | - | **yes** | blocked<br>authors_turn |  |
+| - | - | - | no | - | no | no | - | yes | - | - | - | - | - | - | - | - | **yes** | authors_turn |  |
+| - | - | - | no | - | no | no | - | no | yes | - | - | - | - | - | - | - | **yes** | authors_turn |  |
+| - | - | - | no | - | no | no | - | no | no | - | - | - | yes | - | - | - | **yes** | authors_turn<br>author_owes_push |  |
+| - | - | - | no | - | no | no | - | no | no | - | - | - | no | yes | - | - | **yes** | authors_turn<br>author_owes_push |  |
+| - | - | - | no | - | no | no | - | no | no | - | - | yes | no | no | yes | - | **yes** | author_owes_push |  |
+| yes | yes | - | no | - | no | no | - | no | no | - | - | yes | no | no | no | - | no |  |  |
+| yes | no | yes | no | - | no | no | - | no | no | - | - | yes | no | no | no | - | no |  |  |
+| yes | no | no | no | yes | no | no | - | no | no | - | - | yes | no | no | no | - | no |  |  |
+| yes | no | no | no | no | no | no | - | no | no | - | - | yes | no | no | no | - | **yes** | blocked |  |
+| no | - | - | no | - | no | no | - | no | no | - | - | yes | no | no | no | - | no |  |  |
+| yes | yes | - | no | - | no | no | - | no | no | - | - | no | no | no | - | - | no |  |  |
+| yes | no | yes | no | - | no | no | - | no | no | - | - | no | no | no | - | - | no |  |  |
+| yes | no | no | no | yes | no | no | - | no | no | - | - | no | no | no | - | - | no |  |  |
+| yes | no | no | no | no | no | no | - | no | no | - | - | no | no | no | - | - | **yes** | blocked<br>authors_turn |  |
+| no | - | - | no | - | no | no | - | no | no | - | - | no | no | no | - | - | no |  |  |
 
 A derived fact that the last two columns name is decided by the rules below. The fact holds when one of its reasons, written `… ⇒ fact`, holds and none of its vetoes, written `… ⇒ not fact`, does.
 
@@ -33,20 +33,21 @@ A derived fact that the last two columns name is decided by the rules below. The
 - `maintainer_spoke_last ⇒ author_owes_reply`
 - `unresolved_from_reviewer ⇒ author_owes_reply`
 - `author_is_dependency_bot ⇒ not author_owes_reply`
+- `merge_conflict ⇒ author_owes_push_that_passes_turn`
+- `dco_missing ⇒ author_owes_push_that_passes_turn`
+- `author_is_dependency_bot ⇒ not author_owes_push_that_passes_turn`
 - `rollup_failing ∧ has_changelog_label ⇒ author_owes_push`
-- `merge_conflict ⇒ author_owes_push`
-- `dco_missing ⇒ author_owes_push`
+- `author_owes_push_that_passes_turn ⇒ author_owes_push`
 - `author_is_dependency_bot ⇒ not author_owes_push`
 - `needs_issue ⇒ author_owes_issue`
 - `maintainer_took_part ⇒ not author_owes_issue`
 - `has_changelog_label ⇒ not author_owes_issue`
-- `needs_issue ⇒ blocked`
-- `is_duplicate ⇒ blocked`
-- `over_quota ⇒ blocked`
 - `author_owes_reply ⇒ authors_turn`
 - `author_owes_issue ⇒ authors_turn`
 - `is_duplicate ⇒ authors_turn`
 - `over_quota ⇒ authors_turn`
-- `merge_conflict ⇒ authors_turn`
-- `dco_missing ⇒ authors_turn`
+- `author_owes_push_that_passes_turn ⇒ authors_turn`
 - `author_is_dependency_bot ⇒ not authors_turn`
+- `needs_issue ⇒ blocked`
+- `is_duplicate ⇒ blocked`
+- `over_quota ⇒ blocked`

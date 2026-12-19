@@ -6,13 +6,13 @@
 // by `derivedFactOrder()` when the rule set is loaded, because nothing can
 // be evaluated without an order of the derived facts.
 //
-// `RuleSetDiagrams` and `baseFactsAffecting()` are exported for the
-// generator of the decision tables, which derives the rows of a table from
-// the diagram of an output.
+// `RuleSetDiagrams` is exported for the generator of the decision tables,
+// which derives the rows of a table from the diagram of an output.
 
 import { ALWAYS_FALSE, ALWAYS_TRUE, DecisionDiagrams } from './decision-diagram.js';
 import type { Diagram } from './decision-diagram.js';
 import {
+  baseFactsAffecting,
   baseFactsGivenLabels,
   decideConclusion,
   derivedFactNamesWithRule,
@@ -39,30 +39,6 @@ function distinctConclusions(rules: readonly Rule[]): Conclusion[] {
     }
   }
   return conclusions;
-}
-
-// The base facts that a conclusion depends on through its rules and the
-// rules of the derived facts that they read.
-export function baseFactsAffecting(rules: readonly Rule[], conclusion: Conclusion): string[] {
-  const derivedFactNames = derivedFactNamesWithRule(rules);
-  const baseFactNames = new Set<string>();
-  const visitedDerivedFactNames = new Set<string>();
-  const visitConclusion = (conclusionToVisit: Conclusion): void => {
-    for (const rule of rules.filter((candidate) =>
-      isSameConclusion(candidate.conclusion, conclusionToVisit),
-    )) {
-      for (const premise of rule.premises) {
-        if (!derivedFactNames.has(premise)) {
-          baseFactNames.add(premise);
-        } else if (!visitedDerivedFactNames.has(premise)) {
-          visitedDerivedFactNames.add(premise);
-          visitConclusion({ kind: 'derived fact', name: premise });
-        }
-      }
-    }
-  };
-  visitConclusion(conclusion);
-  return [...baseFactNames];
 }
 
 // The label outputs that a base fact reads: the outputs whose age a label

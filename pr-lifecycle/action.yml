@@ -20,8 +20,9 @@ inputs:
   # them.
   idle-notice-days:
     description: >
-      The days without activity by a person after which a pull request gets
-      the `stale` label. A whole number, at least 1.
+      The days without activity by a person, and the days with the
+      `waiting-for-author` label, after which a pull request gets the
+      `stale` label. A whole number, at least 1.
     required: false
     default: '14'
   idle-close-days:

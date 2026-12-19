@@ -36,8 +36,8 @@ export interface PredicateContext {
 // The ages, in days, at which the policies act. Each is a setting of the
 // config, see `ages` in the README.
 export interface PolicyAges {
-  // A pull request whose author owes a reply or a push, or has to link an
-  // approved issue, is idle when no person has acted on it for this long.
+  // The silence of the author after which a pull request is idle. The rules
+  // of `idle` in `policy.ts` say from which day the silence counts.
   idleNoticeDays: number;
   // An idle pull request is closed this long after it got the `stale`
   // label, unless a person acts on it before that.

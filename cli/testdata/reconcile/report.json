@@ -37,9 +37,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -87,9 +88,10 @@
       "no_tests_for_code_change": true,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -137,9 +139,10 @@
       "no_tests_for_code_change": true,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
@@ -147,7 +150,7 @@
         "pr-quota-reached",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@newcomer, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #101 is closed. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- The author has more open pull requests than the limit for new contributors allows, so this one is on hold until an older one is merged or closed. See the [pull request limits](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#pull-request-limits-for-new-contributors).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@newcomer, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #101 is closed. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- The author has more open pull requests than the limit for new contributors allows, so this one is on hold until an older one is merged or closed. See the [pull request limits](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#pull-request-limits-for-new-contributors).\n\nWhile it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->",
       "shouldClose": false,
       "reasons": {
         "label:missing-issue": [
@@ -176,7 +179,7 @@
       },
       {
         "kind": "create comment",
-        "body": "<!-- jaeger-pr-lifecycle -->\n@newcomer, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #101 is closed. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- The author has more open pull requests than the limit for new contributors allows, so this one is on hold until an older one is merged or closed. See the [pull request limits](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#pull-request-limits-for-new-contributors).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->\n<!-- jaeger-pr-lifecycle-commit: a000003 -->"
+        "body": "<!-- jaeger-pr-lifecycle -->\n@newcomer, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #101 is closed. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- The author has more open pull requests than the limit for new contributors allows, so this one is on hold until an older one is merged or closed. See the [pull request limits](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#pull-request-limits-for-new-contributors).\n\nWhile it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->\n<!-- jaeger-pr-lifecycle-commit: a000003 -->"
       }
     ]
   },
@@ -218,9 +221,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
@@ -283,16 +287,17 @@
       "no_tests_for_code_change": true,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
         "missing-issue",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@carol, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n- Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@carol, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n- Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.\n\nWhile it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->",
       "shouldClose": false,
       "reasons": {
         "label:missing-issue": [
@@ -314,7 +319,7 @@
       },
       {
         "kind": "create comment",
-        "body": "<!-- jaeger-pr-lifecycle -->\n@carol, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n- Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->\n<!-- jaeger-pr-lifecycle-commit: a000005 -->"
+        "body": "<!-- jaeger-pr-lifecycle -->\n@carol, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n- Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.\n\nWhile it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->\n<!-- jaeger-pr-lifecycle-commit: a000005 -->"
       }
     ]
   },
@@ -356,9 +361,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -406,16 +412,17 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
         "unapproved-issue",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@frank, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #104 is not labelled `help wanted`. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@frank, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #104 is not labelled `help wanted`. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n\nWhile it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->",
       "shouldClose": false,
       "reasons": {
         "label:unapproved-issue": [
@@ -477,9 +484,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
@@ -487,7 +495,7 @@
         "duplicate",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@grace, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #104 is not labelled `help wanted`. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- An older open pull request closes the same issue (#7), and one pull request per issue is reviewed. A maintainer can label the issue `allow-multiple-prs`.\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@grace, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #104 is not labelled `help wanted`. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- An older open pull request closes the same issue (#7), and one pull request per issue is reviewed. A maintainer can label the issue `allow-multiple-prs`.\n\nWhile it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->",
       "shouldClose": false,
       "reasons": {
         "label:unapproved-issue": [
@@ -520,7 +528,7 @@
       },
       {
         "kind": "create comment",
-        "body": "<!-- jaeger-pr-lifecycle -->\n@grace, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #104 is not labelled `help wanted`. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- An older open pull request closes the same issue (#7), and one pull request per issue is reviewed. A maintainer can label the issue `allow-multiple-prs`.\n\nWhile it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->\n<!-- jaeger-pr-lifecycle-commit: a000008 -->"
+        "body": "<!-- jaeger-pr-lifecycle -->\n@grace, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: #104 is not labelled `help wanted`. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- An older open pull request closes the same issue (#7), and one pull request per issue is reviewed. A maintainer can label the issue `allow-multiple-prs`.\n\nWhile it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.\n<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->\n<!-- jaeger-pr-lifecycle-commit: a000008 -->"
       }
     ]
   },
@@ -562,9 +570,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -615,24 +624,21 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": true,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": true
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
         "missing-issue",
-        "stale",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@ivan, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- No person has commented on this pull request or pushed to it for 14 days.\n- A maintainer commented on this pull request or reviewed it, and its author has not answered since.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.\n<!-- jaeger-pr-lifecycle-announces: label:stale -->",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@ivan, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- A maintainer commented on this pull request or reviewed it, and its author has not answered since.",
       "shouldClose": false,
       "reasons": {
         "label:missing-issue": [
           "needs_issue"
-        ],
-        "label:stale": [
-          "idle"
         ],
         "label:waiting-for-author": [
           "authors_turn"
@@ -645,16 +651,12 @@
         "label": "missing-issue"
       },
       {
-        "kind": "add label",
-        "label": "stale"
-      },
-      {
         "kind": "remove label",
         "label": "pr-quota-reached"
       },
       {
         "kind": "create comment",
-        "body": "<!-- jaeger-pr-lifecycle -->\n@ivan, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- No person has commented on this pull request or pushed to it for 14 days.\n- A maintainer commented on this pull request or reviewed it, and its author has not answered since.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.\n<!-- jaeger-pr-lifecycle-announces: label:stale -->\n<!-- jaeger-pr-lifecycle-commit: a000010 -->"
+        "body": "<!-- jaeger-pr-lifecycle -->\n@ivan, this pull request needs attention.\n\n- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).\n- A maintainer commented on this pull request or reviewed it, and its author has not answered since.\n<!-- jaeger-pr-lifecycle-commit: a000010 -->"
       }
     ]
   },
@@ -696,9 +698,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": true,
       "resolved_without_reply": true,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
@@ -769,9 +772,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -819,9 +823,10 @@
       "no_tests_for_code_change": true,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -869,9 +874,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -919,9 +925,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -969,9 +976,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -1019,9 +1027,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [],
@@ -1069,9 +1078,10 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
@@ -1134,21 +1144,18 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
       "stale_label": false,
-      "stale_label_old": false,
-      "waiting_for_author_label": false
+      "stale_label_old": false
     },
     "plan": {
       "labels": [
-        "stale",
         "waiting-for-author"
       ],
-      "comment": "<!-- jaeger-pr-lifecycle -->\n@oscar, this pull request needs attention.\n\n- No person has commented on this pull request or pushed to it for 14 days.\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->\n<!-- jaeger-pr-lifecycle-announces: label:stale -->",
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@oscar, this pull request needs attention.\n\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->",
       "shouldClose": false,
       "reasons": {
-        "label:stale": [
-          "idle"
-        ],
         "label:waiting-for-author": [
           "authors_turn"
         ]
@@ -1157,15 +1164,11 @@
     "changes": [
       {
         "kind": "add label",
-        "label": "stale"
-      },
-      {
-        "kind": "add label",
         "label": "waiting-for-author"
       },
       {
         "kind": "create comment",
-        "body": "<!-- jaeger-pr-lifecycle -->\n@oscar, this pull request needs attention.\n\n- No person has commented on this pull request or pushed to it for 14 days.\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n\nThis pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->\n<!-- jaeger-pr-lifecycle-announces: label:stale -->\n<!-- jaeger-pr-lifecycle-commit: a000019 -->"
+        "body": "<!-- jaeger-pr-lifecycle -->\n@oscar, this pull request needs attention.\n\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->\n<!-- jaeger-pr-lifecycle-commit: a000019 -->"
       }
     ]
   }

@@ -22,7 +22,7 @@
 - This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.
 - Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.
 
-While it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.
+While it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.
 <!-- jaeger-pr-lifecycle-announces: author_owes_issue -->
 <!-- jaeger-pr-lifecycle-announces: merge_conflict -->
 

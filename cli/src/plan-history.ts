@@ -13,6 +13,7 @@ import {
   commentFactsOf,
   daysOfLabelAge,
   labelsOfLabelAge,
+  labelsWithNoticePeriodOf,
   OWNED_LABELS,
   plannedOutputsOf,
   ruleSet as policyRuleSet,
@@ -86,15 +87,16 @@ export type Finding =
   // comment on the pull request than the run before, and nothing on the
   // pull request changed between the two runs.
   | { kind: 'unexplained change'; changedAt: string }
-  // A label whose age no rule reads left the plan and was back within
+  // A label that starts no notice period left the plan and was back within
   // `flapHours`.
   | { kind: 'label flapped'; label: OwnedLabel; droppedAt: string; plannedAgainAt: string }
-  // A label whose age a rule reads left the plan and came back, so the
-  // age started again.
+  // A label that starts a notice period left the plan and came back, so
+  // its age started again.
   | { kind: 'label age restarted'; label: OwnedLabel; droppedAt: string; plannedAgainAt: string }
   // The run at `dueAt` closes the pull request, and the run before it did
-  // not. When a label age is old in that run, `label` is its label and
-  // `plannedSince` is the run from which the plans have had the label.
+  // not. When the age of a label that starts a notice period is old in that
+  // run, `label` is that label and `plannedSince` is the run from which the
+  // plans have had it.
   | { kind: 'closing due'; dueAt: string; label?: OwnedLabel; plannedSince?: string };
 
 // A change that the run at `changedAt` would have made in write mode. A
@@ -232,7 +234,7 @@ function replayRuns(
   ruleSet: RuleSet,
 ): { runs: ReplayedRun[]; findings: Finding[] } {
   const labelAges = ruleSet.baseFacts.filter((baseFact) => baseFact.ageOf.length > 0);
-  const labelsWithAge = new Set(labelAges.flatMap(labelsOfLabelAge));
+  const labelsWithNoticePeriod = labelsWithNoticePeriodOf(ruleSet);
   const runs: ReplayedRun[] = [];
   const findings: Finding[] = [];
   // The run from which the plans have had a label of each label age
@@ -302,7 +304,7 @@ function replayRuns(
       const droppedAt = droppedAtByLabel.get(label);
       droppedAtByLabel.delete(label);
       if (droppedAt === undefined) continue;
-      if (labelsWithAge.has(label)) {
+      if (labelsWithNoticePeriod.has(label)) {
         findings.push({
           kind: 'label age restarted',
           label,
@@ -316,7 +318,7 @@ function replayRuns(
     if (plan.shouldClose && !planBefore.shouldClose) {
       const oldLabels = labelAges.filter(isLabelAgeOld).flatMap((labelAge) =>
         labelsOfLabelAge(labelAge)
-          .filter((label) => planBefore.labels.includes(label))
+          .filter((label) => labelsWithNoticePeriod.has(label) && planBefore.labels.includes(label))
           .map((label) => ({ label, plannedSince: plannedSinceByLabelAge.get(labelAge.name)! })),
       );
       // A rule can close for a reason that reads no label age, and that

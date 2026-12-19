@@ -107,7 +107,7 @@ Schema:
 | `cachePath`                  | `string`              | Override the on-disk SQLite cache path. Default: `$XDG_CACHE_HOME/maintainer-tools/pr-cache.sqlite`.                                                                                                                                                                                                                                                                                                                                           |
 | `priorityLabels`             | `string[]`            | Ordered list of GitHub labels used as priority tiers, highest to lowest (e.g. `["priority:high", "priority:medium", "priority:low"]`). When non-empty, the report adds a **priority grouping level** between repo and bucket: each PR is placed in the first matching tier; PRs carrying none of the listed labels fall into a separate **(no priority)** group rendered last. When omitted or empty, the report renders the flat bucket view. |
 | `ignoreReviewRequestedOnYou` | `boolean`             | Default `false`. Set `true` to disable the **Review requested on you** bucket — GitHub review requests can be sent by anyone (including the PR author), not just maintainers, so the signal is easy to game. When `true`, PRs with an outstanding request on you fall through to normal classification (and hide rules apply normally — no more override).                                                                                     |
-| `ages`                       | `{[age]: number}`     | The ages, in whole days, at which the policies act. `idleNoticeDays` (default 14): the days without activity by a person after which a PR gets `stale`. `idleCloseDays` (default 7): an idle PR is closed this long after it got `stale`. An age that is left out has its default.                                                                                                                                                             |
+| `ages`                       | `{[age]: number}`     | The ages, in whole days, at which the policies act. `idleNoticeDays` (default 14): the days without activity by a person, and the days with `waiting-for-author`, after which a PR gets `stale`. `idleCloseDays` (default 7): an idle PR is closed this long after it got `stale`. An age that is left out has its default.                                                                                                                    |
 
 Starter files: [`cli/config.example.json`](cli/config.example.json) (generic template) and [`cli/config.example.jaeger.json`](cli/config.example.jaeger.json) (Jaeger org).
 
@@ -296,13 +296,23 @@ rule, and
 [RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md) gives the
 reason for each policy and the limitations of the reconciler.
 
-The reconciler closes a PR in one way only. A PR is idle when no person has
-commented on it, reviewed it or pushed to it for `idleNoticeDays`, and the next
-step is one that its author can take. An idle PR gets `stale`, and the
+The reconciler closes a PR in one way only. An idle PR gets `stale`, and the
 comment tells the author when the PR will be closed. The PR is closed when
 it is still idle after it has carried `stale` for `idleCloseDays`. Activity
 by a person takes `stale` away, and the count of `idleNoticeDays` starts
-again.
+again. The decision tables of
+[`stale`](docs/decision-tables/label-stale.md) and of
+[the closing](docs/decision-tables/close.md) show when a PR is idle and
+when it is closed, and "The policies" in
+[RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md#the-policies)
+says from which day the silence of the author counts.
+
+A shadow run applies no label, so a rule that reads the age of a label on
+the PR holds only for a label that another workflow applied. The report of
+a shadow run therefore lacks `stale` labels and closings that a run in
+write mode would plan ("Limitations" in
+[RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md#limitations)).
+The [`plan-history` command](#the-plan-of-each-run) shows them.
 
 In a repository that does not use `changelog:` labels, a red CI never makes
 a PR idle. The label `do-not-expire` keeps a PR from `stale`
@@ -369,12 +379,12 @@ run reconciles all open PRs, so the next run for any reason sees the review.
 
 ### Inputs
 
-| Input              | Default               | Meaning                                                                                                                   |
-| ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).              |
-| `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                     |
-| `idle-notice-days` | `14`                  | The days without activity by a person after which a PR gets `stale`. A whole number, at least 1.                          |
-| `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number, at least 1. |
+| Input              | Default               | Meaning                                                                                                                                   |
+| ------------------ | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `github-token`     | `${{ github.token }}` | Token of the workflow. Write mode refuses any other token, see [the reconciler](#reconciler-shadow-run-cli).                              |
+| `write`            | `false`               | If `true`, the run makes the changes that it reports.                                                                                     |
+| `idle-notice-days` | `14`                  | The days without activity by a person, and the days with `waiting-for-author`, after which a PR gets `stale`. A whole number, at least 1. |
+| `idle-close-days`  | `7`                   | The days after which a PR that got `stale` is closed, unless a person acts on it before that. A whole number, at least 1.                 |
 
 ### The cache between runs
 
@@ -537,19 +547,25 @@ command lists four findings:
   the PR can cause it: a deadline that expired, a check that finished, a
   base branch that moved, a linked issue that changed, or another PR of
   the author or of the issue. The finding marks a defect of the rules only
-  when none of these causes applies. For example, a PR on which no person
-  has acted for `idleNoticeDays` gets `stale` and this finding, and the
-  rules intend that. A label that the rules keep on a PR that carries it
+  when none of these causes applies. For example, a PR gets `stale` and
+  this finding in the run in which it becomes idle (the
+  [decision table of `stale`](docs/decision-tables/label-stale.md) shows
+  when), and the rules intend that. A label that the rules keep on a PR that carries it
   stays in the plans of the replay, so a run that only keeps a label gives
   no finding. The closing is not compared, because the last finding
   reports it.
-- A label whose age no rule reads flaps: the plan dropped it and had it
-  again within `--flap-hours`, 24 by default.
-- A label whose age a rule reads, which is `stale` under the rules of this
-  repository, was dropped and planned again, at any distance. In write
-  mode its age would have started again.
+- A label that starts no notice period flaps: the plan dropped it and had
+  it again within `--flap-hours`, 24 by default.
+- A label that starts a notice period, which is `stale` under the rules of
+  this repository, was dropped and planned again, at any distance. In write
+  mode its age would have started again. A notice period is the time
+  between a label and the closing that the label announces, and "Rules
+  that read a label of the reconciler" in
+  [RFC 0003](docs/rfc/0003-issue-and-pr-lifecycle-automation.md#rules-that-read-a-label-of-the-reconciler)
+  says which labels start one.
 - The replay closes the PR in a run and did not close it in the run
-  before. When the age of a label was old enough in that run, the finding
+  before. When the age of a label that starts a notice period was old
+  enough in that run, the finding
   names the label and the run from which the plans have had it. A shadow
   run does not report such a closing, because the rule reads the age of
   the label on the PR, which the shadow run never adds. A closing for a

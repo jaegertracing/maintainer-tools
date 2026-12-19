@@ -11,9 +11,14 @@ import {
   ruleSet as policyRuleSet,
 } from '../policy.js';
 import { announcementMarker, LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
-import { factsLeadingTo, plannedOutputsOf, supportingFacts } from '../rules/evaluate.js';
+import {
+  factsLeadingTo,
+  labelsWithNoticePeriodOf,
+  plannedOutputsOf,
+  supportingFacts,
+} from '../rules/evaluate.js';
 import type { RuleSet, Verdict } from '../rules/evaluate.js';
-import { labelOutputName, labelsOfLabelAge, OutputName } from '../rules/model.js';
+import { labelOutputName, OutputName } from '../rules/model.js';
 import type { OwnedLabel } from '../rules/model.js';
 import { doNotExpirePredicate } from '../predicates/idle.js';
 import type { PolicyAges, PullRequest } from '../types.js';
@@ -60,7 +65,7 @@ function closingNotice(pr: PullRequest, verdict: Verdict, ages: PolicyAges): str
   }
   // A pull request with `do-not-expire` is never closed.
   if (verdict.holds(authorOwesIssue) && !doNotExpirePredicate(pr)) {
-    return `While it has no approved issue, this pull request is labelled \`stale\` after ${ages.idleNoticeDays} days without a comment or a push, and it is closed ${ages.idleCloseDays} days after that.`;
+    return `While it has no approved issue, this pull request is labelled \`stale\` when nobody has commented or pushed for ${ages.idleNoticeDays} days after it got \`waiting-for-author\`, and it is closed ${ages.idleCloseDays} days after that.`;
   }
   return undefined;
 }
@@ -108,11 +113,10 @@ export type CommentFacts = Pick<
   | 'namesAnnouncedOnlyByComment'
 >;
 
-// `ruleSet` is the rule set that decided `verdict`. A label has a notice
-// period when a label age of that rule set measures its age.
+// `ruleSet` is the rule set that decided `verdict`.
 export function commentFactsOf(verdict: Verdict, ruleSet: RuleSet): CommentFacts {
   const { labels, hasComment } = plannedOutputsOf(verdict);
-  const labelsWithNoticePeriod = ruleSet.baseFacts.flatMap(labelsOfLabelAge);
+  const labelsWithNoticePeriod = labelsWithNoticePeriodOf(ruleSet);
   return {
     isResolvedCommentWithheld: verdict.holds(resolvedCommentWithheld),
     isCommentEditWithheld: verdict.holds(commentEditWithheld),
@@ -122,7 +126,7 @@ export function commentFactsOf(verdict: Verdict, ruleSet: RuleSet): CommentFacts
           ...factsLeadingTo(verdict, OutputName.Comment).filter((name) =>
             ruleSet.namesOfFactsAnnouncedOnlyByComment.includes(name),
           ),
-          ...labels.filter((label) => labelsWithNoticePeriod.includes(label)).map(labelOutputName),
+          ...labels.filter((label) => labelsWithNoticePeriod.has(label)).map(labelOutputName),
         ]
       : [],
   };
