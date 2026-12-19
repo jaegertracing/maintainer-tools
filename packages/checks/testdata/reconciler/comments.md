@@ -4,6 +4,7 @@
 @contributor, this pull request needs attention.
 
 - This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.
+<!-- jaeger-pr-lifecycle-announces: merge_conflict -->
 
 ## The comment of a pull request whose only problem is a red rollup
 
@@ -22,6 +23,8 @@
 - Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.
 
 While it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.
+<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->
+<!-- jaeger-pr-lifecycle-announces: merge_conflict -->
 
 ## The comment of a pull request with a conflict and a red rollup on which a maintainer spoke last
 
@@ -31,3 +34,4 @@ While it has no approved issue, this pull request is labelled `stale` after 14 d
 - A maintainer commented on this pull request or reviewed it, and its author has not answered since.
 - This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.
 - The checks of the latest commit failed.
+<!-- jaeger-pr-lifecycle-announces: merge_conflict -->

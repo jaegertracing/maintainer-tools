@@ -288,6 +288,7 @@ export class Policy {
   readonly #declaredRules: Rule[] = [];
   readonly #declaredBaseFacts: BaseFact[] = [];
   readonly #factNames = new Set<string>();
+  readonly #namesOfFactsAnnouncedOnlyByComment: string[] = [];
 
   // Appends a rule to the list of this policy. Only a derived fact and an
   // output have `.when()` and `.unless()`, and this function is private to
@@ -390,19 +391,36 @@ export class Policy {
     return this.#declaredBaseFacts;
   }
 
+  // The facts that were declared with `isAnnouncedOnlyByComment`. The
+  // comment of the reconciler is the only notice of such a fact: the fact
+  // can start to hold while the head commit of the pull request stays,
+  // through something of which GitHub does not notify the author.
+  get namesOfFactsAnnouncedOnlyByComment(): readonly string[] {
+    return this.#namesOfFactsAnnouncedOnlyByComment;
+  }
+
   baseFact(
     name: string,
     predicate: Predicate,
-    { changedBy, description }: { changedBy: ChangeSource; description: string },
+    {
+      changedBy,
+      description,
+      isAnnouncedOnlyByComment = false,
+    }: { changedBy: ChangeSource; description: string; isAnnouncedOnlyByComment?: boolean },
   ): BaseFact {
     this.addFactName(name);
     const baseFact = new BaseFact(name, predicate, changedBy, description);
     this.#declaredBaseFacts.push(baseFact);
+    if (isAnnouncedOnlyByComment) this.#namesOfFactsAnnouncedOnlyByComment.push(name);
     return baseFact;
   }
 
-  derivedFact(name: string): DerivedFact {
+  derivedFact(
+    name: string,
+    { isAnnouncedOnlyByComment = false }: { isAnnouncedOnlyByComment?: boolean } = {},
+  ): DerivedFact {
     this.addFactName(name);
+    if (isAnnouncedOnlyByComment) this.#namesOfFactsAnnouncedOnlyByComment.push(name);
     return new DerivedFact(name, this.#recordRule);
   }
 

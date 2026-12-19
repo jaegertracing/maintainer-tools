@@ -17,9 +17,13 @@ import {
   plannedOutputsOf,
   ruleSet as policyRuleSet,
   verdictGivenLabels,
-  wasToldAboutLabelsWithNoticePeriod,
 } from '@jaegertracing/maintainer-tools-checks';
-import type { Change, OwnedLabel, Plan, RuleSet } from '@jaegertracing/maintainer-tools-checks';
+import type {
+  Change,
+  CommentFacts,
+  OwnedLabel,
+  RuleSet,
+} from '@jaegertracing/maintainer-tools-checks';
 import { renderPlanHistoryMarkdown } from './render/plan-history.js';
 import type { ReconcileReportEntry } from './render/reconcile.js';
 
@@ -42,10 +46,7 @@ export const MILLISECONDS_PER_HOUR = 60 * 60 * 1000;
 // The plan that a run would have had in write mode, where the pull request
 // carries the labels of the plan of the run before. The rule set decides it
 // from the base facts of the report of the run.
-export interface ReplayedPlan extends Pick<
-  Plan,
-  'isResolvedCommentWithheld' | 'isCommentEditWithheld'
-> {
+export interface ReplayedPlan extends CommentFacts {
   labels: OwnedLabel[];
   hasComment: boolean;
   shouldClose: boolean;
@@ -61,6 +62,8 @@ interface NewestReconcilerComment {
   text: string | undefined;
   // The commit that the comment names.
   commitSha: string | undefined;
+  // The names that the comment gives as announced by it.
+  announcedNames: string[];
 }
 
 type CommentChange = NonNullable<ReturnType<typeof commentDecision>['change']>;
@@ -157,13 +160,10 @@ const UNKNOWN_PLANNED_TEXT = 'unknown text of the plan';
 const UNKNOWN_POSTED_TEXT = 'unknown text of the posted comment';
 
 // What a run with `plan` does with the comment in write mode, on a pull
-// request with the head commit `headSha` that carries `labelsBefore` and
-// the comment `posted`.
+// request with the head commit `headSha` and the comment `posted`.
 function commentChangeOf(
   plan: ReplayedPlan,
   headSha: string | null,
-  labelsWithNoticePeriod: ReadonlySet<OwnedLabel>,
-  labelsBefore: readonly OwnedLabel[],
   posted: NewestReconcilerComment | undefined,
 ): CommentChange | undefined {
   return commentDecision(
@@ -172,21 +172,12 @@ function commentChangeOf(
       comment: plan.hasComment ? (plan.commentText ?? UNKNOWN_PLANNED_TEXT) : null,
     },
     headSha,
-    {
-      // A run in write mode posts a new comment in the run that adds a
-      // label with a notice period.
-      toldAuthorAboutLabelsWithNoticePeriod: wasToldAboutLabelsWithNoticePeriod(
-        plan.labels,
-        labelsWithNoticePeriod,
-        labelsBefore,
-        () => posted !== undefined,
-      ),
-      newestComment: posted && {
-        body: posted.text ?? UNKNOWN_POSTED_TEXT,
-        isOfReconciler: true,
-        isMinimized: false,
-        commitSha: posted.commitSha,
-      },
+    posted && {
+      body: posted.text ?? UNKNOWN_POSTED_TEXT,
+      isOfReconciler: true,
+      isMinimized: false,
+      commitSha: posted.commitSha,
+      announcedNames: posted.announcedNames,
     },
   ).change;
 }
@@ -254,6 +245,8 @@ function replayRuns(
     shouldClose: false,
     isResolvedCommentWithheld: false,
     isCommentEditWithheld: false,
+    isNewCommentWithheld: false,
+    namesAnnouncedOnlyByComment: [],
   };
   entries.forEach((entry, index) => {
     const { observedAt } = entry;
@@ -273,18 +266,12 @@ function replayRuns(
       planOfRuleSet.shouldClose === entry.plan.shouldClose;
     const plan: ReplayedPlan = {
       ...planOfRuleSet,
-      ...commentFactsOf(verdict),
+      ...commentFactsOf(verdict, ruleSet),
       ...(isPlanOfReport && commentText !== null ? { commentText } : {}),
     };
     const runBefore = runs[index - 1];
     const commentBefore = runBefore?.newestReconcilerComment;
-    const commentChange = commentChangeOf(
-      plan,
-      entry.headSha,
-      labelsWithAge,
-      planBefore.labels,
-      commentBefore,
-    );
+    const commentChange = commentChangeOf(plan, entry.headSha, commentBefore);
     const run: ReplayedRun = {
       observedAt,
       plan,
@@ -293,6 +280,7 @@ function replayRuns(
         ? {
             text: plan.hasComment ? plan.commentText : commentChange.text,
             commitSha: commentChange.commitSha,
+            announcedNames: plan.namesAnnouncedOnlyByComment,
           }
         : commentBefore,
     };

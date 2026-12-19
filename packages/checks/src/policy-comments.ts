@@ -22,6 +22,22 @@ function commitShaOfMarker(body: string): string | undefined {
   return new RegExp(commitMarker('(\\S+)')).exec(body)?.[1];
 }
 
+// The hidden marker by which a comment of the reconciler names one thing
+// that it announces and that the author learns of only from a new comment:
+// a fact that only the comment announces, or the output of a label with a
+// notice period. A later run reads from the marker whether the author was
+// told about it.
+export function announcementMarker(name: string): string {
+  return `<!-- jaeger-pr-lifecycle-announces: ${name} -->`;
+}
+
+// The names that `body` gives with `announcementMarker()`.
+function announcedNamesOfMarkers(body: string): string[] {
+  return [...body.matchAll(new RegExp(announcementMarker('(\\S+)'), 'g'))].map(
+    (match) => match[1]!,
+  );
+}
+
 // The hidden markers of the reconciler and of the pr-linked-issue and the
 // pr-duplicates actions. A person does not write a hidden marker by
 // accident, so a marker identifies a policy comment whoever posted it.
@@ -63,6 +79,8 @@ export interface PolicyComment {
   // The commit that the comment names with `commitMarker()`. The comment of
   // a replaced action names none.
   commitSha?: string;
+  // The names that the comment gives with `announcementMarker()`.
+  announcedNames: string[];
 }
 
 // The policy comments of a pull request. A comment without a node ID, which
@@ -87,6 +105,7 @@ export function policyCommentsOf(pr: PullRequest): PolicyComment[] {
         // in the comment of another account is a copy.
         isOfReconciler: isOfActionsBot && body.includes(LIFECYCLE_COMMENT_MARKER),
         commitSha: commitShaOfMarker(body),
+        announcedNames: announcedNamesOfMarkers(body),
       },
     ];
   });

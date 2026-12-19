@@ -81,6 +81,9 @@ const expiredWithoutIssue = {
   ...carrying(8, 'missing-issue', 'stale', 'waiting-for-author'),
 };
 const EARLIER_NOTICE = `${LIFECYCLE_COMMENT_MARKER}\nAn earlier notice.\n${HEAD_COMMIT_MARKER}`;
+const OWED_ISSUE_MARKER = '<!-- jaeger-pr-lifecycle-announces: author_owes_issue -->';
+const STALE_MARKER = '<!-- jaeger-pr-lifecycle-announces: label:stale -->';
+const EARLIER_NOTICE_OF_OWED_ISSUE = `${EARLIER_NOTICE}\n${OWED_ISSUE_MARKER}`;
 const RESOLVED_NOTICE = `${RESOLVED_COMMENT_TEXT}\n${HEAD_COMMIT_MARKER}`;
 const NOTICE_OF_REPLACED_ACTION = '<!-- jaeger-pr-linked-issue -->\nThis PR links no issue.';
 const NOTICE_OF_ACTIONS_STALE = 'This pull request has been automatically marked as stale.';
@@ -111,6 +114,7 @@ test('a pull request without an issue gets its labels and a new comment', () => 
       '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
       '',
       'While it has no approved issue, this pull request is labelled `stale` after 14 days without a comment or a push, and it is closed 7 days after that.',
+      OWED_ISSUE_MARKER,
     ].join('\n'),
   );
 });
@@ -159,7 +163,7 @@ test('a comment whose text changed is edited on an unchanged head commit', () =>
     ...withoutIssue,
     ...carrying(3, 'missing-issue', 'waiting-for-author'),
   });
-  const told = { ...pr, comments: [reconcilerComment('c1', 3, EARLIER_NOTICE)] };
+  const told = { ...pr, comments: [reconcilerComment('c1', 3, EARLIER_NOTICE_OF_OWED_ISSUE)] };
   assert.deepEqual(changes(told), ['edit comment c1']);
 });
 
@@ -184,7 +188,42 @@ test('the stale notice that a replaced action posted a second before its label i
   assert.deepEqual(changes({ ...pr, comments: [...pr.comments, edited] }), []);
 });
 
-test('stale that was applied after the earlier notice gets a new comment, and another label gets an edit', () => {
+test('a notice of a replaced action that is 2 days older than stale is no notice of it', () => {
+  const pr = pullRequest({
+    ...quietAfterMaintainerSpoke,
+    ...carrying(3, 'stale', 'waiting-for-author'),
+  });
+  const noticeOf5DaysAgo = reconcilerComment('c1', 5, NOTICE_OF_ACTIONS_STALE);
+  assert.deepEqual(changes({ ...pr, comments: [...pr.comments, noticeOf5DaysAgo] }), [
+    'create comment',
+    'minimize comment c1',
+  ]);
+});
+
+test('a comment of the reconciler that is a second older than stale and does not name it is no notice of it', () => {
+  const labelledAt = new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000);
+  const pr = pullRequest({
+    ...quietAfterMaintainerSpoke,
+    labels: ['stale', 'waiting-for-author'],
+    labelEvents: [
+      { label: 'stale', event: 'labeled', at: labelledAt.toISOString() },
+      { label: 'waiting-for-author', event: 'labeled', at: labelledAt.toISOString() },
+    ],
+  });
+  const noticeBeforeLabel: Comment = {
+    ...reconcilerComment('c1', 3, EARLIER_NOTICE),
+    createdAt: new Date(labelledAt.getTime() - 1000).toISOString(),
+  };
+  const told = { ...pr, comments: [...pr.comments, noticeBeforeLabel] };
+  assert.deepEqual(changes(told), ['create comment', 'minimize comment c1']);
+  const toldOfStale = {
+    ...pr,
+    comments: [...pr.comments, { ...noticeBeforeLabel, body: noticeOf(pr) }],
+  };
+  assert.deepEqual(changes(toldOfStale), []);
+});
+
+test('stale that the earlier notice does not name gets a new comment, and another label gets an edit', () => {
   const stalePullRequest = pullRequest({
     ...quietAfterMaintainerSpoke,
     ...carrying(3, 'stale', 'waiting-for-author'),
@@ -193,7 +232,7 @@ test('stale that was applied after the earlier notice gets a new comment, and an
     ...withoutIssue,
     ...carrying(3, 'missing-issue', 'waiting-for-author'),
   });
-  const noticeOf5DaysAgo = reconcilerComment('c1', 5, EARLIER_NOTICE);
+  const noticeOf5DaysAgo = reconcilerComment('c1', 5, EARLIER_NOTICE_OF_OWED_ISSUE);
   assert.deepEqual(
     changes({
       ...stalePullRequest,
@@ -216,21 +255,21 @@ test('a label that no event dates gets no second comment with the same text', ()
   assert.deepEqual(changes(told), []);
 });
 
-test('stale that was removed and applied again gets a new comment with the same text', () => {
+test('stale that a person removed is applied again without a new comment, because the newest comment names it', () => {
   const pr = pullRequest({
     ...quietAfterMaintainerSpoke,
-    labels: ['stale', 'waiting-for-author'],
+    labels: ['waiting-for-author'],
     labelEvents: [
       { label: 'stale', event: 'labeled', at: daysAgo(9) },
-      { label: 'stale', event: 'unlabeled', at: daysAgo(5) },
-      { label: 'stale', event: 'labeled', at: daysAgo(1) },
+      { label: 'stale', event: 'unlabeled', at: daysAgo(1) },
     ],
   });
-  const toldInTheFirstPeriod = {
+  const toldBeforeRemoval = {
     ...pr,
     comments: [...pr.comments, reconcilerComment('c1', 9, noticeOf(pr))],
   };
-  assert.deepEqual(changes(toldInTheFirstPeriod), ['create comment', 'minimize comment c1']);
+  assert.match(noticeOf(pr), /announces: label:stale/);
+  assert.deepEqual(changes(toldBeforeRemoval), ['add label stale']);
 });
 
 test('a comment that a person minimized is edited to the resolved text, and a minimized closing comment counts as posted', () => {
@@ -282,6 +321,8 @@ test('a pull request whose notice period has passed is closed with a new comment
       '- No person has commented on this pull request or pushed to it for 14 days.',
       '',
       'It can be reopened once that has changed.',
+      OWED_ISSUE_MARKER,
+      STALE_MARKER,
     ].join('\n'),
   );
 });
@@ -349,7 +390,10 @@ test('a newest comment that a person minimized is left, and so is an older visib
     ...withoutIssue,
     ...carrying(3, 'missing-issue', 'waiting-for-author'),
   });
-  const minimized = { ...reconcilerComment('c2', 1, EARLIER_NOTICE), isMinimized: true };
+  const minimized = {
+    ...reconcilerComment('c2', 1, EARLIER_NOTICE_OF_OWED_ISSUE),
+    isMinimized: true,
+  };
   const withVisibleNotice = {
     ...pr,
     comments: [reconcilerComment('c1', 2, EARLIER_NOTICE), minimized],
@@ -797,14 +841,25 @@ const CONFLICT_DETAILS =
 const MISSING_SIGN_OFF_DETAILS =
   '- Each non-merge commit must include a `Signed-off-by: Name <email>` trailer. Run `git commit --amend -s` or `git rebase --signoff` and force-push.';
 const FAILED_CHECKS_DETAILS = '- The checks of the latest commit failed.';
-const commentsOfAuthorOwesPush: [reason: string, pr: PullRequest, expectedDetails: string][] = [
-  ['a red rollup', pullRequest(withRedRollup), FAILED_CHECKS_DETAILS],
-  ['a conflict', pullRequest(withConflict), CONFLICT_DETAILS],
-  ['a commit without a sign-off', pullRequest(withUnsignedCommit), MISSING_SIGN_OFF_DETAILS],
+const CONFLICT_MARKER = '<!-- jaeger-pr-lifecycle-announces: merge_conflict -->';
+const commentsOfAuthorOwesPush: [
+  reason: string,
+  pr: PullRequest,
+  expectedDetails: string,
+  expectedMarkers: string[],
+][] = [
+  ['a red rollup', pullRequest(withRedRollup), FAILED_CHECKS_DETAILS, [STALE_MARKER]],
+  ['a conflict', pullRequest(withConflict), CONFLICT_DETAILS, [CONFLICT_MARKER, STALE_MARKER]],
+  [
+    'a commit without a sign-off',
+    pullRequest(withUnsignedCommit),
+    MISSING_SIGN_OFF_DETAILS,
+    [STALE_MARKER],
+  ],
 ];
 
-for (const [reason, pr, expectedDetails] of commentsOfAuthorOwesPush) {
-  test(`the comment of a quiet pull request with ${reason} lists the silence and the reason, and says when it is closed`, () => {
+for (const [reason, pr, expectedDetails, expectedMarkers] of commentsOfAuthorOwesPush) {
+  test(`the comment of a quiet pull request with ${reason} lists the silence and the reason, says when it is closed, and names stale and, of the reasons, only a conflict as announced by it`, () => {
     assert.equal(
       plan(pr).comment,
       [
@@ -815,6 +870,7 @@ for (const [reason, pr, expectedDetails] of commentsOfAuthorOwesPush) {
         expectedDetails,
         '',
         CLOSING_NOTICE_OF_STALE,
+        ...expectedMarkers,
       ].join('\n'),
     );
   });
@@ -828,6 +884,15 @@ const withRedRollupAndChangelogLabel: Partial<PullRequest> = {
   statusCheckRollup: 'FAILURE',
   labels: [CHANGELOG_LABEL],
 };
+// A pull request after the run that saw `problem` today, which makes it the
+// turn of the author: it carries `waiting-for-author` and the notice of
+// that run.
+function toldToday(problem: Partial<PullRequest>): PullRequest {
+  const pr = pullRequest({ ...problem, ...carrying(0, 'waiting-for-author') });
+  return { ...pr, comments: [...pr.comments, reconcilerComment('c1', 0, noticeOf(pr))] };
+}
+const toldOfOwedReply = toldToday({ comments: [commentOf('maintainer', 0)] });
+const toldOfConflictOnly = toldToday({ mergeable: 'CONFLICTING' });
 
 // The head commit of each pull request is a day old, so none is idle, and
 // `waiting-for-author` is the only label that can change.
@@ -862,20 +927,47 @@ const casesOfAuthorsTurnForConflictOrMissingSignOff: {
     changes: ['create comment'],
   },
   {
-    name: 'a notice that is older than waiting-for-author is edited for a conflict',
+    name: 'a conflict that the notice of the head commit does not name gets a new comment',
     pr: pullRequest({
       ...withConflictAndWaitingForAuthorFor3Days,
       comments: [reconcilerComment('c1', 5, EARLIER_NOTICE)],
     }),
-    changes: ['edit comment c1'],
+    changes: ['create comment', 'minimize comment c1'],
   },
   {
-    name: 'a comment that got the resolved text before the pull request got waiting-for-author is edited for a conflict',
+    name: 'a conflict on the head commit of a comment with the resolved text gets a new comment',
     pr: pullRequest({
       ...withConflictAndWaitingForAuthorFor3Days,
       comments: [reconcilerComment('c1', 5, RESOLVED_NOTICE)],
     }),
+    changes: ['create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'a conflict that appears on a pull request whose author owes a reply gets a new comment in the run that sees it',
+    pr: { ...toldOfOwedReply, mergeable: 'CONFLICTING' },
+    changes: ['create comment', 'minimize comment c1'],
+  },
+  {
+    name: 'a notice that names the conflict is left in the next run',
+    pr: toldOfConflictOnly,
+    changes: [],
+  },
+  {
+    name: 'a notice that names the conflict is edited for a red rollup',
+    pr: {
+      ...toldOfConflictOnly,
+      statusCheckRollup: 'FAILURE',
+      labels: [...toldOfConflictOnly.labels, CHANGELOG_LABEL],
+    },
     changes: ['edit comment c1'],
+  },
+  {
+    name: 'a notice of the head commit is edited when a maintainer asks for a change and the run adds waiting-for-author',
+    pr: pullRequest({
+      ...withRedRollupAndChangelogLabel,
+      comments: [reconcilerComment('c1', 3, EARLIER_NOTICE), commentOf('maintainer', 0)],
+    }),
+    changes: ['add label waiting-for-author', 'edit comment c1'],
   },
   {
     name: 'the notice of a pull request without a label is edited for a red rollup',
@@ -1375,7 +1467,17 @@ const toldOfFailedChecks = toldWithoutIssue(
   { statusCheckRollup: 'FAILURE', labels: [CHANGELOG_LABEL] },
   carriedWithChangelogLabel,
 );
-const toldOfNeither = toldWithoutIssue({ labels: [CHANGELOG_LABEL] }, carriedWithChangelogLabel);
+const withoutConflictOrFailedChecks = toldWithoutIssue(
+  { labels: [CHANGELOG_LABEL] },
+  carriedWithChangelogLabel,
+);
+// The notice of this one lists neither, and it names `stale`.
+const toldOfNeither: PullRequest = {
+  ...withoutConflictOrFailedChecks,
+  comments: [
+    reconcilerComment('c1', 3, `${noticeOf(withoutConflictOrFailedChecks)}\n${STALE_MARKER}`),
+  ],
+};
 // The conflict keeps this one idle and waiting for its author.
 const toldOfConflictAndFailedChecks = toldWithoutIssue({
   mergeable: 'CONFLICTING',
@@ -1383,6 +1485,11 @@ const toldOfConflictAndFailedChecks = toldWithoutIssue({
   labels: [CHANGELOG_LABEL],
 });
 const toldWhileMergeableStateWasUnknown = toldWithoutIssue({ mergeable: 'UNKNOWN' });
+// The newest notice of the pull request does not name `stale`.
+const staleNotNamedByNotice: PullRequest = {
+  ...toldOfConflict,
+  comments: [reconcilerComment('c1', 3, noticeOf(toldOfConflict).replace(`\n${STALE_MARKER}`, ''))],
+};
 
 const casesOfNoticeWhoseTextChanges: { name: string; pr: PullRequest; changes: string[] }[] = [
   {
@@ -1417,9 +1524,9 @@ const casesOfNoticeWhoseTextChanges: { name: string; pr: PullRequest; changes: s
     changes: ['edit comment c1'],
   },
   {
-    name: 'a notice that was posted while the mergeable state was unknown is edited when GitHub has settled it as a conflict',
+    name: 'a notice that was posted while the mergeable state was unknown is followed by a new comment when GitHub has settled it as a conflict',
     pr: { ...toldWhileMergeableStateWasUnknown, mergeable: 'CONFLICTING' },
-    changes: ['edit comment c1'],
+    changes: ['create comment', 'minimize comment c1'],
   },
   {
     name: 'an older visible notice is minimized while the mergeable state is unknown, and the newest is not edited',
@@ -1431,12 +1538,13 @@ const casesOfNoticeWhoseTextChanges: { name: string; pr: PullRequest; changes: s
     changes: ['minimize comment c0'],
   },
   {
-    name: 'a label that the author was not told about gets a new comment while the mergeable state is unknown',
-    pr: {
-      ...toldOfConflict,
-      mergeable: 'UNKNOWN',
-      labelEvents: carrying(2, 'missing-issue', 'stale', 'waiting-for-author').labelEvents,
-    },
+    name: 'a label that the author was not told about gets no comment while the mergeable state is unknown',
+    pr: { ...staleNotNamedByNotice, mergeable: 'UNKNOWN' },
+    changes: [],
+  },
+  {
+    name: 'a label that a run added while the mergeable state was unknown gets a new comment in the first run that knows the state',
+    pr: staleNotNamedByNotice,
     changes: ['create comment', 'minimize comment c1'],
   },
   {
@@ -1502,11 +1610,97 @@ test('a comment that a person minimized is left on its head commit, and a push g
   });
   const minimizedByPerson = {
     ...pr,
-    comments: [{ ...reconcilerComment('c1', 3, EARLIER_NOTICE), isMinimized: true }],
+    comments: [{ ...reconcilerComment('c1', 3, EARLIER_NOTICE_OF_OWED_ISSUE), isMinimized: true }],
   };
 
   assert.deepEqual(changes(minimizedByPerson), []);
   assert.deepEqual(changes(afterPush(minimizedByPerson)), ['create comment']);
+});
+
+test('stale that left the plan loses its name in a minimized comment, so stale that returns gets a new comment', () => {
+  const stale = pullRequest(staleFor(withRedRollup));
+  const notice = stale.comments[0]!;
+  const authorSpoke: PullRequest = {
+    ...stale,
+    comments: [{ ...notice, isMinimized: true }, commentOfPersonYesterday],
+  };
+  const noticeWithoutStale = notice.body!.replace(`\n${STALE_MARKER}`, '');
+  const staleAgain: PullRequest = {
+    ...pullRequest(withRedRollup),
+    comments: [{ ...notice, body: noticeWithoutStale, isMinimized: true }],
+  };
+
+  assert.match(notice.body!, /label:stale/);
+  assert.deepEqual(changesOf(authorSpoke, plan(authorSpoke)), [
+    { kind: 'remove label', label: 'stale' },
+    { kind: 'edit comment', id: 'c1', body: noticeWithoutStale },
+  ]);
+  assert.deepEqual(changes(staleAgain), ['add label stale', 'create comment']);
+});
+
+test('a conflict that left the plan loses its name in a minimized comment, unless the mergeable state is unknown, so a conflict that returns gets a new comment', () => {
+  const pr = pullRequest({
+    ...withoutIssue,
+    mergeable: 'CONFLICTING',
+    ...carrying(3, 'missing-issue', 'waiting-for-author'),
+  });
+  const minimizedNotice = { ...reconcilerComment('c1', 3, noticeOf(pr)), isMinimized: true };
+  const prWithConflictNotice: PullRequest = { ...pr, comments: [minimizedNotice] };
+  const prWithResolvedConflict: PullRequest = { ...prWithConflictNotice, mergeable: 'MERGEABLE' };
+  const noticeWithoutConflict = noticeOf(pr).replace(`\n${CONFLICT_MARKER}`, '');
+  const conflictAgain: PullRequest = {
+    ...pr,
+    comments: [{ ...minimizedNotice, body: noticeWithoutConflict }],
+  };
+
+  assert.match(noticeOf(pr), /announces: merge_conflict/);
+  assert.deepEqual(changes(prWithConflictNotice), []);
+  assert.deepEqual(changes({ ...prWithConflictNotice, mergeable: 'UNKNOWN' }), []);
+  assert.deepEqual(changesOf(prWithResolvedConflict, plan(prWithResolvedConflict)), [
+    { kind: 'edit comment', id: 'c1', body: noticeWithoutConflict },
+  ]);
+  assert.deepEqual(changes(conflictAgain), ['create comment']);
+});
+
+test('the edit of the markers of a minimized comment minimizes no older comment', () => {
+  const pr = pullRequest({
+    ...withoutIssue,
+    mergeable: 'CONFLICTING',
+    ...carrying(3, 'missing-issue', 'waiting-for-author'),
+  });
+  const prWithResolvedConflict: PullRequest = {
+    ...pr,
+    mergeable: 'MERGEABLE',
+    comments: [
+      reconcilerComment('c0', 5, EARLIER_NOTICE),
+      { ...reconcilerComment('c1', 3, noticeOf(pr)), isMinimized: true },
+    ],
+  };
+
+  assert.deepEqual(changes(prWithResolvedConflict), ['edit comment c1']);
+});
+
+test('a minimized comment whose marker shares its line with other text gets no edit when its name left the plan', () => {
+  const pr = pullRequest({
+    ...withoutIssue,
+    mergeable: 'CONFLICTING',
+    ...carrying(3, 'missing-issue', 'waiting-for-author'),
+  });
+  const noticeWithMarkerInLineOfText = noticeOf(pr).replace(
+    `\n${CONFLICT_MARKER}`,
+    ` ${CONFLICT_MARKER}`,
+  );
+  const prWithResolvedConflict: PullRequest = {
+    ...pr,
+    mergeable: 'MERGEABLE',
+    comments: [{ ...reconcilerComment('c1', 3, noticeWithMarkerInLineOfText), isMinimized: true }],
+  };
+
+  assert.match(
+    noticeWithMarkerInLineOfText,
+    /\S <!-- jaeger-pr-lifecycle-announces: merge_conflict/,
+  );
+  assert.deepEqual(changes(prWithResolvedConflict), []);
 });
 
 test('a run posts a new comment when a person minimized the newest comment and that comment names no commit', () => {
@@ -1524,11 +1718,51 @@ test('a run posts a new comment when a person minimized the newest comment and t
   ]);
 });
 
-test('a push gets a new comment while GitHub has not settled the mergeable state, and an unchanged head commit gets no edit', () => {
+test('a push gets no new comment while GitHub has not settled the mergeable state, and a new comment while only the checks run', () => {
   const told: PullRequest = { ...toldOfConflict, mergeable: 'UNKNOWN' };
 
   assert.deepEqual(changes(told), []);
-  assert.deepEqual(changes(afterPush(told)), ['create comment', 'minimize comment c1']);
+  assert.deepEqual(changes(afterPush(told)), []);
+  assert.deepEqual(changes(afterPush({ ...toldOfConflict, statusCheckRollup: 'PENDING' })), [
+    'create comment',
+    'minimize comment c1',
+  ]);
+});
+
+test('an issue that the author comes to owe on the head commit of the comment gets a new comment, and the comment that names it is edited', () => {
+  const pr = pullRequest({
+    ...withoutIssue,
+    ...carrying(3, 'missing-issue', 'waiting-for-author'),
+  });
+  const toldOfAnotherProblem = { ...pr, comments: [reconcilerComment('c1', 3, EARLIER_NOTICE)] };
+  const toldOfOwedIssue = {
+    ...pr,
+    comments: [reconcilerComment('c1', 3, EARLIER_NOTICE_OF_OWED_ISSUE)],
+  };
+
+  assert.deepEqual(changes(toldOfAnotherProblem), ['create comment', 'minimize comment c1']);
+  assert.deepEqual(changes(toldOfOwedIssue), ['edit comment c1']);
+});
+
+test('a pull request that needs an issue and whose author does not owe it names no issue as announced by its comment', () => {
+  const pr = pullRequest({ ...withoutIssue, labels: [CHANGELOG_LABEL] });
+  const told = { ...pr, comments: [reconcilerComment('c1', 3, EARLIER_NOTICE)] };
+
+  assert.doesNotMatch(plan(pr).comment!, /announces/);
+  assert.deepEqual(changes(told), ['add label missing-issue', 'edit comment c1']);
+});
+
+test('a pull request without a comment of the bot gets none while the mergeable state is unknown, and its labels all the same', () => {
+  const pr = pullRequest({ ...withoutIssue, mergeable: 'UNKNOWN' });
+
+  assert.deepEqual(changes(pr), ['add label missing-issue', 'add label waiting-for-author']);
+});
+
+test('a pull request whose notice period has passed is closed with a new comment while the mergeable state is unknown', () => {
+  const pr = pullRequest({ ...expiredWithoutIssue, mergeable: 'UNKNOWN' });
+  const told = { ...pr, comments: [reconcilerComment('c1', 8, EARLIER_NOTICE_OF_OWED_ISSUE)] };
+
+  assert.deepEqual(changes(told), ['create comment', 'minimize comment c1', 'close']);
 });
 
 const PLAN_WITH_COMMENT: Parameters<typeof commentDecision>[0] = {
@@ -1536,25 +1770,22 @@ const PLAN_WITH_COMMENT: Parameters<typeof commentDecision>[0] = {
   shouldClose: false,
   isResolvedCommentWithheld: false,
   isCommentEditWithheld: false,
+  isNewCommentWithheld: false,
+  namesAnnouncedOnlyByComment: [],
 };
 
 test('without a head commit, a new comment names no commit, and a comment that names a commit is edited', () => {
-  assert.deepEqual(
-    commentDecision(PLAN_WITH_COMMENT, null, { toldAuthorAboutLabelsWithNoticePeriod: true }),
-    {
-      change: { kind: 'create comment', text: PLAN_WITH_COMMENT.comment, commitSha: undefined },
-      keeps: 'none',
-    },
-  );
+  assert.deepEqual(commentDecision(PLAN_WITH_COMMENT, null, undefined), {
+    change: { kind: 'create comment', text: PLAN_WITH_COMMENT.comment, commitSha: undefined },
+    keeps: 'none',
+  });
   assert.deepEqual(
     commentDecision(PLAN_WITH_COMMENT, null, {
-      toldAuthorAboutLabelsWithNoticePeriod: true,
-      newestComment: {
-        body: EARLIER_NOTICE,
-        isOfReconciler: true,
-        isMinimized: false,
-        commitSha: 'abc1234',
-      },
+      body: EARLIER_NOTICE,
+      isOfReconciler: true,
+      isMinimized: false,
+      commitSha: 'abc1234',
+      announcedNames: [],
     }),
     {
       change: { kind: 'edit comment', text: PLAN_WITH_COMMENT.comment, commitSha: 'abc1234' },
@@ -1584,7 +1815,7 @@ test('a duplicate that keeps stale while its checks run is not idle and is told 
 test('a stale duplicate that is idle for a red rollup is told when it is closed', () => {
   const { labels, comment } = plan(pullRequest(staleDuplicate), [olderQuietPullRequest]);
   assert.deepEqual(labels, ['stale', 'duplicate', 'waiting-for-author']);
-  assert.ok(comment!.endsWith(`\n\n${CLOSING_NOTICE_OF_STALE}`));
+  assert.ok(comment!.endsWith(`\n\n${CLOSING_NOTICE_OF_STALE}\n${STALE_MARKER}`));
 });
 
 // The three runs of this test show that a `stale` label is not kept through
@@ -1668,13 +1899,25 @@ test('a stale pull request gets the resolved text when its author pushed and the
   assert.deepEqual(planned[1], { kind: 'edit comment', id: 'c1', body: RESOLVED_NOTICE });
 });
 
-test('a notice that a person minimized is left while the rollup is red, and is edited to the resolved text when the rollup turns green', () => {
-  const noticeOfRedRollup = staleFor(withRedRollup).comments![0]!;
+test('a notice that a person minimized keeps its text while the rollup is red, and is edited to the resolved text when the rollup turns green', () => {
+  const noticeOfRedRollup = { ...staleFor(withRedRollup).comments![0]!, isMinimized: true };
+  const noticeWithoutStale = {
+    ...noticeOfRedRollup,
+    body: noticeOfRedRollup.body!.replace(`\n${STALE_MARKER}`, ''),
+  };
   const afterStaleWent = {
     labels: [CHANGELOG_LABEL],
-    comments: [{ ...noticeOfRedRollup, isMinimized: true }, commentOfPersonYesterday],
+    comments: [noticeWithoutStale, commentOfPersonYesterday],
   };
+  const withNameOfStale = pullRequest({
+    ...afterStaleWent,
+    statusCheckRollup: 'FAILURE',
+    comments: [noticeOfRedRollup, commentOfPersonYesterday],
+  });
 
+  assert.deepEqual(changesOf(withNameOfStale, plan(withNameOfStale)), [
+    { kind: 'edit comment', id: 'c1', body: noticeWithoutStale.body },
+  ]);
   assert.deepEqual(changes(pullRequest({ ...afterStaleWent, statusCheckRollup: 'FAILURE' })), []);
   assert.deepEqual(changes(pullRequest({ ...afterStaleWent, statusCheckRollup: 'SUCCESS' })), [
     'edit comment c1',
@@ -1717,6 +1960,8 @@ test('the comment of a quiet pull request without an issue lists both reasons an
       '- No person has commented on this pull request or pushed to it for 14 days.',
       '',
       'This pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.',
+      OWED_ISSUE_MARKER,
+      STALE_MARKER,
     ].join('\n'),
   );
 });

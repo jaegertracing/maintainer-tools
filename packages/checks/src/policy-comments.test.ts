@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  announcementMarker,
   commitMarker,
   isPolicyComment,
   LIFECYCLE_COMMENT_MARKER,
@@ -41,7 +42,7 @@ for (const [comment, author, authorIsBot, body, expected] of commentsWithoutMark
   });
 }
 
-test('a policy comment names the commit of its commit marker, and a comment without the marker names none', () => {
+test('a policy comment names the commit and the announced facts of its markers, and a comment without a marker names none', () => {
   const commentWith = (id: string, body: string) => ({
     id,
     author: 'github-actions',
@@ -52,17 +53,33 @@ test('a policy comment names the commit of its commit marker, and a comment with
   const notice = `${LIFECYCLE_COMMENT_MARKER}\nThis pull request needs attention.`;
   const pr = {
     comments: [
-      commentWith('c1', `${notice}\n${commitMarker('abc1234')}`),
+      commentWith(
+        'c1',
+        [
+          notice,
+          announcementMarker('merge_conflict'),
+          announcementMarker('another_fact'),
+          commitMarker('abc1234'),
+        ].join('\n'),
+      ),
       commentWith('c2', notice),
     ],
   } as unknown as PullRequest;
 
   assert.equal(commitMarker('abc1234'), '<!-- jaeger-pr-lifecycle-commit: abc1234 -->');
+  assert.equal(
+    announcementMarker('merge_conflict'),
+    '<!-- jaeger-pr-lifecycle-announces: merge_conflict -->',
+  );
   assert.deepEqual(
-    policyCommentsOf(pr).map(({ id, commitSha }) => [id, commitSha]),
+    policyCommentsOf(pr).map(({ id, commitSha, announcedNames }) => [
+      id,
+      commitSha,
+      announcedNames,
+    ]),
     [
-      ['c1', 'abc1234'],
-      ['c2', undefined],
+      ['c1', 'abc1234', ['merge_conflict', 'another_fact']],
+      ['c2', undefined, []],
     ],
   );
 });

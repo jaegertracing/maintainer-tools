@@ -341,11 +341,18 @@ const WITHOUT_ISSUE_WITH_UNKNOWN_MERGEABLE_STATE = pullRequest({
   mergeable: 'UNKNOWN',
 });
 
-const PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT = pullRequest({
+const PUSHED_YESTERDAY_WITH_RED_ROLLUP = pullRequest({
   labels: ['changelog:bug-fix'],
   statusCheckRollup: 'FAILURE',
-  mergeable: 'CONFLICTING',
 });
+const PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT: PullRequest = {
+  ...PUSHED_YESTERDAY_WITH_RED_ROLLUP,
+  mergeable: 'CONFLICTING',
+};
+// No maintainer has taken part in a pull request with these fields, and it
+// has no `changelog:` label, so its author owes the issue.
+const OWED_ISSUE_FIELDS: Partial<PullRequest> = { linkedIssues: [], body: '' };
+const OWES_ISSUE = pullRequest(OWED_ISSUE_FIELDS);
 
 const casesOfChanges: {
   name: string;
@@ -402,6 +409,27 @@ const casesOfChanges: {
   {
     name: 'a run edits the comment for a problem that returns on the same head commit',
     entries: [
+      entryOf(runAt(0), PUSHED_YESTERDAY_WITH_RED_ROLLUP),
+      entryOf(runAt(0, 1), { ...PUSHED_YESTERDAY_WITH_RED_ROLLUP, statusCheckRollup: 'SUCCESS' }),
+      entryOf(runAt(0, 2), PUSHED_YESTERDAY_WITH_RED_ROLLUP),
+    ],
+    changes: [
+      { kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'edit comment', changedAt: runAt(0, 2), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'a conflict that appears on the head commit of the comment gets a new comment, and the next run changes nothing',
+    entries: [
+      entryOf(runAt(0), WAITING_FOR_REPLY),
+      entryOf(runAt(0, 1), { ...WAITING_FOR_REPLY, mergeable: 'CONFLICTING' }),
+      entryOf(runAt(0, 2), { ...WAITING_FOR_REPLY, mergeable: 'CONFLICTING' }),
+    ],
+    changes: [{ kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: false }],
+  },
+  {
+    name: 'a conflict that returns on the head commit of a comment with the resolved text gets a new comment',
+    entries: [
       entryOf(runAt(0), CONFLICT),
       entryOf(runAt(0, 1), NO_CONFLICT),
       entryOf(runAt(0, 2), CONFLICT),
@@ -410,7 +438,21 @@ const casesOfChanges: {
       { kind: 'remove label', changedAt: runAt(0, 1), isPullRequestChanged: false },
       { kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
       { kind: 'add label', changedAt: runAt(0, 2), isPullRequestChanged: false },
-      { kind: 'edit comment', changedAt: runAt(0, 2), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(0, 2), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'a label that the plan gains for a request of a maintainer on the head commit of the comment gets an edit',
+    entries: [
+      entryOf(runAt(0), PUSHED_YESTERDAY_WITH_RED_ROLLUP),
+      entryOf(
+        runAt(0, 1),
+        withComment(PUSHED_YESTERDAY_WITH_RED_ROLLUP, 'maintainer', runAt(0, 0.5)),
+      ),
+    ],
+    changes: [
+      { kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: true },
+      { kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: true },
     ],
   },
   {
@@ -499,13 +541,27 @@ const casesOfChanges: {
     countOfRunsWithUnknownCommentText: 2,
   },
   {
-    name: 'a label without a notice period that the plan gains beside a comment with an unknown text gets an edit, which cannot be counted',
+    name: 'labels without a notice period that the plan gains beside a comment with an unknown text get an edit, which cannot be counted',
+    entries: [
+      entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(8))),
+      entryOf(runAt(0, 1), RED_ROLLUP, OLDER_PULL_REQUEST_OF_ISSUE),
+    ],
+    changes: [
+      { kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false },
+    ],
+    countOfRunsWithUnknownCommentText: 1,
+  },
+  {
+    name: 'a conflict beside a comment with an unknown text gets a new comment, which is counted',
     entries: [
       entryOf(runAt(0), withStaleLabel(RED_ROLLUP, daysAgo(8))),
       entryOf(runAt(0, 1), { ...RED_ROLLUP, mergeable: 'CONFLICTING' }),
     ],
-    changes: [{ kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false }],
-    countOfRunsWithUnknownCommentText: 1,
+    changes: [
+      { kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+    ],
   },
   {
     name: 'a push beside a comment with an unknown text gets a new comment, which is counted',
@@ -518,18 +574,95 @@ const casesOfChanges: {
   {
     name: 'an edit of a comment that was created while the replay kept a label cannot be counted',
     entries: [
+      entryOf(runAt(0), RED_ROLLUP, OLDER_PULL_REQUEST_OF_ISSUE),
+      entryOf(runAt(0, 1), withNewHeadCommit(PENDING_ROLLUP), OLDER_PULL_REQUEST_OF_ISSUE),
+      entryOf(runAt(0, 2), withNewHeadCommit(RED_ROLLUP), OLDER_PULL_REQUEST_OF_ISSUE),
+    ],
+    changes: [{ kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true }],
+    countOfRunsWithUnknownCommentText: 1,
+  },
+  {
+    name: 'a run that adds stale while the mergeable state is unknown posts no comment, and the first run that knows the state posts one',
+    entries: [
       entryOf(runAt(0), PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT),
       entryOf(runAt(20), {
         ...PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT,
         mergeable: 'UNKNOWN',
       }),
       entryOf(runAt(20, 1), PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT),
+      entryOf(runAt(20, 2), PUSHED_YESTERDAY_WITH_RED_ROLLUP_AND_CONFLICT),
     ],
     changes: [
       { kind: 'add label', changedAt: runAt(20), isPullRequestChanged: false },
-      { kind: 'create comment', changedAt: runAt(20), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(20, 1), isPullRequestChanged: false },
     ],
-    countOfRunsWithUnknownCommentText: 1,
+  },
+  {
+    name: 'a comment that a run posted 30 seconds before stale is no notice of stale, so the first run that knows the mergeable state posts a new comment',
+    entries: [
+      entryOf(runAt(13, -30 / 3600), PUSHED_YESTERDAY_WITH_RED_ROLLUP),
+      entryOf(runAt(13), { ...PUSHED_YESTERDAY_WITH_RED_ROLLUP, mergeable: 'UNKNOWN' }),
+      entryOf(runAt(13, 10 / 3600), PUSHED_YESTERDAY_WITH_RED_ROLLUP),
+      entryOf(runAt(13, 20 / 3600), PUSHED_YESTERDAY_WITH_RED_ROLLUP),
+    ],
+    changes: [
+      { kind: 'add label', changedAt: runAt(13), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(13, 10 / 3600), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'stale that leaves the plan takes its name out of the comment by an edit, so stale that returns gets a new comment once',
+    entries: [
+      entryOf(runAt(0), RED_ROLLUP),
+      entryOf(runAt(1), withComment(RED_ROLLUP, 'contributor', runAt(0, 12))),
+      entryOf(runAt(16), withComment(RED_ROLLUP, 'contributor', runAt(0, 12))),
+      entryOf(runAt(16, 1), withComment(RED_ROLLUP, 'contributor', runAt(0, 12))),
+    ],
+    changes: [
+      { kind: 'remove label', changedAt: runAt(1), isPullRequestChanged: true },
+      { kind: 'edit comment', changedAt: runAt(1), isPullRequestChanged: true },
+      { kind: 'add label', changedAt: runAt(16), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(16), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'a push gets no comment while the mergeable state is unknown, and one new comment in the first run that knows the state',
+    entries: [
+      entryOf(runAt(0), OWES_ISSUE),
+      entryOf(runAt(0, 1), withNewHeadCommit({ ...OWES_ISSUE, mergeable: 'UNKNOWN' })),
+      entryOf(runAt(0, 2), withNewHeadCommit({ ...OWES_ISSUE, mergeable: 'CONFLICTING' })),
+      entryOf(runAt(0, 3), withNewHeadCommit({ ...OWES_ISSUE, mergeable: 'CONFLICTING' })),
+    ],
+    changes: [{ kind: 'create comment', changedAt: runAt(0, 2), isPullRequestChanged: false }],
+  },
+  {
+    name: 'a push that leaves an owed issue gets one new comment, and the next run changes nothing',
+    entries: [
+      entryOf(runAt(0), OWES_ISSUE),
+      entryOf(runAt(0, 1), withNewHeadCommit(OWES_ISSUE)),
+      entryOf(runAt(0, 2), withNewHeadCommit(OWES_ISSUE)),
+    ],
+    changes: [{ kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: true }],
+  },
+  {
+    name: 'an issue that the author comes to owe on an unchanged head commit gets a new comment once',
+    entries: [
+      entryOf(runAt(0), CONFLICT),
+      entryOf(runAt(0, 1), { ...CONFLICT, ...OWED_ISSUE_FIELDS }),
+      entryOf(runAt(0, 2), { ...CONFLICT, ...OWED_ISSUE_FIELDS }),
+    ],
+    changes: [
+      { kind: 'add label', changedAt: runAt(0, 1), isPullRequestChanged: false },
+      { kind: 'create comment', changedAt: runAt(0, 1), isPullRequestChanged: false },
+    ],
+  },
+  {
+    name: 'a reply that the author comes to owe on an unchanged head commit gets an edit',
+    entries: [
+      entryOf(runAt(0), CONFLICT),
+      entryOf(runAt(0, 1), withComment(CONFLICT, 'maintainer', runAt(0, 0.5))),
+    ],
+    changes: [{ kind: 'edit comment', changedAt: runAt(0, 1), isPullRequestChanged: true }],
   },
 ];
 
@@ -670,6 +803,31 @@ test('a run that posts a new comment with the same text and labels after a push 
   );
 });
 
+test('a run that posts a new comment for a conflict on the head commit of the comment is printed, and the next run is not', () => {
+  const entries = [
+    entryOf(runAt(0), WAITING_FOR_REPLY),
+    entryOf(runAt(0, 1), WAITING_FOR_REPLY_WITH_CONFLICT),
+    entryOf(runAt(0, 2), WAITING_FOR_REPLY_WITH_CONFLICT),
+  ];
+
+  const report = renderPlanHistoryMarkdown(
+    planHistoriesOf(entries, { flapHours: DEFAULT_FLAP_HOURS }),
+  );
+
+  assert.ok(
+    report.includes(
+      [
+        '## example/repo#1',
+        '',
+        `- ${runAt(0)}: labels \`stale\`, \`waiting-for-author\`; a comment`,
+        `- ${runAt(0, 1)}: labels \`stale\`, \`waiting-for-author\`; a new comment with another text`,
+        '',
+      ].join('\n'),
+    ),
+    report,
+  );
+});
+
 test('the findings follow the rule set that plan-history is given', () => {
   const entries = [entryOf(runAt(0), RED_ROLLUP), entryOf(runAt(7), RED_ROLLUP)];
   const ruleSetWithoutClosingUnderChangelogLabel = loadRuleSet({
@@ -694,6 +852,33 @@ test('the findings follow the rule set that plan-history is given', () => {
       ruleSetWithoutClosingUnderChangelogLabel,
     ),
     [],
+  );
+});
+
+test('a conflict gets an edit in the replay of a rule set in which no fact is announced only by the comment', () => {
+  const entries = [
+    entryOf(runAt(0), WAITING_FOR_REPLY),
+    entryOf(runAt(0, 1), WAITING_FOR_REPLY_WITH_CONFLICT),
+  ];
+  const ruleSetWithoutFactsAnnouncedOnlyByComment = loadRuleSet({
+    ...ruleSet,
+    namesOfFactsAnnouncedOnlyByComment: [],
+  });
+  const changeKindsOf = (histories: ReturnType<typeof planHistoriesOf>): string[] =>
+    histories.flatMap(({ changes }) => changes.map(({ kind }) => kind));
+
+  assert.deepEqual(changeKindsOf(planHistoriesOf(entries, { flapHours: DEFAULT_FLAP_HOURS })), [
+    'create comment',
+  ]);
+  assert.deepEqual(
+    changeKindsOf(
+      planHistoriesOf(
+        entries,
+        { flapHours: DEFAULT_FLAP_HOURS },
+        ruleSetWithoutFactsAnnouncedOnlyByComment,
+      ),
+    ),
+    ['edit comment'],
   );
 });
 

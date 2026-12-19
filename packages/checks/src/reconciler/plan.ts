@@ -2,11 +2,18 @@
 // holds the labels that the reconciler owns, the text of the comment, and
 // whether the pull request is closed.
 
-import { authorOwesIssue, commentEditWithheld, idle, resolvedCommentWithheld } from '../policy.js';
-import { LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
-import { plannedOutputsOf, supportingFacts } from '../rules/evaluate.js';
-import type { Verdict } from '../rules/evaluate.js';
-import { labelOutputName, OutputName } from '../rules/model.js';
+import {
+  authorOwesIssue,
+  commentEditWithheld,
+  idle,
+  newCommentWithheld,
+  resolvedCommentWithheld,
+  ruleSet as policyRuleSet,
+} from '../policy.js';
+import { announcementMarker, LIFECYCLE_COMMENT_MARKER } from '../policy-comments.js';
+import { factsLeadingTo, plannedOutputsOf, supportingFacts } from '../rules/evaluate.js';
+import type { RuleSet, Verdict } from '../rules/evaluate.js';
+import { labelOutputName, labelsOfLabelAge, OutputName } from '../rules/model.js';
 import type { OwnedLabel } from '../rules/model.js';
 import { doNotExpirePredicate } from '../predicates/idle.js';
 import type { PolicyAges, PullRequest } from '../types.js';
@@ -32,6 +39,12 @@ export interface Plan {
   isResolvedCommentWithheld: boolean;
   // Whether `comment_edit_withheld` holds.
   isCommentEditWithheld: boolean;
+  // Whether `new_comment_withheld` holds.
+  isNewCommentWithheld: boolean;
+  // The names of what the author learns of only from a new comment: each
+  // fact that leads to the comment and that only the comment announces, and
+  // the output of each planned label with a notice period.
+  namesAnnouncedOnlyByComment: string[];
   // Why each output of the plan holds, as the premises of the reasons that
   // held, for the report.
   reasons: Record<string, string[]>;
@@ -54,7 +67,12 @@ function closingNotice(pr: PullRequest, verdict: Verdict, ages: PolicyAges): str
 
 // A comment that closes the pull request says so first and warns of
 // nothing, because the notice period that it would warn of has passed.
-function commentBody(pr: PullRequest, verdict: Verdict, ages: PolicyAges): string {
+function commentBody(
+  pr: PullRequest,
+  verdict: Verdict,
+  ages: PolicyAges,
+  namesAnnouncedOnlyByComment: readonly string[],
+): string {
   const reasons = supportingFacts(verdict, OutputName.Comment).map(
     (fact) => `- ${verdict.details(fact) ?? verdict.summary(fact)!}`,
   );
@@ -76,15 +94,37 @@ function commentBody(pr: PullRequest, verdict: Verdict, ages: PolicyAges): strin
         '',
         closingNotice(pr, verdict, ages) ?? '',
       ];
-  return [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n').trimEnd();
+  return [
+    [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n').trimEnd(),
+    ...namesAnnouncedOnlyByComment.map(announcementMarker),
+  ].join('\n');
 }
 
-export function commentFactsOf(
-  verdict: Verdict,
-): Pick<Plan, 'isResolvedCommentWithheld' | 'isCommentEditWithheld'> {
+export type CommentFacts = Pick<
+  Plan,
+  | 'isResolvedCommentWithheld'
+  | 'isCommentEditWithheld'
+  | 'isNewCommentWithheld'
+  | 'namesAnnouncedOnlyByComment'
+>;
+
+// `ruleSet` is the rule set that decided `verdict`. A label has a notice
+// period when a label age of that rule set measures its age.
+export function commentFactsOf(verdict: Verdict, ruleSet: RuleSet): CommentFacts {
+  const { labels, hasComment } = plannedOutputsOf(verdict);
+  const labelsWithNoticePeriod = ruleSet.baseFacts.flatMap(labelsOfLabelAge);
   return {
     isResolvedCommentWithheld: verdict.holds(resolvedCommentWithheld),
     isCommentEditWithheld: verdict.holds(commentEditWithheld),
+    isNewCommentWithheld: verdict.holds(newCommentWithheld),
+    namesAnnouncedOnlyByComment: hasComment
+      ? [
+          ...factsLeadingTo(verdict, OutputName.Comment).filter((name) =>
+            ruleSet.namesOfFactsAnnouncedOnlyByComment.includes(name),
+          ),
+          ...labels.filter((label) => labelsWithNoticePeriod.includes(label)).map(labelOutputName),
+        ]
+      : [],
   };
 }
 
@@ -96,11 +136,14 @@ export function planOf(pr: PullRequest, verdict: Verdict, ages: PolicyAges): Pla
   for (const name of [...labels.map(labelOutputName), ...(shouldClose ? [OutputName.Close] : [])]) {
     reasons[name] = verdict.reasons({ kind: 'output', name });
   }
+  const commentFacts = commentFactsOf(verdict, policyRuleSet);
   return {
     labels,
-    comment: hasComment ? commentBody(pr, verdict, ages) : null,
+    comment: hasComment
+      ? commentBody(pr, verdict, ages, commentFacts.namesAnnouncedOnlyByComment)
+      : null,
     shouldClose,
-    ...commentFactsOf(verdict),
+    ...commentFacts,
     reasons,
   };
 }
