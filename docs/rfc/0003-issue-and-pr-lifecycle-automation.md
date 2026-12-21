@@ -2,7 +2,7 @@
 
 * **Status**: Draft
 * **Created**: 2026-11-21
-* **Last Updated**: 2026-12-18
+* **Last Updated**: 2026-12-21
 
 ---
 
@@ -122,7 +122,7 @@ The rule above gives five cases, and a run decides by the first of them that app
 
 An edit keeps the commit that the comment names, and it adds the marker of the head commit to a comment that names none. An edit adds no name of a conflict, of an owed issue or of `stale` to the markers of a comment, because a run edits only a comment that names each of them that the plan has. The one exception is the first edit of a comment without the commit marker that counts as naming `stale` by its creation time (case 3): that edit writes the name of `stale` beside the marker of the head commit, so the next run reads both from the comment and changes nothing. A run therefore edits the comment back when a problem other than a conflict or an owed issue returns on the same head commit, and it posts a new comment for a problem that appears after a push that left the PR without a problem. A run minimizes the older comments, so one comment of the bot is visible at a time.
 
-The design has three costs. A problem that a push cannot fix, such as a missing issue, the quota or a duplicate, gets a new comment after each push. A new comment that waits for the mergeable state reaches the author later than the labels of the same plan, usually by one run ("Limitations"). And some problems that appear while the head commit stays get their line by an edit, which notifies nobody ("Limitations"). A duplicate and the quota are of this kind, and they start no deadline. Two others can start one. Checks that fail under a `changelog:` label can make a quiet PR idle, and an owed reply starts the `idleNoticeDays` in the two cases in which GitHub sends no notification of it.
+The design has two costs. A new comment that waits for the mergeable state reaches the author later than the labels of the same plan, usually by one run ("Limitations"). And some problems that appear while the head commit stays get their line by an edit, which notifies nobody ("Limitations"). A duplicate and the quota are of this kind, and they start no deadline. Two others can start one. Checks that fail under a `changelog:` label can make a quiet PR idle, and an owed reply starts the `idleNoticeDays` in the two cases in which GitHub sends no notification of it.
 
 ---
 
