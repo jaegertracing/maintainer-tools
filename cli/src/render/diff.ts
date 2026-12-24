@@ -5,6 +5,7 @@
 
 import {
   computeComposition,
+  countText,
   FILE_CLASSES,
   type ClassTotals,
   type Composition,
@@ -37,7 +38,7 @@ const CLASS_NOUN: Record<FileClass, string> = {
 export function diffSummary(pr: PullRequest): string {
   const comp = computeComposition(pr);
   if (!comp.exact)
-    return `${pluralize(pr.changedFiles, 'file')}: +${pr.additions} / -${pr.deletions}`;
+    return `${countText(pr.changedFiles, 'file')}: +${pr.additions} / -${pr.deletions}`;
   const parts = nonZeroClasses(comp).map((cls) => fileCountTip(cls, comp.byClass[cls]));
   if (parts.length === 0) return '';
   if (comp.truncated) parts.push(TRUNCATED_TIP);
@@ -47,11 +48,7 @@ export function diffSummary(pr: PullRequest): string {
 const TRUNCATED_TIP = 'More than 100 files changed; this split covers the first 100 only.';
 
 function fileCountTip(cls: FileClass, t: ClassTotals): string {
-  return `${pluralize(t.files, `${CLASS_NOUN[cls]} file`)}: +${t.additions} / -${t.deletions}`;
-}
-
-function pluralize(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+  return `${countText(t.files, `${CLASS_NOUN[cls]} file`)}: +${t.additions} / -${t.deletions}`;
 }
 
 export function renderDiff(pr: PullRequest): string {

@@ -986,11 +986,11 @@
               "triggered": false
             },
             {
-              "details": "1 review thread has no answer of the author. Answer each one or resolve it; a thread of GitHub Copilot counts too.",
+              "details": "1 review thread waits for the author: the newest comment in it is not the author's. Answer each one or resolve it; a thread of a review bot counts too.",
               "hidesFromTriage": true,
               "id": "unresolved_from_reviewer",
               "inDigest": true,
-              "summary": "1 review thread(s) unresolved — the reviewer's comment hasn't been replied to",
+              "summary": "1 review thread(s) waiting for the author",
               "triggered": true
             },
             {

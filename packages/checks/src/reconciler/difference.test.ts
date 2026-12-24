@@ -134,6 +134,22 @@ test('the first comment of a pull request without an issue states the ages of th
   );
 });
 
+test('a comment states an age of one day in the singular', () => {
+  const ages = { idleNoticeDays: 1, idleCloseDays: 1 };
+  assert.match(
+    plan(pullRequest(withoutIssue), [], ages).comment!,
+    /for 1 day after it got `waiting-for-author`, and it is closed 1 day after that/,
+  );
+  const idlePullRequest = pullRequest({
+    ...withoutIssue,
+    ...quietFor(1),
+    ...carrying(1, 'waiting-for-author'),
+  });
+  const idleComment = plan(idlePullRequest, [], ages).comment!;
+  assert.match(idleComment, /pushed to it for 1 day\./);
+  assert.match(idleComment, /is closed 1 day after it was labelled `stale`/);
+});
+
 test('a pull request that is never closed is told of no closing', () => {
   const comment = plan(pullRequest({ ...withoutIssue, labels: ['do-not-expire'] })).comment!;
   assert.doesNotMatch(comment, /closed/);
@@ -143,6 +159,15 @@ test('a pull request that is blocked for another reason than its issue is told o
   const older = pullRequest({ number: 1, linkedIssues: [approvedIssue] });
   const duplicate = pullRequest({ number: 2, linkedIssues: [approvedIssue] });
   assert.doesNotMatch(plan(duplicate, [older]).comment!, /closed/);
+  assert.match(
+    plan(duplicate, [older]).comment!,
+    /- An older open pull request \(#1\) closes the same issue, and one pull request per issue is reviewed\./,
+  );
+  const thirdOfSameIssue = pullRequest({ number: 3, linkedIssues: [approvedIssue] });
+  assert.match(
+    plan(thirdOfSameIssue, [older, duplicate]).comment!,
+    /- Older open pull requests \(#1, #2\) close the same issue, and one pull request per issue is reviewed\./,
+  );
 });
 
 test('an issue that no maintainer approved gets the other flag label', () => {
@@ -2128,6 +2153,25 @@ test('a pull request on which a maintainer spoke 5 days ago is told and is not s
   assert.deepEqual(changes(pr), ['add label waiting-for-author', 'create comment']);
 });
 
+test('two review threads in which a reviewer replied after the author are named as waiting for the author', () => {
+  const threadWithReplyAfterAuthor = {
+    isResolved: false,
+    resolvedBy: null,
+    comments: [
+      { author: 'reviewer', createdAt: daysAgo(3) },
+      { author: 'contributor', createdAt: daysAgo(2) },
+      { author: 'reviewer', createdAt: daysAgo(1) },
+    ],
+  };
+  const pr = pullRequest({
+    reviewThreads: [threadWithReplyAfterAuthor, threadWithReplyAfterAuthor],
+  });
+  assert.match(
+    plan(pr).comment!,
+    /- 2 review threads wait for the author: the newest comment in each is not the author's\. Answer each one or resolve it/,
+  );
+});
+
 test('a review thread of a bot that the author left unanswered makes a quiet pull request stale', () => {
   const pr = pullRequest({
     commits: quietAfterMaintainerSpoke.commits,
@@ -2143,7 +2187,7 @@ test('a review thread of a bot that the author left unanswered makes a quiet pul
   assert.deepEqual(changes(pr), LABEL_AND_NOTICE_OF_STALE);
   assert.match(
     plan(pr).comment!,
-    /- 1 review thread has no answer of the author\. Answer each one or resolve it/,
+    /- 1 review thread waits for the author: the newest comment in it is not the author's\. Answer each one or resolve it/,
   );
 
   const prWithAnsweredThread = {

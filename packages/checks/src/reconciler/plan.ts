@@ -21,6 +21,7 @@ import type { RuleSet, Verdict } from '../rules/evaluate.js';
 import { labelOutputName, OutputName } from '../rules/model.js';
 import type { OwnedLabel } from '../rules/model.js';
 import { doNotExpirePredicate } from '../predicates/idle.js';
+import { countText } from '../text.js';
 import type { PolicyAges, PullRequest } from '../types.js';
 
 // The text that a comment gets when every problem that it listed is gone.
@@ -61,11 +62,11 @@ export interface Plan {
 // period has started.
 function closingNotice(pr: PullRequest, verdict: Verdict, ages: PolicyAges): string | undefined {
   if (verdict.holds(idle)) {
-    return `This pull request is closed ${ages.idleCloseDays} days after it was labelled \`stale\`, unless someone comments or pushes before that.`;
+    return `This pull request is closed ${countText(ages.idleCloseDays, 'day')} after it was labelled \`stale\`, unless someone comments or pushes before that.`;
   }
   // A pull request with `do-not-expire` is never closed.
   if (verdict.holds(authorOwesIssue) && !doNotExpirePredicate(pr)) {
-    return `While it has no approved issue, this pull request is labelled \`stale\` when nobody has commented or pushed for ${ages.idleNoticeDays} days after it got \`waiting-for-author\`, and it is closed ${ages.idleCloseDays} days after that.`;
+    return `While it has no approved issue, this pull request is labelled \`stale\` when nobody has commented or pushed for ${countText(ages.idleNoticeDays, 'day')} after it got \`waiting-for-author\`, and it is closed ${countText(ages.idleCloseDays, 'day')} after that.`;
   }
   return undefined;
 }

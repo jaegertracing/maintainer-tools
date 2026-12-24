@@ -60,13 +60,17 @@ export function isDuplicatePredicate(
     openPullRequests?.pullRequests ?? [],
   ).filter((other) => isOlder(other, pr));
   const holds = olderPullRequests.length > 0;
+  const hasOneOlderPullRequest = olderPullRequests.length === 1;
+  const numbersOfOlderPullRequests = olderPullRequests
+    .map((other) => `#${other.number}`)
+    .join(', ');
   return {
     holds,
     summary: holds
-      ? `An older open PR closes the same issue (${olderPullRequests.map((other) => `#${other.number}`).join(', ')})`
+      ? `${hasOneOlderPullRequest ? 'An older open PR' : 'Older open PRs'} (${numbersOfOlderPullRequests}) ${hasOneOlderPullRequest ? 'closes' : 'close'} the same issue`
       : 'No older open PR closes the same issue',
     details: holds
-      ? `An older open pull request closes the same issue (${olderPullRequests.map((other) => `#${other.number}`).join(', ')}), and one pull request per issue is reviewed. A maintainer can label the issue \`${ALLOW_MULTIPLE_PRS_LABEL}\`.`
+      ? `${hasOneOlderPullRequest ? 'An older open pull request' : 'Older open pull requests'} (${numbersOfOlderPullRequests}) ${hasOneOlderPullRequest ? 'closes' : 'close'} the same issue, and one pull request per issue is reviewed. A maintainer can label the issue \`${ALLOW_MULTIPLE_PRS_LABEL}\`.`
       : undefined,
   };
 }
