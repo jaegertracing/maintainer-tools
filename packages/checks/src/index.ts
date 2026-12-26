@@ -2,6 +2,7 @@
 // (`@jaegertracing/maintainer-tools-checks/cache`) so action bundles built
 // with @vercel/ncc do not statically pull in the native SQLite module.
 export { CHECK_IDS, DEFAULT_POLICY_AGES, headShaOf, parsePolicyAges } from './types.js';
+export { countText } from './text.js';
 export type {
   CheckId,
   FileChange,

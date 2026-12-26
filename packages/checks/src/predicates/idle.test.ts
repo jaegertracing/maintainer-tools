@@ -126,4 +126,17 @@ test('the config sets the number of days after which a pull request is quiet', (
   assert.equal(quiet(30).holds, true);
   assert.equal(quiet(30).summary, 'No person has acted on the PR for 40 days (threshold: 30)');
   assert.equal(quiet(41).holds, false);
+  assert.equal(quiet(41).summary, 'A person acted on the PR 40 days ago');
+});
+
+test('the summary of a pull request that was quiet for one day states the day in the singular', () => {
+  const pr = { createdAt: daysAgo(1), comments: [], reviews: [], commits: [] };
+  const quiet = (idleNoticeDays: number): unknown =>
+    (
+      quietPredicate(pr as unknown as PullRequest, { now: NOW, ages: { idleNoticeDays } }) as {
+        summary?: string;
+      }
+    ).summary;
+  assert.equal(quiet(1), 'No person has acted on the PR for 1 day (threshold: 1)');
+  assert.equal(quiet(2), 'A person acted on the PR 1 day ago');
 });

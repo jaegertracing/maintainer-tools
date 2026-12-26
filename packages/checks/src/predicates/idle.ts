@@ -1,5 +1,6 @@
 import { isPolicyComment } from '../policy-comments.js';
 import type { BaseFactValue } from '../rules/model.js';
+import { countText } from '../text.js';
 import { agesOf } from '../types.js';
 import type { PredicateContext, PullRequest } from '../types.js';
 import { threadsAwaitingAuthor } from './unresolved_from_reviewer.js';
@@ -44,10 +45,10 @@ export function quietPredicate(pr: PullRequest, context: PredicateContext): Base
   return {
     holds,
     summary: holds
-      ? `No person has acted on the PR for ${quietDays} days (threshold: ${idleNoticeDays})`
-      : `A person acted on the PR ${quietDays} days ago`,
+      ? `No person has acted on the PR for ${countText(quietDays, 'day')} (threshold: ${idleNoticeDays})`
+      : `A person acted on the PR ${countText(quietDays, 'day')} ago`,
     details: holds
-      ? `No person has commented on this pull request or pushed to it for ${idleNoticeDays} days.`
+      ? `No person has commented on this pull request or pushed to it for ${countText(idleNoticeDays, 'day')}.`
       : undefined,
   };
 }

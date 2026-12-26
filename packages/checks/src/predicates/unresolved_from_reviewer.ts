@@ -24,10 +24,10 @@ export function unresolvedFromReviewerPredicate(pr: PullRequest): BaseFactValue 
   return {
     holds: triggered,
     summary: triggered
-      ? `${offenders.length} review thread(s) unresolved — the reviewer's comment hasn't been replied to`
+      ? `${offenders.length} review thread(s) waiting for the author`
       : 'No unresolved review threads awaiting an author reply',
     details: triggered
-      ? `${offenders.length} review ${offenders.length === 1 ? 'thread has' : 'threads have'} no answer of the author. Answer each one or resolve it; a thread of GitHub Copilot counts too.`
+      ? `${offenders.length} review ${offenders.length === 1 ? 'thread waits' : 'threads wait'} for the author: the newest comment in ${offenders.length === 1 ? 'it' : 'each'} is not the author's. Answer each one or resolve it; a thread of a review bot counts too.`
       : undefined,
   };
 }
