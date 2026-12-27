@@ -70,7 +70,7 @@ The facets are largely independent: in jaeger-ui, 27 of 83 open PRs carry three 
 | Linked issue | The PR "needs an issue": none of the issues that it links is open and carries `help wanted`. A PR with `no-issue-needed`, of a maintainer or of a dependency bot needs none | `unapproved-issue` when the PR links an open issue in a `jaegertracing` repository, `missing-issue` when it does not. These are the two "flag labels" |
 | Stale | The PR is idle | `stale`. When the PR is still idle and has carried `stale` for `idleCloseDays`, a run must close it |
 | Duplicates | An older open PR of the same repository closes an issue that the PR closes, and that issue does not carry `allow-multiple-prs` | `duplicate` |
-| Author quota | The position of the PR among the author's open PRs of the repository, in creation order, exceeds the quota for the author's merged PR count | `pr-quota-reached` |
+| Author quota | The position of the PR among the author's open PRs of the repository, in creation order, exceeds the quota for the author's merged PR count. `ysh-bot` is exempt, as in the upstream quota workflow. | `pr-quota-reached` |
 | Waiting for author | It is the author's turn | `waiting-for-author` |
 | The comment | The PR is blocked or idle, it is the author's turn, or the author owes a push, and the author is not a dependency bot | One policy comment |
 | Changelog label | The PR has no `changelog:` label | None. Only a person can choose the label, so it remains a failing required check |

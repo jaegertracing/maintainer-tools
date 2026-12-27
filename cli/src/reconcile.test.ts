@@ -220,6 +220,24 @@ test('reconcile refuses a snapshot that was gathered without the quota', (t) => 
   assert.match(run.stderr, /was gathered with --no-quota/);
 });
 
+test('reconcile accepts a snapshot with no merged count for ysh-bot', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'reconcile-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const snapshot = JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as {
+    pullRequests: { number: number; author: { login: string } }[];
+  };
+  const first = snapshot.pullRequests[0]!;
+  snapshot.pullRequests.push(
+    { ...first, number: 990001, author: { ...first.author, login: 'ysh-bot' } },
+    { ...first, number: 990002, author: { ...first.author, login: 'ysh-bot' } },
+  );
+  const path = join(directory, 'snapshot.json');
+  writeFileSync(path, JSON.stringify(snapshot));
+
+  const run = reconcile('--snapshot', path);
+  assert.equal(run.status, 0, run.stderr);
+});
+
 test('reconcile refuses a snapshot that does not hold every open pull request', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'reconcile-'));
   t.after(() => rmSync(directory, { recursive: true }));
