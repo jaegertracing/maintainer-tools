@@ -32,10 +32,6 @@ import {
 } from './snapshot.js';
 import { resolveToken } from './token.js';
 
-// `ysh-bot` opens pull requests on behalf of a maintainer. This list copies
-// `EXEMPT_AUTHORS` in `pr-quota-manager.js` of `jaegertracing/jaeger`.
-const QUOTA_EXEMPT_LOGINS = ['ysh-bot'];
-
 const RECONCILE_HELP = `Usage: maintainer-tools reconcile [options]
 
 Run the lifecycle reconciler: derive the labels, the comment
@@ -227,7 +223,7 @@ export async function runReconcile(argv: string[]): Promise<void> {
   const openPullRequests = {
     pullRequests: snapshot.pullRequests,
     mergedCounts: snapshot.mergedCounts,
-    quotaExemptLogins: new Set(QUOTA_EXEMPT_LOGINS),
+    quotaExemptLogins: new Set(cfg.quotaExemptLogins),
     collaborators: snapshot.collaborators,
   };
   const now = new Date(snapshot.now);

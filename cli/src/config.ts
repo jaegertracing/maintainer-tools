@@ -25,6 +25,9 @@ export interface TriageConfig {
   // Additional logins whose actionable PRs surface in the highest-priority
   // bucket and remain exempt from contributor quotas.
   priorityAuthors: string[];
+  // Logins that the plan of the reconciler exempts from the quota for new
+  // contributors.
+  quotaExemptLogins: string[];
   // Per-repo path globs the viewer is a CODEOWNER for. Glob syntax is
   // minimal: `*` (within a path segment), `**` (across segments), and
   // literal characters. Matched against PR file paths.
@@ -56,6 +59,7 @@ interface RawConfig {
   maintainers?: string[];
   interns?: string[];
   priorityAuthors?: string[];
+  quotaExemptLogins?: string[];
   codeowners?: Record<string, string[]>;
   cachePath?: string;
   priorityLabels?: string[];
@@ -107,6 +111,7 @@ export function loadConfig(explicitPath?: string): TriageConfig {
     maintainers: validateStringArray(raw.maintainers, 'maintainers', path),
     interns: validateStringArray(raw.interns, 'interns', path),
     priorityAuthors: validateStringArray(raw.priorityAuthors, 'priorityAuthors', path),
+    quotaExemptLogins: validateStringArray(raw.quotaExemptLogins, 'quotaExemptLogins', path),
     codeowners: raw.codeowners ?? {},
     cachePath: raw.cachePath ?? DEFAULT_CACHE_PATH,
     priorityLabels: validateStringArray(raw.priorityLabels, 'priorityLabels', path),

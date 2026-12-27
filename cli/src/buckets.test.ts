@@ -88,6 +88,7 @@ const triageConfig: TriageConfig = {
   repos: ['example/repo'],
   maintainers: ['Maintainer-B'],
   interns: ['Priority-Intern'],
+  quotaExemptLogins: [],
   priorityAuthors: ['Priority-Author'],
   codeowners: {},
   cachePath: ':memory:',

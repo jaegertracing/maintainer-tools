@@ -31,6 +31,13 @@ inputs:
       unless a person acts on it before that. A whole number, at least 1.
     required: false
     default: '7'
+  quota-exempt-logins:
+    description: >
+      Comma-separated logins that the quota for new contributors does not
+      apply to. The default is the account that opens pull requests for
+      maintainers, as the quota workflow of `jaegertracing/jaeger` exempts it.
+    required: false
+    default: 'ysh-bot'
 
 runs:
   using: 'composite'
@@ -93,6 +100,7 @@ runs:
         WRITE: ${{ inputs.write }}
         IDLE_NOTICE_DAYS: ${{ inputs.idle-notice-days }}
         IDLE_CLOSE_DAYS: ${{ inputs.idle-close-days }}
+        QUOTA_EXEMPT_LOGINS: ${{ inputs.quota-exempt-logins }}
         CACHE_DIRECTORY: ${{ runner.temp }}/pr-lifecycle-cache
         CONFIG_PATH: ${{ runner.temp }}/pr-lifecycle-config.json
         PLAN_PATH: ${{ runner.temp }}/pr-lifecycle-plan/plan.json
@@ -102,7 +110,9 @@ runs:
         # it by the name of its age.
         jq -n --arg repo "$GITHUB_REPOSITORY" --arg cache "$CACHE_DIRECTORY/prs.sqlite" \
           --arg idleNoticeDays "$IDLE_NOTICE_DAYS" --arg idleCloseDays "$IDLE_CLOSE_DAYS" \
+          --arg quotaExemptLogins "$QUOTA_EXEMPT_LOGINS" \
           '{repos: [$repo], cachePath: $cache,
+            quotaExemptLogins: ($quotaExemptLogins | split(",") | map(gsub("^ +| +$"; "")) | map(select(length > 0))),
             ages: ({$idleNoticeDays, $idleCloseDays} | map_values(tonumber? // .))}' > "$CONFIG_PATH"
         arguments=(--config "$CONFIG_PATH" --format md --output "$GITHUB_STEP_SUMMARY"
           --json-output "$PLAN_PATH")
