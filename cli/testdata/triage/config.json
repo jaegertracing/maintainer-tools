@@ -3,6 +3,7 @@
   "maintainers": ["maintainer-a", "maintainer-b"],
   "interns": [],
   "priorityAuthors": ["priority-author"],
+  "quotaExemptLogins": ["ysh-bot"],
   "codeowners": { "example/repo": ["docs/**"] },
   "priorityLabels": [],
   "ignoreReviewRequestedOnYou": false
