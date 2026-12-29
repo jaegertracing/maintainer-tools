@@ -1,7 +1,7 @@
 import type { BaseFactValue } from '../rules/model.js';
 import type { LinkedIssue, PredicateContext, PullRequest } from '../types.js';
 
-const ALLOW_MULTIPLE_PRS_LABEL = 'allow-multiple-prs';
+import { ALLOW_MULTIPLE_PRS_LABEL, closingIssuesOf } from '../linked-issues.js';
 
 // GitHub compares the owner and the name of a repository without case.
 function repositoryKey(owner: string, name: string): string {
@@ -23,10 +23,6 @@ function isOlder(left: PullRequest, right: PullRequest): boolean {
     leftCreatedAt < rightCreatedAt ||
     (leftCreatedAt === rightCreatedAt && left.number < right.number)
   );
-}
-
-function closingIssuesOf(pr: PullRequest): LinkedIssue[] {
-  return (pr.linkedIssues ?? []).filter((issue) => !issue.isFromPartOfReference);
 }
 
 export function pullRequestsOfSameIssue(

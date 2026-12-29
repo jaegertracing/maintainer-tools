@@ -36,6 +36,7 @@ import {
 } from './predicates/no_linked_issue.js';
 import { noTestsForCodeChangePredicate } from './predicates/no_tests_for_code_change.js';
 import { isDuplicatePredicate } from './predicates/is_duplicate.js';
+import { closesIssueAllowingMultiplePrsPredicate } from './predicates/closes_issue_allowing_multiple_prs.js';
 import { overQuotaPredicate } from './predicates/over_quota.js';
 import { resolvedWithoutReplyPredicate } from './predicates/resolved_without_reply.js';
 import { unresolvedFromReviewerPredicate } from './predicates/unresolved_from_reviewer.js';
@@ -193,6 +194,15 @@ export const resolvedWithoutReply = policy.baseFact(
       'The author resolved a review thread without a reply to the last comment of the reviewer in it.',
   },
 );
+const closesIssueAllowingMultiplePrs = policy.baseFact(
+  'closes_issue_allowing_multiple_prs',
+  closesIssueAllowingMultiplePrsPredicate,
+  {
+    changedBy: 'author',
+    description:
+      'The pull request closes an open issue that carries `allow-multiple-prs`, by a closing keyword or a link in the sidebar.',
+  },
+);
 
 // Derived facts.
 
@@ -257,6 +267,7 @@ export const authorsTurn = policy
   .derivedFact('authors_turn')
   .when(authorOwesReply)
   .when(authorOwesIssue)
+  .when(closesIssueAllowingMultiplePrs)
   .when(isDuplicate)
   .when(overQuota)
   .when(authorOwesPushThatPassesTurn)
