@@ -3,7 +3,7 @@
     {
       "pullRequests": [
         {
-          "bucket": "first-timer-awaiting",
+          "bucket": "hidden",
           "checks": [
             {
               "hidesFromTriage": false,
@@ -74,21 +74,25 @@
             "codeownersHit": false,
             "dependencyBot": false,
             "firstTimer": true,
-            "hideReasons": [],
+            "hideReasons": [
+              "hide:closes_issue_allowing_multiple_prs"
+            ],
             "maintainerEngaged": false,
             "priorityAuthor": false,
             "reviewRequested": false,
             "viewerReviewed": false
           },
-          "flags": [],
+          "flags": [
+            "AUTHORS-TURN"
+          ],
           "number": 1,
           "pullRequestsOfSameIssue": [],
           "reasons": [
-            "first-time contributor; no maintainer response yet"
+            "hide:closes_issue_allowing_multiple_prs"
           ]
         },
         {
-          "bucket": "fyi",
+          "bucket": "hidden",
           "checks": [
             {
               "hidesFromTriage": false,
@@ -160,19 +164,22 @@
             "codeownersHit": false,
             "dependencyBot": false,
             "firstTimer": false,
-            "hideReasons": [],
+            "hideReasons": [
+              "hide:closes_issue_allowing_multiple_prs"
+            ],
             "maintainerEngaged": true,
             "priorityAuthor": false,
             "reviewRequested": false,
             "viewerReviewed": false
           },
           "flags": [
+            "AUTHORS-TURN",
             "NO-TESTS"
           ],
           "number": 2,
           "pullRequestsOfSameIssue": [],
           "reasons": [
-            "no stronger signal"
+            "hide:closes_issue_allowing_multiple_prs"
           ]
         },
         {
@@ -1743,6 +1750,91 @@
           "pullRequestsOfSameIssue": [],
           "reasons": [
             "hide:merge_conflict"
+          ]
+        },
+        {
+          "bucket": "first-timer-awaiting",
+          "checks": [
+            {
+              "hidesFromTriage": false,
+              "id": "dco_missing",
+              "inDigest": false,
+              "summary": "DCO present on all non-merge commits",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "ci_failing",
+              "inDigest": false,
+              "summary": "No required CI check is failing",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "merge_conflict",
+              "inDigest": false,
+              "summary": "No merge conflicts detected",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "over_quota",
+              "inDigest": false,
+              "summary": "PR not quota-blocked",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "description_empty",
+              "inDigest": false,
+              "summary": "PR description present",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_linked_issue",
+              "inDigest": false,
+              "summary": "PR references a linked issue",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "no_tests_for_code_change",
+              "inDigest": false,
+              "summary": "Tests were added or modified alongside the source changes",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "unresolved_from_reviewer",
+              "inDigest": false,
+              "summary": "No unresolved review threads awaiting an author reply",
+              "triggered": false
+            },
+            {
+              "hidesFromTriage": false,
+              "id": "resolved_without_reply",
+              "inDigest": false,
+              "summary": "No author-resolved-without-reply threads",
+              "triggered": false
+            }
+          ],
+          "copilot": null,
+          "facets": {
+            "codeownersHit": false,
+            "dependencyBot": false,
+            "firstTimer": true,
+            "hideReasons": [],
+            "maintainerEngaged": false,
+            "priorityAuthor": false,
+            "reviewRequested": false,
+            "viewerReviewed": false
+          },
+          "flags": [],
+          "number": 20,
+          "pullRequestsOfSameIssue": [],
+          "reasons": [
+            "first-time contributor; no maintainer response yet"
           ]
         }
       ],
