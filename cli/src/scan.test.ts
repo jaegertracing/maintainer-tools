@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -333,14 +334,23 @@ for (const {
 
 const COMMAND_CASES: readonly {
   command: 'reconcile' | 'triage';
+  // The schema version that the cached row is written under. A row under
+  // another version is one that a schema bump made stale.
+  rowSchemaVersion?: number;
   expectedScanLog: string;
 }[] = [
   { command: 'reconcile', expectedScanLog: 'example/repo: 1 cached, 0 to fetch' },
   { command: 'triage', expectedScanLog: 'example/repo: 0 cached, 1 to fetch' },
+  {
+    command: 'triage',
+    rowSchemaVersion: 15,
+    expectedScanLog:
+      'example/repo: 0 cached, 1 to fetch, 1 of them cached under an older cache schema',
+  },
 ];
 
-for (const { command, expectedScanLog } of COMMAND_CASES) {
-  test(`${command} scans a pull request that was cached 31 minutes ago with the rollup FAILURE as "${expectedScanLog}"`, (t) => {
+for (const { command, rowSchemaVersion, expectedScanLog } of COMMAND_CASES) {
+  test(`${command} scans a pull request that was cached 31 minutes ago with the rollup FAILURE${rowSchemaVersion === undefined ? '' : ` under cache schema ${rowSchemaVersion}`} as "${expectedScanLog}"`, (t) => {
     const directory = mkdtempSync(join(tmpdir(), 'scan-'));
     t.after(() => rmSync(directory, { recursive: true }));
     const cachePath = join(directory, 'pr-cache.sqlite');
@@ -360,6 +370,11 @@ for (const { command, expectedScanLog } of COMMAND_CASES) {
     const cache = openCache(cachePath);
     cache.put(pr);
     cache.close();
+    if (rowSchemaVersion !== undefined) {
+      const db = new DatabaseSync(cachePath);
+      db.prepare("UPDATE pr_cache SET payload = json_set(payload, '$.v', ?)").run(rowSchemaVersion);
+      db.close();
+    }
     t.mock.timers.reset();
 
     const run = spawnSync(

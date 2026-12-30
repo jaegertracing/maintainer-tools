@@ -50,6 +50,9 @@ export interface CachedPullRequest {
 
 export interface PrCache {
   get(owner: string, repo: string, number: number): CachedPullRequest | null;
+  // True when the cache holds a row for the pull request that was written
+  // under another SCHEMA_VERSION, so `get` misses it although a row exists.
+  schemaOutdated(owner: string, repo: string, number: number): boolean;
   put(pr: PullRequest): void;
   // Merged-PR-count cache for quota enrichment (cli/src/quota.ts). Unlike
   // pr_cache, there's no cheap "has this changed" signal (it's a property
@@ -169,6 +172,15 @@ export function openCache(path: string): PrCache {
       // Schema mismatch (or legacy un-wrapped payload with no `v`) → miss.
       if (parsed.v !== SCHEMA_VERSION || !parsed.pr) return null;
       return { pr: parsed.pr, fetchedAt: new Date(row.fetched_at) };
+    },
+    schemaOutdated(owner, repo, number) {
+      const row = getStmt.get(owner, repo, number) as CacheRow | undefined;
+      if (!row) return false;
+      try {
+        return (JSON.parse(row.payload) as CachePayload).v !== SCHEMA_VERSION;
+      } catch {
+        return false;
+      }
     },
     put(pr) {
       const payload: CachePayload = { v: SCHEMA_VERSION, pr };
