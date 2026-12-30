@@ -129,8 +129,8 @@ export interface PullRequest {
   additions: number;
   deletions: number;
   changedFiles: number;
-  files: string[]; // first 100 paths
-  // Per-file line counts for the same first-100 files. Optional because
+  files: string[]; // every changed path
+  // Per-file line counts for the changed files that GitHub listed. Optional because
   // entries cached before the field existed don't have it; consumers fall
   // back to the whole-PR `additions`/`deletions` totals. Path-only consumers
   // keep using `files` so they don't have to project this down.
@@ -174,7 +174,7 @@ export interface PullRequest {
     // existed.
     commitSha?: string;
   }>;
-  // Issue-style PR comments (last 50). Used by triage to decide whether a
+  // Issue-style PR comments, every one. Used by triage to decide whether a
   // maintainer has responded yet.
   comments: Array<{
     author: string | null;
@@ -192,7 +192,7 @@ export interface PullRequest {
     authorIsBot?: boolean;
   }>;
 
-  // When a label was added to the PR or removed from it (last 100 events),
+  // When a label was added to the PR or removed from it, every event,
   // from which the reconciler dates a notice period. Optional because a
   // snapshot file from before the field existed does not have it.
   labelEvents?: LabelEvent[];

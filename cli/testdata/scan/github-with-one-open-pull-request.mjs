@@ -8,7 +8,11 @@ const headCommit = {
   oid: listedPullRequest.headSha,
   statusCheckRollup: listedPullRequest.headRollup ? { state: listedPullRequest.headRollup } : null,
 };
-const noNodes = { nodes: [] };
+const noNodes = {
+  totalCount: 0,
+  pageInfo: { hasPreviousPage: false, startCursor: null },
+  nodes: [],
+};
 const lastPage = { hasNextPage: false, endCursor: null };
 
 const answers = {
@@ -49,11 +53,13 @@ const answers = {
         files: noNodes,
         reviewRequests: noNodes,
         reviews: noNodes,
-        reviewThreads: { totalCount: 0, pageInfo: lastPage, nodes: [] },
+        reviewThreads: noNodes,
         comments: noNodes,
         timelineItems: noNodes,
         closingIssuesReferences: noNodes,
         commits: {
+          totalCount: 1,
+          pageInfo: { hasPreviousPage: false, startCursor: null },
           nodes: [
             {
               commit: {

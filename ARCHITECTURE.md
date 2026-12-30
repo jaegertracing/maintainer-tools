@@ -301,9 +301,10 @@ field any current or planned predicate might need (commits, mergeable
 state, status rollup, labels, author). A new predicate that needs a new
 field updates this query and the `PullRequest` type — keeping the
 fan-out cost constant regardless of how many predicates exist. A
-connection that the predicates need in full is read to its last page: a PR
-with more than 100 review threads, or with more than 100 check contexts on
-its head commit, costs one more request for each further page of 100.
+connection that the predicates need in full is read back to its oldest node:
+each list of a PR, and the comments of each review thread, costs one more
+request for each older page of 100 nodes. Commits and files are capped by
+GitHub at 250 and 3000 nodes, so those lists are read up to the cap.
 
 Each check context carries whether the rules of the base branch require it
 for the PR. The triage report and the weekly digest read the facts
