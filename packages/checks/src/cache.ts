@@ -101,7 +101,10 @@ interface CacheRow {
 //       headCheckRuns holds every check context, so entries cached before
 //       it hold at most the first 100
 //  15 — removed lastSettledRollup
-const SCHEMA_VERSION = 15;
+//  16 — comments, reviews, commits, label events, labels, files, review
+//       requests and review threads are read in full, so entries cached
+//       before it hold a bounded part of each list
+const SCHEMA_VERSION = 16;
 
 interface CachePayload {
   v: number;

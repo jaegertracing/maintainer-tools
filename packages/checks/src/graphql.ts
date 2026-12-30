@@ -83,6 +83,7 @@ export interface GraphqlClient {
 }
 
 interface PullRequestNode {
+  id: string;
   number: number;
   title: string;
   url: string;
@@ -96,74 +97,52 @@ interface PullRequestNode {
   authorAssociation: AuthorAssociation;
   author: { login: string; __typename: AuthorTypename } | null;
   body: string | null;
-  labels: { nodes: Array<{ name: string }> };
-  files: {
-    nodes: Array<{ path: string; additions: number; deletions: number; changeType: string }>;
-  };
-  reviewRequests: {
-    nodes: Array<{
-      requestedReviewer:
-        { __typename: 'User'; login: string } | { __typename: 'Team'; slug: string } | null;
-    }>;
-  };
-  reviews: {
-    nodes: Array<{
-      author: { login: string; __typename: AuthorTypename } | null;
-      state: ReviewState;
-      submittedAt: string | null;
-      url: string;
-      body: string;
-      commit: { oid: string } | null;
-    }>;
-  };
-  reviewThreads: {
-    totalCount: number;
-    pageInfo: { hasNextPage: boolean; endCursor: string | null };
-    nodes: Array<{
-      isResolved: boolean;
-      resolvedBy: { login: string } | null;
-      comments: {
-        nodes: Array<{ author: { login: string } | null; createdAt: string }>;
-      };
-    }>;
-  };
-  comments: {
-    nodes: Array<{
-      id: string;
-      author: { login: string; __typename: AuthorTypename } | null;
-      createdAt: string;
-      body: string;
-      isMinimized: boolean;
-    }>;
-  };
-  timelineItems: {
-    nodes: Array<{
-      __typename: 'LabeledEvent' | 'UnlabeledEvent';
-      createdAt: string;
-      label: { name: string };
-    }>;
-  };
+  labels: Page<{ name: string }>;
+  files: Page<{ path: string; additions: number; deletions: number; changeType: string }>;
+  reviewRequests: Page<{
+    requestedReviewer:
+      { __typename: 'User'; login: string } | { __typename: 'Team'; slug: string } | null;
+  }>;
+  reviews: Page<{
+    author: { login: string; __typename: AuthorTypename } | null;
+    state: ReviewState;
+    submittedAt: string | null;
+    url: string;
+    body: string;
+    commit: { oid: string } | null;
+  }>;
+  reviewThreads: Page<RawReviewThread>;
+  comments: Page<{
+    id: string;
+    author: { login: string; __typename: AuthorTypename } | null;
+    createdAt: string;
+    body: string;
+    isMinimized: boolean;
+  }>;
+  timelineItems: Page<{
+    __typename: 'LabeledEvent' | 'UnlabeledEvent';
+    createdAt: string;
+    label: { name: string };
+  }>;
   closingIssuesReferences: LinkedIssuesConnection;
-  commits: {
-    nodes: Array<{
-      commit: {
-        oid: string;
-        messageHeadline: string;
-        messageBody: string;
-        committedDate: string;
-        author: { email: string | null; user: { login: string } | null } | null;
-        statusCheckRollup: { state: PullRequest['statusCheckRollup'] } | null;
-        parents: { totalCount: number };
-      };
-    }>;
-  };
+  commits: Page<{
+    commit: {
+      oid: string;
+      messageHeadline: string;
+      messageBody: string;
+      committedDate: string;
+      author: { email: string | null; user: { login: string } | null } | null;
+      statusCheckRollup: { state: PullRequest['statusCheckRollup'] } | null;
+      parents: { totalCount: number };
+    };
+  }>;
   // Separate head-only selection so we can fetch check contexts without
-  // paying for them on all 100 commits (which are only needed for DCO).
+  // paying for them on every commit (which are only needed for DCO).
   headCommit: {
     nodes: Array<{
       commit: {
         id: string;
-        statusCheckRollup: { contexts: CheckContextsConnection } | null;
+        statusCheckRollup: { contexts: Page<RawCheckContext> } | null;
       };
     }>;
   };
@@ -186,24 +165,20 @@ type RawCheckContext =
       isRequired: boolean;
     };
 
-interface CheckContextsConnection {
-  pageInfo: { hasNextPage: boolean; endCursor: string | null };
-  nodes: RawCheckContext[];
-}
-
-// A check is required or not for one pull request, because the rules of the
-// base branch decide it, so the query that selects these fields declares
-// `$number`.
-const CHECK_CONTEXTS_FIELD = `
-  contexts(first: 100, after: $checkContextsCursor) {
-    pageInfo { hasNextPage endCursor }
-    nodes {
+// The check contexts of the head commit. Whether a check is required depends on
+// the rules of the base branch of this pull request, so the number is part of
+// the selection.
+function checkContextsSpec(pullRequestNumber: number): ConnectionSpec {
+  return {
+    parent: 'statusCheckRollup',
+    field: 'contexts',
+    nodeFields: `
       __typename
-      ... on CheckRun { name conclusion startedAt databaseId isRequired(pullRequestNumber: $number) }
-      ... on StatusContext { context state createdAt isRequired(pullRequestNumber: $number) }
-    }
-  }
-`;
+      ... on CheckRun { name conclusion startedAt databaseId isRequired(pullRequestNumber: ${pullRequestNumber}) }
+      ... on StatusContext { context state createdAt isRequired(pullRequestNumber: ${pullRequestNumber}) }
+    `,
+  };
+}
 
 // The `pr-linked-issue` action of jaeger reads the first 20 closing issue
 // references, and the lifecycle policies keep that limit for them and for
@@ -400,10 +375,134 @@ async function linkedIssuesWithPartOfReferences(
   });
 }
 
-const PR_QUERY = `
-  query PR($owner: String!, $repo: String!, $number: Int!, $checkContextsCursor: String) {
+// One page of a connection, counted back from its newest node, as GitHub
+// returns it. `totalCount` is the number of nodes that the connection counts.
+export interface Page<T> {
+  totalCount: number;
+  pageInfo: { hasPreviousPage: boolean; startCursor: string | null };
+  nodes: T[];
+}
+
+// A connection of a pull request or of a review thread that the decisions read
+// in full. `nodeFields` selects each node. It is written once here, so that
+// the newest page and every older page select the same fields.
+interface ConnectionSpec {
+  // The field under the holder that holds the connection, and the field of
+  // the holder that holds that field, when there is one.
+  parent?: string;
+  field: string;
+  args?: string;
+  nodeFields: string;
+  // The count that GitHub reports for the nodes that the arguments select.
+  // `totalCount` ignores the filter of `timelineItems`, so that field reads
+  // `filteredCount` instead.
+  countField?: 'filteredCount';
+  // The most nodes that GitHub returns for this connection, when it returns
+  // fewer than it counts.
+  maxNodes?: number;
+}
+
+const PAGE_SIZE = 100;
+
+// The selection of the newest page, or of the page before `$cursor` when
+// `isOlderPage` is set.
+function connectionSelection(spec: ConnectionSpec, isOlderPage: boolean): string {
+  const args = [spec.args, `last: ${PAGE_SIZE}`, isOlderPage ? 'before: $cursor' : '']
+    .filter(Boolean)
+    .join(', ');
+  // An alias keeps the response key `totalCount` for every connection.
+  const count = spec.countField ? `totalCount: ${spec.countField}` : 'totalCount';
+  return `${spec.field}(${args}) { ${count} pageInfo { hasPreviousPage startCursor } nodes { ${spec.nodeFields} } }`;
+}
+
+const LABELS: ConnectionSpec = { field: 'labels', nodeFields: 'name' };
+const FILES: ConnectionSpec = {
+  field: 'files',
+  nodeFields: 'path additions deletions changeType',
+  maxNodes: 3000,
+};
+const REVIEW_REQUESTS: ConnectionSpec = {
+  field: 'reviewRequests',
+  nodeFields: `requestedReviewer { __typename ... on User { login } ... on Team { slug } }`,
+};
+const REVIEWS: ConnectionSpec = {
+  field: 'reviews',
+  nodeFields: `author { login __typename } state submittedAt url body commit { oid }`,
+};
+const COMMENTS: ConnectionSpec = {
+  field: 'comments',
+  nodeFields: `id author { login __typename } createdAt body isMinimized`,
+};
+const LABEL_EVENTS: ConnectionSpec = {
+  field: 'timelineItems',
+  args: 'itemTypes: [LABELED_EVENT, UNLABELED_EVENT]',
+  nodeFields: `__typename ... on LabeledEvent { createdAt label { name } } ... on UnlabeledEvent { createdAt label { name } }`,
+  countField: 'filteredCount',
+};
+const COMMITS: ConnectionSpec = {
+  field: 'commits',
+  nodeFields: `commit { oid messageHeadline messageBody committedDate author { email user { login } } statusCheckRollup { state } parents { totalCount } }`,
+  maxNodes: 250,
+};
+const THREAD_COMMENTS: ConnectionSpec = {
+  field: 'comments',
+  nodeFields: 'author { login } createdAt',
+};
+const REVIEW_THREADS: ConnectionSpec = {
+  field: 'reviewThreads',
+  nodeFields: `id isResolved resolvedBy { login } ${connectionSelection(THREAD_COMMENTS, false)}`,
+};
+
+// Reads every node of a connection in the order of the connection. Fails when
+// GitHub returns fewer nodes than it counts, unless the connection is capped.
+export async function readConnection<T>(
+  gql: typeof graphql,
+  holder: { type: 'PullRequest' | 'PullRequestReviewThread' | 'Commit'; id: string },
+  spec: ConnectionSpec,
+  newestPage: Page<T>,
+): Promise<T[]> {
+  const selection = connectionSelection(spec, true);
+  const query = `
+    query ReadConnection($id: ID!, $cursor: String) {
+      node(id: $id) { ... on ${holder.type} { ${spec.parent ? `${spec.parent} { ${selection} }` : selection} } }
+    }
+  `;
+  let nodes = [...newestPage.nodes];
+  let page = newestPage;
+  while (page.pageInfo.hasPreviousPage) {
+    if (!page.pageInfo.startCursor) {
+      throw new Error(
+        `GitHub reports an older page of ${spec.field} of ${holder.id} without a cursor`,
+      );
+    }
+    const data: { node: Record<string, unknown> | null } = await gql(query, {
+      id: holder.id,
+      cursor: page.pageInfo.startCursor,
+    });
+    // An absent holder must not read as a connection without more nodes.
+    const container = (spec.parent ? data.node?.[spec.parent] : data.node) as
+      Record<string, Page<T> | undefined> | null | undefined;
+    const olderPage = container?.[spec.field];
+    if (!olderPage) {
+      throw new Error(`GitHub returned no ${spec.field} for ${holder.id}`);
+    }
+    nodes = [...olderPage.nodes, ...nodes];
+    page = olderPage;
+  }
+  const capped = spec.maxNodes !== undefined && nodes.length === spec.maxNodes;
+  if (nodes.length !== newestPage.totalCount && !capped) {
+    throw new Error(
+      `GitHub counts ${newestPage.totalCount} nodes of ${spec.field} of ${holder.id}, and returns ${nodes.length}`,
+    );
+  }
+  return nodes;
+}
+
+const pullRequestQuery = (pullRequestNumber: number) => `
+  query PR($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
+        id
         number
         title
         url
@@ -417,113 +516,21 @@ const PR_QUERY = `
         authorAssociation
         author { login __typename }
         body
-        labels(first: 50) { nodes { name } }
-        files(first: 100) { nodes { path additions deletions changeType } }
-        reviewRequests(first: 50) {
-          nodes {
-            requestedReviewer {
-              __typename
-              ... on User { login }
-              ... on Team { slug }
-            }
-          }
-        }
-        reviews(last: 50) {
-          nodes {
-            author { login __typename }
-            state
-            submittedAt
-            url
-            body
-            commit { oid }
-          }
-        }
-        reviewThreads(first: 100) {
-          totalCount
-          pageInfo { hasNextPage endCursor }
-          nodes {
-            isResolved
-            resolvedBy { login }
-            comments(first: 50) {
-              nodes {
-                author { login }
-                createdAt
-              }
-            }
-          }
-        }
-        comments(last: 50) {
-          nodes {
-            id
-            author { login __typename }
-            createdAt
-            body
-            isMinimized
-          }
-        }
-        timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) {
-          nodes {
-            __typename
-            ... on LabeledEvent { createdAt label { name } }
-            ... on UnlabeledEvent { createdAt label { name } }
-          }
-        }
+        ${connectionSelection(LABELS, false)}
+        ${connectionSelection(FILES, false)}
+        ${connectionSelection(REVIEW_REQUESTS, false)}
+        ${connectionSelection(REVIEWS, false)}
+        ${connectionSelection(REVIEW_THREADS, false)}
+        ${connectionSelection(COMMENTS, false)}
+        ${connectionSelection(LABEL_EVENTS, false)}
         ${LINKED_ISSUES_FIELD}
-        commits(last: 100) {
-          nodes {
-            commit {
-              oid
-              messageHeadline
-              messageBody
-              committedDate
-              author { email user { login } }
-              statusCheckRollup { state }
-              parents { totalCount }
-            }
-          }
-        }
+        ${connectionSelection(COMMITS, false)}
         headCommit: commits(last: 1) {
           nodes {
             commit {
               id
-              statusCheckRollup { ${CHECK_CONTEXTS_FIELD} }
-            }
-          }
-        }
-      }
-    }
-  }
-`;
-
-// Check contexts beyond the first page. Only fired for a PR whose head commit
-// has more than 100 of them, so the ordinary PR costs no extra request. The
-// query addresses the commit by its id, so that every page comes from the
-// same commit when the author pushes between two requests.
-const CHECK_CONTEXTS_QUERY = `
-  query CheckContexts($commitId: ID!, $number: Int!, $checkContextsCursor: String!) {
-    node(id: $commitId) {
-      ... on Commit {
-        statusCheckRollup { ${CHECK_CONTEXTS_FIELD} }
-      }
-    }
-  }
-`;
-
-// Review threads beyond the first page. Only fired for the rare PR that has
-// more than 100 of them, so the ordinary PR costs no extra request.
-const REVIEW_THREADS_QUERY = `
-  query ReviewThreads($owner: String!, $repo: String!, $number: Int!, $cursor: String!) {
-    repository(owner: $owner, name: $repo) {
-      pullRequest(number: $number) {
-        reviewThreads(first: 100, after: $cursor) {
-          pageInfo { hasNextPage endCursor }
-          nodes {
-            isResolved
-            resolvedBy { login }
-            comments(first: 50) {
-              nodes {
-                author { login }
-                createdAt
+              statusCheckRollup {
+                ${connectionSelection(checkContextsSpec(pullRequestNumber), false)}
               }
             }
           }
@@ -656,9 +663,10 @@ async function paginateListQuery(
 }
 
 type RawReviewThread = {
+  id: string;
   isResolved: boolean;
   resolvedBy: { login: string } | null;
-  comments: { nodes: Array<{ author: { login: string } | null; createdAt: string }> };
+  comments: Page<{ author: { login: string } | null; createdAt: string }>;
 };
 
 function mapReviewThread(t: RawReviewThread): NonNullable<PullRequest['reviewThreads']>[number] {
@@ -670,37 +678,6 @@ function mapReviewThread(t: RawReviewThread): NonNullable<PullRequest['reviewThr
       createdAt: c.createdAt,
     })),
   };
-}
-
-// Walk the remaining review-thread pages. `reviewThreads` caps at 100 per page
-// and jaeger has a PR with 181 threads, so without this the counts derived from
-// them are a prefix: that PR reports 47 unresolved threads out of 118, and
-// `resolved_without_reply` undercounts 57 as 53.
-async function fetchRemainingReviewThreads(
-  gql: typeof graphql,
-  owner: string,
-  repo: string,
-  number: number,
-  startCursor: string,
-): Promise<Array<NonNullable<PullRequest['reviewThreads']>[number]>> {
-  const out: Array<NonNullable<PullRequest['reviewThreads']>[number]> = [];
-  let cursor: string | null = startCursor;
-  while (cursor) {
-    const data: {
-      repository: {
-        pullRequest: {
-          reviewThreads: {
-            pageInfo: { hasNextPage: boolean; endCursor: string | null };
-            nodes: RawReviewThread[];
-          };
-        };
-      };
-    } = await gql(REVIEW_THREADS_QUERY, { owner, repo, number, cursor });
-    const rt = data.repository.pullRequest.reviewThreads;
-    out.push(...rt.nodes.map(mapReviewThread));
-    cursor = rt.pageInfo.hasNextPage ? rt.pageInfo.endCursor : null;
-  }
-  return out;
 }
 
 function mapCheckContext(ctx: RawCheckContext): HeadCheckRun {
@@ -730,37 +707,6 @@ function mapCheckContext(ctx: RawCheckContext): HeadCheckRun {
     isRequired: ctx.isRequired,
     startedAt: ctx.createdAt,
   };
-}
-
-// Walk the remaining pages of check contexts. `contexts` caps at 100 per page
-// and jaeger PRs reach 145, so without this a failing required check on a
-// later page is not seen.
-async function fetchRemainingCheckContexts(
-  gql: typeof graphql,
-  owner: string,
-  repo: string,
-  number: number,
-  commitId: string,
-  startCursor: string,
-): Promise<Array<HeadCheckRun>> {
-  const out: Array<HeadCheckRun> = [];
-  let checkContextsCursor: string | null = startCursor;
-  while (checkContextsCursor) {
-    const data: {
-      node: { statusCheckRollup: { contexts: CheckContextsConnection } | null } | null;
-    } = await gql(CHECK_CONTEXTS_QUERY, { commitId, number, checkContextsCursor });
-    // An absent commit must not be read as a commit without further checks:
-    // a failing required check on a later page would then be missed.
-    if (!data.node) {
-      throw new Error(
-        `GitHub returned no head commit for the check contexts of ${owner}/${repo}#${number}`,
-      );
-    }
-    const contexts = data.node.statusCheckRollup?.contexts;
-    out.push(...(contexts?.nodes.map(mapCheckContext) ?? []));
-    checkContextsCursor = contexts?.pageInfo.hasNextPage ? contexts.pageInfo.endCursor : null;
-  }
-  return out;
 }
 
 export function createGraphqlClient(token: string): GraphqlClient {
@@ -907,11 +853,10 @@ export function createGraphqlClient(token: string): GraphqlClient {
     },
 
     async fetchPullRequest(owner, repo, number) {
-      const data = await gql<{ repository: { pullRequest: PullRequestNode } }>(PR_QUERY, {
-        owner,
-        repo,
-        number,
-      });
+      const data = await gql<{ repository: { pullRequest: PullRequestNode } }>(
+        pullRequestQuery(number),
+        { owner, repo, number },
+      );
       const pr = data.repository.pullRequest;
       const [linkedIssues] = await linkedIssuesWithPartOfReferences(gql, { owner, name: repo }, [
         { number, body: pr.body ?? '', linkedIssues: linkedIssuesOf(pr.closingIssuesReferences) },
@@ -919,29 +864,41 @@ export function createGraphqlClient(token: string): GraphqlClient {
       const head = pr.commits.nodes[pr.commits.nodes.length - 1];
       const headCommit = pr.headCommit.nodes[0]?.commit;
       const headCheckContexts = headCommit?.statusCheckRollup?.contexts;
-      const headCheckRuns = headCheckContexts?.nodes.map(mapCheckContext);
-      const nextCheckContextsCursor = headCheckContexts?.pageInfo.hasNextPage
-        ? headCheckContexts.pageInfo.endCursor
-        : null;
-      if (headCommit && headCheckRuns && nextCheckContextsCursor) {
-        headCheckRuns.push(
-          ...(await fetchRemainingCheckContexts(
-            gql,
-            owner,
-            repo,
-            number,
-            headCommit.id,
-            nextCheckContextsCursor,
-          )),
+      const headCheckRuns =
+        headCommit && headCheckContexts
+          ? (
+              await readConnection(
+                gql,
+                { type: 'Commit', id: headCommit.id },
+                checkContextsSpec(number),
+                headCheckContexts,
+              )
+            ).map(mapCheckContext)
+          : undefined;
+      // Every list of the pull request is read to its end, so that a decision
+      // sees the whole history.
+      const holder = { type: 'PullRequest' as const, id: pr.id };
+      const threads = await readConnection(gql, holder, REVIEW_THREADS, pr.reviewThreads);
+      for (const thread of threads) {
+        thread.comments.nodes = await readConnection(
+          gql,
+          { type: 'PullRequestReviewThread', id: thread.id },
+          THREAD_COMMENTS,
+          thread.comments,
         );
       }
-      const threads = pr.reviewThreads.nodes.map(mapReviewThread);
-      const nextThreadCursor = pr.reviewThreads.pageInfo.endCursor;
-      if (pr.reviewThreads.pageInfo.hasNextPage && nextThreadCursor) {
-        threads.push(
-          ...(await fetchRemainingReviewThreads(gql, owner, repo, number, nextThreadCursor)),
-        );
-      }
+      pr.labels.nodes = await readConnection(gql, holder, LABELS, pr.labels);
+      pr.files.nodes = await readConnection(gql, holder, FILES, pr.files);
+      pr.reviewRequests.nodes = await readConnection(
+        gql,
+        holder,
+        REVIEW_REQUESTS,
+        pr.reviewRequests,
+      );
+      pr.reviews.nodes = await readConnection(gql, holder, REVIEWS, pr.reviews);
+      pr.comments.nodes = await readConnection(gql, holder, COMMENTS, pr.comments);
+      pr.timelineItems.nodes = await readConnection(gql, holder, LABEL_EVENTS, pr.timelineItems);
+      pr.commits.nodes = await readConnection(gql, holder, COMMITS, pr.commits);
       return {
         repo: { owner, name: repo },
         number: pr.number,
@@ -1015,7 +972,7 @@ export function createGraphqlClient(token: string): GraphqlClient {
         })),
         linkedIssues,
         body: pr.body ?? '',
-        reviewThreads: threads,
+        reviewThreads: threads.map(mapReviewThread),
       };
     },
   };

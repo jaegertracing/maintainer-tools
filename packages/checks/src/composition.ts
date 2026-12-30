@@ -58,8 +58,8 @@ export interface Composition {
   // sorts as if it were all code. Erring toward "needs attention" is the safe
   // direction for a missing signal.
   exact: boolean;
-  // True when GitHub's 100-file page truncated the list, so the split covers
-  // only the first 100 files.
+  // True when the list of changed files is shorter than the PR's changed-file
+  // count, so the split covers only the files that were listed.
   truncated: boolean;
 }
 

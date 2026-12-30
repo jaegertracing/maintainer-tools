@@ -126,7 +126,7 @@ test('buildTableRows falls back to the whole-PR total without per-file stats', (
   assert.equal(row.diffTip, '2 files: +7 / -2');
 });
 
-test('buildTableRows marks a breakdown that covers only the first 100 files', () => {
+test('buildTableRows marks a breakdown that covers only the files listed', () => {
   // computeComposition flags truncation whenever changedFiles exceeds the
   // per-file stats it was given, so a small shortfall exercises the branch.
   const fileStats = Array.from({ length: 3 }, (_, i) => ({
@@ -145,7 +145,7 @@ test('buildTableRows marks a breakdown that covers only the first 100 files', ()
   assert.match(row.diff, /dc-trunc/);
   assert.equal(
     row.diffTip,
-    '3 source files: +3 / -0\nMore than 100 files changed; this split covers the first 100 only.',
+    '3 source files: +3 / -0\nThis split covers only the files that GitHub listed for the PR.',
   );
 });
 
