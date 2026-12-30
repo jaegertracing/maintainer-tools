@@ -130,6 +130,17 @@ function openCache(path) {
                 return null;
             return { pr: parsed.pr, fetchedAt: new Date(row.fetched_at) };
         },
+        schemaOutdated(owner, repo, number) {
+            const row = getStmt.get(owner, repo, number);
+            if (!row)
+                return false;
+            try {
+                return JSON.parse(row.payload).v !== SCHEMA_VERSION;
+            }
+            catch {
+                return false;
+            }
+        },
         put(pr) {
             const payload = { v: SCHEMA_VERSION, pr };
             putStmt.run(pr.repo.owner, pr.repo.name, pr.number, pr.updatedAt, JSON.stringify(payload), new Date().toISOString());
