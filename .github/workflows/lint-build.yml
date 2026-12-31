@@ -33,15 +33,6 @@ jobs:
       - name: Ensure the lockfile is unchanged
         run: git diff --exit-code -- pnpm-lock.yaml
 
-      # Committed action bundles must match their source because GitHub runs them directly.
-      - name: Ensure action bundles are in sync with src
-        run: |
-          if ! git diff --quiet --exit-code -- pr-weekly-digest/dist pr-lifecycle/dist; then
-            echo "::error::Action bundles are out of date. Run \`make build\` and commit the result."
-            git --no-pager diff -- pr-weekly-digest/dist pr-lifecycle/dist | head -200
-            exit 1
-          fi
-
   validate-3rd-party-configs:
     runs-on: ubuntu-latest
     steps:

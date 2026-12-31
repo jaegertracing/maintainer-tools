@@ -1,1 +1,0 @@
-@jaegertracing/maintainer-tools-checks

@@ -1,6 +1,6 @@
 # Releases
 
-A release tags the commit at the head of `main` and publishes the action bundles of `pr-lifecycle` and `pr-weekly-digest` as release assets. It is started by hand with the version to release, and the workflow does the rest.
+A release builds the action bundles of `pr-lifecycle` and `pr-weekly-digest`, and tags a commit that holds only those bundles and their `action.yml` files. That commit has no parent, so `main` never holds the bundles. It is started by hand with the version to release, and the workflow does the rest.
 
 ## Start a release
 

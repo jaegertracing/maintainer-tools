@@ -9,16 +9,6 @@ triage.xlsx
 /plans/
 /plan-history.md
 
-# Re-include ncc-bundled action entrypoints. GitHub JS actions ship as
-# `action.yml` + a committed `dist/index.js`; that bundle is the artifact users
-# pin via `uses: jaegertracing/maintainer-tools/<tool>@vX.Y.Z`.
-!pr-quota/dist/
-!pr-quota/dist/**
-!pr-weekly-digest/dist/
-!pr-weekly-digest/dist/**
-!pr-lifecycle/dist/
-!pr-lifecycle/dist/**
-
 # Logs and runtime artifacts
 *.log
 

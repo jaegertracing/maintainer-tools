@@ -87,16 +87,10 @@ jobs:
           case "$EVENT" in
             workflow_dispatch|schedule) echo "reconcile=true" >> "$GITHUB_OUTPUT" ;;
           esac
-      # This repository runs the action of its default branch, where another
-      # repository pins a commit. The checkout names the default branch, so
-      # that no trigger checks out the branch of a pull request.
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        if: steps.gate.outputs.reconcile == 'true'
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-          sparse-checkout: pr-lifecycle
-      - uses: ./pr-lifecycle
+      # This repository runs the last commit that still holds the bundle of the
+      # action, because `main` no longer does. Move this to a release tag once
+      # one exists.
+      - uses: jaegertracing/maintainer-tools/pr-lifecycle@2c7069755e6bc6059059015bbf1551f1280811de # pinned, see the comment above
         if: steps.gate.outputs.reconcile == 'true'
         with:
           # Both values are the defaults of the action. They are written out

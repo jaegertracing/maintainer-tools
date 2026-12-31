@@ -33,9 +33,9 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           # The tags are needed to check the version against the releases
-          # that exist, and the history is needed to tag the checked-out commit.
+          # that exist. The credentials are kept so that the job can push the
+          # release tag.
           fetch-depth: 0
-          persist-credentials: false
 
       - name: Check the version
         env:
@@ -60,20 +60,39 @@ jobs:
             fi
           fi
 
-      # The bundles are committed in the repository, and the lint job of each
-      # pull request checks that they match the source. The release archives
-      # them as they are on main, so the release needs no build.
-      - name: Create the tag and the release
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          node-version: 24
+      - run: make install
+      - run: make build
+
+      # The release commit has no parent, so it does not hold the history or
+      # the source of the repository. It holds only what a `uses:` reference
+      # to a release needs: each action's `action.yml` and its bundle. It is
+      # written with a temporary index, so the checkout of main is not touched.
+      - name: Tag the release commit with the bundles
+        env:
+          TAG: v${{ inputs.version }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          export GIT_INDEX_FILE="$RUNNER_TEMP/release.index"
+          git read-tree --empty
+          git add -f \
+            pr-lifecycle/action.yml pr-lifecycle/dist \
+            pr-weekly-digest/action.yml pr-weekly-digest/dist
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" -m "Release $TAG: the bundles of the actions")
+          git tag "$TAG" "$commit"
+          git push origin "refs/tags/$TAG"
+
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ inputs.version }}
         run: |
-          archives="$RUNNER_TEMP"
-          tar -czf "$archives/pr-lifecycle-$TAG.tar.gz" -C pr-lifecycle dist
-          tar -czf "$archives/pr-weekly-digest-$TAG.tar.gz" -C pr-weekly-digest dist
-          gh release create "$TAG" \
-            --target "$GITHUB_SHA" \
-            --title "$TAG" \
-            --generate-notes \
-            "$archives/pr-lifecycle-$TAG.tar.gz" \
-            "$archives/pr-weekly-digest-$TAG.tar.gz"
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
