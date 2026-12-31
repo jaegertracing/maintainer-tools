@@ -6,7 +6,7 @@ A release builds the action bundles of `pr-lifecycle` and `pr-weekly-digest`, an
 
 Run the `Release` workflow on `main`. It takes one of two ways to pick the version:
 
-- **Explicit:** set `version` to `X.Y.Z` without the `v`. The first release must be done this way.
+- **Explicit:** set `version` to `X.Y.Z` without the `v`.
 - **Bump:** leave `version` empty and set `bump` to `patch` (the default), `minor` or `major`. The workflow raises the latest release by that part.
 
 In the web interface: Actions, then Release, then Run workflow, with branch `main` and the fields filled in.
