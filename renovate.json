@@ -26,6 +26,11 @@
       "groupName": "github-actions deps"
     },
     {
+      "description": "The Node.js runtime and its type definitions move together, so one pull request updates both.",
+      "groupName": "node and @types/node",
+      "matchPackageNames": ["node", "@types/node"]
+    },
+    {
       "groupName": "do not apply patch upgrades to GH workflows",
       "matchFileNames": [".github/workflows/**"],
       "matchUpdateTypes": ["patch", "digest"],
