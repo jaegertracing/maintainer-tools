@@ -34,6 +34,7 @@ A predicate reads the pull request and decides whether a base fact holds. The la
 | `no_tests_for_code_change` | The pull request changes source files and no test file, and it carries none of the labels `docs`, `documentation`, `ci`, `trivial` and `chore`. | author |
 | `unresolved_from_reviewer` | A review thread is unresolved and its last comment is not of the author, whoever the reviewer is, GitHub Copilot included. | author |
 | `resolved_without_reply` | The author resolved a review thread without a reply to the last comment of the reviewer in it. | author |
+| `closes_issue_allowing_multiple_prs` | The pull request closes an open issue that carries `allow-multiple-prs`, by a closing keyword or a link in the sidebar. | author |
 | `waiting_for_author_label` | The pull request carries the `waiting-for-author` label. | maintainer |
 | `waiting_for_author_label_old` | The pull request has carried `waiting-for-author` without a break for at least the days of the `idleNoticeDays` age. | time |
 | `stale_label` | The pull request carries the `stale` label. | maintainer |
@@ -66,6 +67,7 @@ A derived fact holds when one of its reasons, written `… ⇒ fact`, holds and 
 - `has_changelog_label ⇒ not author_owes_issue`
 - `author_owes_reply ⇒ authors_turn`
 - `author_owes_issue ⇒ authors_turn`
+- `closes_issue_allowing_multiple_prs ⇒ authors_turn`
 - `is_duplicate ⇒ authors_turn`
 - `over_quota ⇒ authors_turn`
 - `author_owes_push_that_passes_turn ⇒ authors_turn`

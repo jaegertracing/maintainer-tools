@@ -234,8 +234,8 @@ Top of each repo block shows "visible / total" so a glance tells the maintainer 
 9. **Hidden.** `waiting-for-author`, drafts, and bot-authored PRs. These PRs remain collapsed until the contributor moves.
 
 Within each bucket, PRs sort by reported source-line count (smallest first), then by
-staleness (oldest first). The per-file query covers the first 100 changed files;
-rows sort on that subset, and non-empty truncated breakdowns display `+…`. When per-file
+staleness (oldest first). The per-file query covers every changed file that GitHub lists;
+rows sort on that list, and a breakdown that the list does not cover displays `+…`. When per-file
 data is unavailable, the renderer displays and sorts by the whole-PR `[+X/-Y]` total.
 Per-row fields: per-file-class line counts (`src`, `test`, `fix`, `doc`, `cfg`, and
 `gen`); `[N open]` author's open-PR count in this repo; inline flags `[BLOCKER]`

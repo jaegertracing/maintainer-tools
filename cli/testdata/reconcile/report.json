@@ -37,18 +37,34 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": true,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
       "stale_label_old": false
     },
     "plan": {
-      "labels": [],
-      "comment": null,
+      "labels": [
+        "waiting-for-author"
+      ],
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@alice, this pull request needs attention.\n\n- Merging this pull request closes example/repo#100, which other pull requests can also work on. In the description, write `Part of example/repo#100` in place of the closing keyword of each issue. If an issue is linked in the sidebar, also remove that link, or ask a maintainer to remove it.\n\nThis comment is from the automated PR lifecycle check of this repository, which applies the [contributing guidelines](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md). If you think it is wrong, reply here or ask in the `#jaeger` channel on [Slack](https://www.jaegertracing.io/get-in-touch/).",
       "shouldClose": false,
-      "reasons": {}
+      "reasons": {
+        "label:waiting-for-author": [
+          "authors_turn"
+        ]
+      }
     },
-    "changes": []
+    "changes": [
+      {
+        "kind": "add label",
+        "label": "waiting-for-author"
+      },
+      {
+        "kind": "create comment",
+        "body": "<!-- jaeger-pr-lifecycle -->\n@alice, this pull request needs attention.\n\n- Merging this pull request closes example/repo#100, which other pull requests can also work on. In the description, write `Part of example/repo#100` in place of the closing keyword of each issue. If an issue is linked in the sidebar, also remove that link, or ask a maintainer to remove it.\n\nThis comment is from the automated PR lifecycle check of this repository, which applies the [contributing guidelines](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md). If you think it is wrong, reply here or ask in the `#jaeger` channel on [Slack](https://www.jaegertracing.io/get-in-touch/).\n<!-- jaeger-pr-lifecycle-commit: a000001 -->"
+      }
+    ]
   },
   {
     "repo": "example/repo",
@@ -88,18 +104,34 @@
       "no_tests_for_code_change": true,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": true,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
       "stale_label_old": false
     },
     "plan": {
-      "labels": [],
-      "comment": null,
+      "labels": [
+        "waiting-for-author"
+      ],
+      "comment": "<!-- jaeger-pr-lifecycle -->\n@newcomer, this pull request needs attention.\n\n- Merging this pull request closes example/repo#100, which other pull requests can also work on. In the description, write `Part of example/repo#100` in place of the closing keyword of each issue. If an issue is linked in the sidebar, also remove that link, or ask a maintainer to remove it.\n\nThis comment is from the automated PR lifecycle check of this repository, which applies the [contributing guidelines](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md). If you think it is wrong, reply here or ask in the `#jaeger` channel on [Slack](https://www.jaegertracing.io/get-in-touch/).",
       "shouldClose": false,
-      "reasons": {}
+      "reasons": {
+        "label:waiting-for-author": [
+          "authors_turn"
+        ]
+      }
     },
-    "changes": []
+    "changes": [
+      {
+        "kind": "add label",
+        "label": "waiting-for-author"
+      },
+      {
+        "kind": "create comment",
+        "body": "<!-- jaeger-pr-lifecycle -->\n@newcomer, this pull request needs attention.\n\n- Merging this pull request closes example/repo#100, which other pull requests can also work on. In the description, write `Part of example/repo#100` in place of the closing keyword of each issue. If an issue is linked in the sidebar, also remove that link, or ask a maintainer to remove it.\n\nThis comment is from the automated PR lifecycle check of this repository, which applies the [contributing guidelines](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md). If you think it is wrong, reply here or ask in the `#jaeger` channel on [Slack](https://www.jaegertracing.io/get-in-touch/).\n<!-- jaeger-pr-lifecycle-commit: a000002 -->"
+      }
+    ]
   },
   {
     "repo": "example/repo",
@@ -139,6 +171,7 @@
       "no_tests_for_code_change": true,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -221,6 +254,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -287,6 +321,7 @@
       "no_tests_for_code_change": true,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -361,6 +396,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -412,6 +448,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -484,6 +521,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -570,6 +608,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -624,6 +663,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": true,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -698,6 +738,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": true,
       "resolved_without_reply": true,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -772,6 +813,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -823,6 +865,7 @@
       "no_tests_for_code_change": true,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -874,6 +917,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -925,6 +969,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -976,6 +1021,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -1027,6 +1073,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -1078,6 +1125,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -1144,6 +1192,7 @@
       "no_tests_for_code_change": false,
       "unresolved_from_reviewer": false,
       "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
       "waiting_for_author_label": false,
       "waiting_for_author_label_old": false,
       "stale_label": false,
@@ -1171,5 +1220,57 @@
         "body": "<!-- jaeger-pr-lifecycle -->\n@oscar, this pull request needs attention.\n\n- This pull request has a conflict with the base branch. Rebase the branch or merge the base branch into it.\n\nThis comment is from the automated PR lifecycle check of this repository, which applies the [contributing guidelines](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md). If you think it is wrong, reply here or ask in the `#jaeger` channel on [Slack](https://www.jaegertracing.io/get-in-touch/).\n<!-- jaeger-pr-lifecycle-announces: merge_conflict -->\n<!-- jaeger-pr-lifecycle-commit: a000019 -->"
       }
     ]
+  },
+  {
+    "repo": "example/repo",
+    "number": 20,
+    "observedAt": "2026-06-01T12:00:00.000Z",
+    "updatedAt": "2026-05-04T10:00:00Z",
+    "headSha": "a000020",
+    "ages": {
+      "idleNoticeDays": 14,
+      "idleCloseDays": 7
+    },
+    "labelsNow": [],
+    "baseFacts": {
+      "dco_missing": false,
+      "ci_failing": false,
+      "rollup_failing": false,
+      "has_changelog_label": false,
+      "label_only_failure": false,
+      "merge_conflict": false,
+      "over_quota": false,
+      "is_duplicate": false,
+      "maintainer_spoke_last": false,
+      "maintainer_took_part": false,
+      "description_empty": false,
+      "no_linked_issue": false,
+      "no_approved_issue": false,
+      "no_issue_needed": false,
+      "author_can_write": false,
+      "author_is_dependency_bot": false,
+      "collaborators_not_gathered": false,
+      "links_open_issue": true,
+      "quiet": true,
+      "do_not_expire": false,
+      "mergeable_unknown": false,
+      "rollup_pending": false,
+      "missing_issue_label": false,
+      "no_tests_for_code_change": false,
+      "unresolved_from_reviewer": false,
+      "resolved_without_reply": false,
+      "closes_issue_allowing_multiple_prs": false,
+      "waiting_for_author_label": false,
+      "waiting_for_author_label_old": false,
+      "stale_label": false,
+      "stale_label_old": false
+    },
+    "plan": {
+      "labels": [],
+      "comment": null,
+      "shouldClose": false,
+      "reasons": {}
+    },
+    "changes": []
   }
 ]

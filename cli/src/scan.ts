@@ -87,6 +87,7 @@ export async function scanRepos(
     // Split into cache-check + fetch passes so the fetch counter reads
     // 1/N out of the number that actually need fetching, not 1/total.
     const toFetch: PrSummary[] = [];
+    let outdated = 0;
     for (const s of summaries) {
       const cached = cache?.get(owner, name, s.number);
       if (cached && isFresh(cached, s, opts.needsCurrentChecks)) {
@@ -97,10 +98,14 @@ export async function scanRepos(
         hits++;
         continue;
       }
+      if (cache?.schemaOutdated(owner, name, s.number)) outdated++;
       toFetch.push(s);
     }
     const repoHits = summaries.length - toFetch.length;
-    log(`  ${slug}: ${repoHits} cached, ${toFetch.length} to fetch`);
+    log(
+      `  ${slug}: ${repoHits} cached, ${toFetch.length} to fetch` +
+        (outdated > 0 ? `, ${outdated} of them cached under an older cache schema` : ''),
+    );
 
     for (let i = 0; i < toFetch.length; i++) {
       const summary = toFetch[i]!;

@@ -137,7 +137,11 @@ interface GraphqlRequest {
 }
 
 test('a pull request carries its linked issues, the text of a comment only when it is a policy comment, and the login of the author of each commit', async (t) => {
-  const noNodes = { nodes: [] };
+  const noNodes = {
+    totalCount: 0,
+    pageInfo: { hasPreviousPage: false, startCursor: null },
+    nodes: [],
+  };
   const commitNode = (oid: string, author: object | null) => ({
     commit: {
       oid,
@@ -171,6 +175,8 @@ test('a pull request carries its linked issues, the text of a comment only when 
             files: noNodes,
             reviewRequests: noNodes,
             reviews: {
+              totalCount: 3,
+              pageInfo: { hasPreviousPage: false, startCursor: null },
               nodes: [
                 {
                   author: { login: 'copilot-pull-request-reviewer', __typename: 'Bot' },
@@ -197,12 +203,10 @@ test('a pull request carries its linked issues, the text of a comment only when 
                 },
               ],
             },
-            reviewThreads: {
-              totalCount: 0,
-              pageInfo: { hasNextPage: false, endCursor: null },
-              ...noNodes,
-            },
+            reviewThreads: noNodes,
             comments: {
+              totalCount: 3,
+              pageInfo: { hasPreviousPage: false, startCursor: null },
               nodes: [
                 {
                   id: 'IC_1',
@@ -228,6 +232,8 @@ test('a pull request carries its linked issues, the text of a comment only when 
               ],
             },
             timelineItems: {
+              totalCount: 2,
+              pageInfo: { hasPreviousPage: false, startCursor: null },
               nodes: [
                 {
                   __typename: 'LabeledEvent',
@@ -262,6 +268,8 @@ test('a pull request carries its linked issues, the text of a comment only when 
               ],
             },
             commits: {
+              totalCount: 3,
+              pageInfo: { hasPreviousPage: false, startCursor: null },
               nodes: [
                 commitNode('a1', { email: 'c@example.com', user: { login: 'contributor' } }),
                 commitNode('b2', { email: 'unknown@example.com', user: null }),
@@ -503,18 +511,27 @@ interface CheckContextsPage {
   endCursor: string | null;
 }
 
-function checkContextsOf({ nodes, endCursor }: CheckContextsPage): object {
+// The check contexts of a head commit, as GitHub returns one page of them.
+function checkContextsOf(nodes: object[], totalCount: number, startCursor: string | null): object {
   return {
     statusCheckRollup: {
-      contexts: { pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes },
+      contexts: {
+        totalCount,
+        pageInfo: { hasPreviousPage: startCursor !== null, startCursor },
+        nodes,
+      },
     },
   };
 }
 
-// The response to the query of pull request 7, whose head commit has the
-// check contexts of `page`, with the description `body` and nothing else.
-function pullRequestWithCheckContexts(page: CheckContextsPage, body: string | null = null): object {
-  const noNodes = { nodes: [] };
+// The response to the query of pull request 7, whose head commit has the check
+// contexts `contexts`, with the description `body` and nothing else.
+function pullRequestWithCheckContexts(contexts: object, body: string | null = null): object {
+  const noNodes = {
+    totalCount: 0,
+    pageInfo: { hasPreviousPage: false, startCursor: null },
+    nodes: [],
+  };
   return {
     data: {
       repository: {
@@ -526,12 +543,12 @@ function pullRequestWithCheckContexts(page: CheckContextsPage, body: string | nu
           files: noNodes,
           reviewRequests: noNodes,
           reviews: noNodes,
-          reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, ...noNodes },
+          reviewThreads: noNodes,
           comments: noNodes,
           timelineItems: noNodes,
           closingIssuesReferences: noNodes,
           commits: noNodes,
-          headCommit: { nodes: [{ commit: { id: 'C_head', ...checkContextsOf(page) } }] },
+          headCommit: { nodes: [{ commit: { id: 'C_head', ...contexts } }] },
         },
       },
     },
@@ -542,9 +559,9 @@ function pullRequestWithCheckContexts(page: CheckContextsPage, body: string | nu
 // carry these fields whatever the query asks for, so the test compares the
 // text of the query too.
 const CHECK_CONTEXT_SELECTIONS = [
-  /contexts\(first: 100, after: \$checkContextsCursor\) \{\s+pageInfo \{ hasNextPage endCursor \}/,
-  /\.\.\. on CheckRun \{ name conclusion startedAt databaseId isRequired\(pullRequestNumber: \$number\) \}/,
-  /\.\.\. on StatusContext \{ context state createdAt isRequired\(pullRequestNumber: \$number\) \}/,
+  /contexts\(last: 100(, before: \$cursor)?\) \{ totalCount pageInfo \{ hasPreviousPage startCursor \}/,
+  /\.\.\. on CheckRun \{ name conclusion startedAt databaseId isRequired\(pullRequestNumber: 7\) \}/,
+  /\.\.\. on StatusContext \{ context state createdAt isRequired\(pullRequestNumber: 7\) \}/,
 ];
 // The query of the pull request selects the id of the head commit, which the
 // query of a further page addresses the commit by.
@@ -554,7 +571,6 @@ const CHECK_CONTEXT_CASES: readonly {
   name: string;
   pages: CheckContextsPage[];
   expectedCheckRuns: PullRequest['headCheckRuns'];
-  expectedVariables: Record<string, unknown>[];
 }[] = [
   {
     name: 'carry whether each check run and each status is required',
@@ -627,7 +643,6 @@ const CHECK_CONTEXT_CASES: readonly {
         startedAt: '2026-09-18T08:03:00Z',
       },
     ],
-    expectedVariables: [{ owner: 'example', repo: 'repo', number: 7 }],
   },
   {
     name: 'are read from every page',
@@ -696,28 +711,41 @@ const CHECK_CONTEXT_CASES: readonly {
         startedAt: '2026-09-18T08:03:00Z',
       },
     ],
-    expectedVariables: [
-      { owner: 'example', repo: 'repo', number: 7 },
-      { commitId: 'C_head', number: 7, checkContextsCursor: 'cursor-1' },
-      { commitId: 'C_head', number: 7, checkContextsCursor: 'cursor-2' },
-    ],
   },
 ];
 
-for (const { name, pages, expectedCheckRuns, expectedVariables } of CHECK_CONTEXT_CASES) {
+for (const { name, pages, expectedCheckRuns } of CHECK_CONTEXT_CASES) {
   test(`the check contexts of the head commit ${name}`, async (t) => {
-    const [firstPage, ...laterPages] = pages;
+    // The pages are chronological. GitHub answers with the newest page, whose
+    // start cursor is the end cursor of the page before it, and then with each
+    // older page in turn.
+    const totalCount = pages.reduce((sum, page) => sum + page.nodes.length, 0);
+    const newestFirst = pages
+      .map((page, i) => ({ page, startCursor: i > 0 ? pages[i - 1]!.endCursor : null }))
+      .reverse();
+    const [newest, ...older] = newestFirst;
     const requests = mockGraphqlResponses(t, [
-      pullRequestWithCheckContexts(firstPage!),
-      ...laterPages.map((page) => ({ data: { node: checkContextsOf(page) } })),
+      pullRequestWithCheckContexts(
+        checkContextsOf(newest!.page.nodes, totalCount, newest!.startCursor),
+      ),
+      ...older.map(({ page, startCursor }) => ({
+        data: { node: checkContextsOf(page.nodes, totalCount, startCursor) },
+      })),
     ]);
 
     const pr = await createGraphqlClient('test-token').fetchPullRequest('example', 'repo', 7);
 
     assert.deepEqual(pr.headCheckRuns, expectedCheckRuns);
+    const olderCursors = pages
+      .slice(0, -1)
+      .map((page) => page.endCursor)
+      .reverse();
     assert.deepEqual(
       requests.map(({ variables }) => variables),
-      expectedVariables,
+      [
+        { owner: 'example', repo: 'repo', number: 7 },
+        ...olderCursors.map((cursor) => ({ id: 'C_head', cursor })),
+      ],
     );
     assert.match(requests[0]!.query, HEAD_COMMIT_ID_SELECTION);
     for (const { query } of requests) {
@@ -728,16 +756,58 @@ for (const { name, pages, expectedCheckRuns, expectedVariables } of CHECK_CONTEX
   });
 }
 
-test('a head commit that GitHub does not return for a further page of check contexts is an error', async (t) => {
+test('a head commit that GitHub does not return for an older page of check contexts is an error', async (t) => {
   mockGraphqlResponses(t, [
-    pullRequestWithCheckContexts({ nodes: [], endCursor: 'cursor-1' }),
+    pullRequestWithCheckContexts(checkContextsOf([], 1, 'cursor-1')),
     { data: { node: null } },
   ]);
 
   await assert.rejects(
     createGraphqlClient('test-token').fetchPullRequest('example', 'repo', 7),
-    /no head commit for the check contexts of example\/repo#7/,
+    /returned no contexts for C_head/,
   );
+});
+
+test('a pull request whose comments have an older page carries every comment, oldest first', async (t) => {
+  const comment = (id: string, createdAt: string) => ({
+    id,
+    author: { login: 'maintainer', __typename: 'User' },
+    createdAt,
+    body: 'Looks good.',
+    isMinimized: false,
+  });
+  const response = pullRequestWithCheckContexts(checkContextsOf([], 0, null)) as {
+    data: { repository: { pullRequest: Record<string, unknown> } };
+  };
+  response.data.repository.pullRequest.id = 'PR_7';
+  response.data.repository.pullRequest.comments = {
+    totalCount: 2,
+    pageInfo: { hasPreviousPage: true, startCursor: 'cursor-comments' },
+    nodes: [comment('IC_2', '2026-09-12T08:00:00Z')],
+  };
+  const requests = mockGraphqlResponses(t, [
+    response,
+    {
+      data: {
+        node: {
+          comments: {
+            totalCount: 2,
+            pageInfo: { hasPreviousPage: false, startCursor: null },
+            nodes: [comment('IC_1', '2026-09-11T08:00:00Z')],
+          },
+        },
+      },
+    },
+  ]);
+
+  const pr = await createGraphqlClient('test-token').fetchPullRequest('example', 'repo', 7);
+
+  assert.deepEqual(
+    pr.comments.map((c) => c.id),
+    ['IC_1', 'IC_2'],
+  );
+  assert.deepEqual(requests[1]!.variables, { id: 'PR_7', cursor: 'cursor-comments' });
+  assert.match(requests[1]!.query, /comments\(last: 100, before: \$cursor\)/);
 });
 
 function openPullRequestsResponse(nodes: object[]): object {
@@ -986,7 +1056,7 @@ test('the issues of more than 50 part-of references are fetched 50 in a request'
 test('a pull request carries the issue of a part-of reference as the list does', async (t) => {
   const requests = mockGraphqlResponses(t, [
     pullRequestWithCheckContexts(
-      { nodes: [], endCursor: null },
+      checkContextsOf([], 0, null),
       'Towards #9, part of #7, part of #404 and part of example/gone#3',
     ),
     ISSUES_RESPONSE_WITH_MISSING_ISSUES,
@@ -1058,7 +1128,7 @@ test('the error for a part-of reference that GitHub refuses to show names each p
 
 test('the error for a part-of reference that GitHub refuses to show names the pull request that was fetched in full', async (t) => {
   mockGraphqlResponses(t, [
-    pullRequestWithCheckContexts({ nodes: [], endCursor: null }, 'Part of example/private#9'),
+    pullRequestWithCheckContexts(checkContextsOf([], 0, null), 'Part of example/private#9'),
     { data: { issue0: null }, errors: [forbiddenError('issue0')] },
   ]);
 

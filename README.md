@@ -761,8 +761,9 @@ PR of the issue's repository that closes it is the primary one, and the
 triage report hides every other open PR of that repository that closes it,
 with the reason `hide:is_duplicate`. Two PRs created at the same time are
 ordered by number. A
-maintainer allows several PRs for one issue by labelling the issue
-`allow-multiple-prs`.
+maintainer allows several open PRs for one issue by labelling the issue
+`allow-multiple-prs`. A PR that closes such an issue, with a closing keyword or
+a sidebar link, needs a part-of reference instead.
 
 The triage CLI decides this from the issues that the open PRs of one run
 close, so a run with `--pr` hides no PR as a duplicate.

@@ -45,7 +45,7 @@ export function diffSummary(pr: PullRequest): string {
   return parts.join('\n');
 }
 
-const TRUNCATED_TIP = 'More than 100 files changed; this split covers the first 100 only.';
+const TRUNCATED_TIP = 'This split covers only the files that GitHub listed for the PR.';
 
 function fileCountTip(cls: FileClass, t: ClassTotals): string {
   return `${countText(t.files, `${CLASS_NOUN[cls]} file`)}: +${t.additions} / -${t.deletions}`;

@@ -79,7 +79,10 @@ const SCHEMA = `
 //       headCheckRuns holds every check context, so entries cached before
 //       it hold at most the first 100
 //  15 — removed lastSettledRollup
-const SCHEMA_VERSION = 15;
+//  16 — comments, reviews, commits, label events, labels, files, review
+//       requests and review threads are read in full, so entries cached
+//       before it hold a bounded part of each list
+const SCHEMA_VERSION = 16;
 // A corrupted/manually-edited fetched_at parses to NaN, and `NaN >
 // maxAgeMs` is always false -- without this check the row would
 // never expire. Treat unparseable ages as stale instead.
@@ -126,6 +129,17 @@ function openCache(path) {
             if (parsed.v !== SCHEMA_VERSION || !parsed.pr)
                 return null;
             return { pr: parsed.pr, fetchedAt: new Date(row.fetched_at) };
+        },
+        schemaOutdated(owner, repo, number) {
+            const row = getStmt.get(owner, repo, number);
+            if (!row)
+                return false;
+            try {
+                return JSON.parse(row.payload).v !== SCHEMA_VERSION;
+            }
+            catch {
+                return false;
+            }
         },
         put(pr) {
             const payload = { v: SCHEMA_VERSION, pr };
