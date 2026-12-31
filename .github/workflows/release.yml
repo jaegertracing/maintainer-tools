@@ -1,0 +1,124 @@
+name: Release
+
+# A release is started by hand, from main. See RELEASE.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version to release, as X.Y.Z without the v. Leave it empty to raise the latest release by `bump`.'
+        type: string
+        default: ''
+      bump:
+        description: 'Which part of the latest release to raise when `version` is empty.'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+
+permissions: {}
+
+# Two releases at once would race for the same tag.
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Refuse to release from another branch
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          if [ "$REF" != main ]; then
+            echo "::error::A release is made from main, not from $REF"
+            exit 1
+          fi
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          # The tags are needed to check the version against the releases
+          # that exist. The credentials are kept so that the job can push the
+          # release tag.
+          fetch-depth: 0
+
+      - name: Compute and check the version
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            latest=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+            if [ -z "$latest" ]; then
+              echo "::error::There is no release yet, so the version must be given"
+              exit 1
+            fi
+            IFS=. read -r major minor patch <<< "${latest#v}"
+            case "$BUMP" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              patch) patch=$((patch + 1)) ;;
+            esac
+            VERSION="$major.$minor.$patch"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version must look like 1.2.3, not $VERSION"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::The tag v$VERSION already exists"
+            exit 1
+          fi
+          # The new version must be the highest one, so that the latest
+          # release is always the latest version.
+          latest=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [ -n "$latest" ]; then
+            highest=$(printf '%s\n%s\n' "${latest#v}" "$VERSION" | sort -V | tail -n 1)
+            if [ "$highest" != "$VERSION" ]; then
+              echo "::error::v$VERSION is lower than the latest release $latest"
+              exit 1
+            fi
+          fi
+          echo "Releasing v$VERSION"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          node-version: 24
+      - run: make install
+      - run: make build
+
+      # The release commit has no parent, so it does not hold the history or
+      # the source of the repository. It holds only what a `uses:` reference
+      # to a release needs: each action's `action.yml` and its bundle. It is
+      # written with a temporary index, so the checkout of main is not touched.
+      - name: Tag the release commit with the bundles
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          export GIT_INDEX_FILE="$RUNNER_TEMP/release.index"
+          git read-tree --empty
+          git add -f \
+            pr-lifecycle/action.yml pr-lifecycle/dist \
+            pr-weekly-digest/action.yml pr-weekly-digest/dist
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" -m "Release $TAG: the bundles of the actions")
+          git tag "$TAG" "$commit"
+          git push origin "refs/tags/$TAG"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
