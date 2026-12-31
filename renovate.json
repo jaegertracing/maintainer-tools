@@ -26,9 +26,13 @@
       "groupName": "github-actions deps"
     },
     {
-      "description": "The Node.js runtime and its type definitions move together, so one pull request updates both.",
+      "description": "The Node.js version of the CI workflows (the `node` action input of setup-node) and the Node.js type definitions move together, so one pull request updates both. Renovate matches a rule's selectors together, so each dependency has its own rule with the same group name.",
       "groupName": "node and @types/node",
-      "matchPackageNames": ["node", "@types/node"]
+      "matchDepNames": ["node"]
+    },
+    {
+      "groupName": "node and @types/node",
+      "matchPackageNames": ["@types/node"]
     },
     {
       "groupName": "do not apply patch upgrades to GH workflows",
