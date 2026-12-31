@@ -4,17 +4,24 @@ A release builds the action bundles of `pr-lifecycle` and `pr-weekly-digest`, an
 
 ## Start a release
 
-Run the `Release` workflow on `main` with the version, as `X.Y.Z` without the `v`.
+Run the `Release` workflow on `main`. It takes one of two ways to pick the version:
 
-In the web interface: Actions, then Release, then Run workflow, with branch `main` and the version in the `version` field.
+- **Explicit:** set `version` to `X.Y.Z` without the `v`. The first release must be done this way.
+- **Bump:** leave `version` empty and set `bump` to `patch` (the default), `minor` or `major`. The workflow raises the latest release by that part.
+
+In the web interface: Actions, then Release, then Run workflow, with branch `main` and the fields filled in.
 
 From the command line:
 
 ```bash
+# explicit
 gh workflow run release.yml --repo jaegertracing/maintainer-tools --ref main -f version=0.1.0
+
+# raise the latest release by one minor version
+gh workflow run release.yml --repo jaegertracing/maintainer-tools --ref main -f bump=minor
 ```
 
-The workflow refuses to run unless the version has the form `X.Y.Z`, the tag does not exist yet, and the version is higher than the latest release. It also refuses any branch but `main`, and two runs cannot make a release at the same time.
+If both are given, `version` wins and `bump` is ignored. The workflow refuses a version that is not `X.Y.Z`, a tag that already exists, and a version lower than the latest release. It also refuses any branch but `main`, and two runs cannot make a release at the same time.
 
 ## Check a release
 
