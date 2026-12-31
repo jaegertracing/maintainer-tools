@@ -1,0 +1,79 @@
+name: Release
+
+# A release is started by hand, from main. See RELEASE.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version to release, as X.Y.Z without the v. It must be higher than the latest release.'
+        type: string
+        required: true
+
+permissions: {}
+
+# Two releases at once would race for the same tag.
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Refuse to release from another branch
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          if [ "$REF" != main ]; then
+            echo "::error::A release is made from main, not from $REF"
+            exit 1
+          fi
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          # The tags are needed to check the version against the releases
+          # that exist, and the history is needed to tag the checked-out commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version must look like 1.2.3, not $VERSION"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::The tag v$VERSION already exists"
+            exit 1
+          fi
+          # The new version must be the highest one, so that the latest
+          # release is always the latest version.
+          latest=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [ -n "$latest" ]; then
+            highest=$(printf '%s\n%s\n' "${latest#v}" "$VERSION" | sort -V | tail -n 1)
+            if [ "$highest" != "$VERSION" ]; then
+              echo "::error::v$VERSION is lower than the latest release $latest"
+              exit 1
+            fi
+          fi
+
+      # The bundles are committed in the repository, and the lint job of each
+      # pull request checks that they match the source. The release archives
+      # them as they are on main, so the release needs no build.
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ inputs.version }}
+        run: |
+          archives="$RUNNER_TEMP"
+          tar -czf "$archives/pr-lifecycle-$TAG.tar.gz" -C pr-lifecycle dist
+          tar -czf "$archives/pr-weekly-digest-$TAG.tar.gz" -C pr-weekly-digest dist
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes \
+            "$archives/pr-lifecycle-$TAG.tar.gz" \
+            "$archives/pr-weekly-digest-$TAG.tar.gz"
