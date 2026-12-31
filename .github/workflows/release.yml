@@ -83,6 +83,7 @@ jobs:
               exit 1
             fi
           fi
+          echo "Releasing v$VERSION"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
