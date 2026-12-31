@@ -28,6 +28,9 @@ import {
 
 type Comment = PullRequest['comments'][number];
 
+const APPEAL =
+  'This comment is from the automated PR lifecycle check of this repository, which applies the [contributing guidelines](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md). If you think it is wrong, reply here or ask in the `#jaeger` channel on [Slack](https://www.jaegertracing.io/get-in-touch/).';
+
 function reconcilerComment(id: string, days: number, body: string): Comment {
   return {
     id,
@@ -116,7 +119,9 @@ test('a pull request without an issue gets its labels and a new comment', () => 
       '',
       '- This pull request must link an open issue that is labelled `help wanted`: no issue is linked. Write `Fixes #123` in the description if this pull request completes the issue, or `Part of #123` if it delivers one part of it. See the [linked issue policy](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md#link-each-pull-request-to-an-issue).',
       '',
-      'While it has no approved issue, this pull request is labelled `stale` when nobody has commented or pushed for 14 days after it got `waiting-for-author`, and it is closed 7 days after that.',
+      'If nobody comments, reviews or pushes for 14 days after this pull request got `waiting-for-author`, it is labelled `stale`, and it is closed 7 days after that. A maintainer can waive the issue requirement with the `no-issue-needed` label.',
+      '',
+      APPEAL,
       OWED_ISSUE_MARKER,
     ].join('\n'),
   );
@@ -130,7 +135,7 @@ test('the first comment of a pull request without an issue states the ages of th
   }).comment!;
   assert.match(
     comment,
-    /for 30 days after it got `waiting-for-author`, and it is closed 20 days after that/,
+    /for 30 days after this pull request got `waiting-for-author`, it is labelled `stale`, and it is closed 20 days after that/,
   );
 });
 
@@ -138,7 +143,7 @@ test('a comment states an age of one day in the singular', () => {
   const ages = { idleNoticeDays: 1, idleCloseDays: 1 };
   assert.match(
     plan(pullRequest(withoutIssue), [], ages).comment!,
-    /for 1 day after it got `waiting-for-author`, and it is closed 1 day after that/,
+    /for 1 day after this pull request got `waiting-for-author`, it is labelled `stale`, and it is closed 1 day after that/,
   );
   const idlePullRequest = pullRequest({
     ...withoutIssue,
@@ -357,6 +362,8 @@ test('a pull request whose notice period has passed is closed with a new comment
       '- No person has commented on this pull request or pushed to it for 14 days.',
       '',
       'It can be reopened once that has changed.',
+      '',
+      APPEAL,
       OWED_ISSUE_MARKER,
       STALE_MARKER,
     ].join('\n'),
@@ -1000,6 +1007,8 @@ for (const [reason, pr, expectedDetails, expectedMarkers] of commentsOfAuthorOwe
         expectedDetails,
         '',
         CLOSING_NOTICE_OF_STALE,
+        '',
+        APPEAL,
         ...expectedMarkers,
       ].join('\n'),
     );
@@ -1946,7 +1955,7 @@ test('a duplicate that keeps stale while its checks run is not idle and is told 
 test('a stale duplicate that is idle for a red rollup is told when it is closed', () => {
   const { labels, comment } = plan(pullRequest(staleDuplicate), [olderQuietPullRequest]);
   assert.deepEqual(labels, ['stale', 'duplicate', 'waiting-for-author']);
-  assert.ok(comment!.endsWith(`\n\n${CLOSING_NOTICE_OF_STALE}\n${STALE_MARKER}`));
+  assert.ok(comment!.endsWith(`\n\n${CLOSING_NOTICE_OF_STALE}\n\n${APPEAL}\n${STALE_MARKER}`));
 });
 
 // The three runs of this test show that a `stale` label is not kept through
@@ -2091,6 +2100,8 @@ test('the comment of a quiet pull request without an issue lists both reasons an
       '- No person has commented on this pull request or pushed to it for 14 days.',
       '',
       'This pull request is closed 7 days after it was labelled `stale`, unless someone comments or pushes before that.',
+      '',
+      APPEAL,
       OWED_ISSUE_MARKER,
       STALE_MARKER,
     ].join('\n'),

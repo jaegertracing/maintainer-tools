@@ -24,8 +24,11 @@ import { doNotExpirePredicate } from '../predicates/idle.js';
 import { countText } from '../text.js';
 import type { PolicyAges, PullRequest } from '../types.js';
 
+const APPEAL_PARAGRAPH =
+  'This comment is from the automated PR lifecycle check of this repository, which applies the [contributing guidelines](https://github.com/jaegertracing/jaeger/blob/main/CONTRIBUTING_GUIDELINES.md). If you think it is wrong, reply here or ask in the `#jaeger` channel on [Slack](https://www.jaegertracing.io/get-in-touch/).';
+
 // The text that a comment gets when every problem that it listed is gone.
-export const RESOLVED_COMMENT_TEXT = `${LIFECYCLE_COMMENT_MARKER}\nEverything that this comment listed is resolved.`;
+export const RESOLVED_COMMENT_TEXT = `${LIFECYCLE_COMMENT_MARKER}\nEverything that this comment listed is resolved.\n\n${APPEAL_PARAGRAPH}`;
 
 // The sentence by which a comment says that it closes the pull request.
 export const CLOSING_SENTENCE =
@@ -66,9 +69,14 @@ function closingNotice(pr: PullRequest, verdict: Verdict, ages: PolicyAges): str
   }
   // A pull request with `do-not-expire` is never closed.
   if (verdict.holds(authorOwesIssue) && !doNotExpirePredicate(pr)) {
-    return `While it has no approved issue, this pull request is labelled \`stale\` when nobody has commented or pushed for ${countText(ages.idleNoticeDays, 'day')} after it got \`waiting-for-author\`, and it is closed ${countText(ages.idleCloseDays, 'day')} after that.`;
+    return `If nobody comments, reviews or pushes for ${countText(ages.idleNoticeDays, 'day')} after this pull request got \`waiting-for-author\`, it is labelled \`stale\`, and it is closed ${countText(ages.idleCloseDays, 'day')} after that. A maintainer can waive the issue requirement with the \`no-issue-needed\` label.`;
   }
   return undefined;
+}
+
+function closingNoticeLines(pr: PullRequest, verdict: Verdict, ages: PolicyAges): string[] {
+  const notice = closingNotice(pr, verdict, ages);
+  return notice === undefined ? [] : ['', notice];
 }
 
 // A comment that closes the pull request says so first and warns of
@@ -92,16 +100,19 @@ function commentBody(
         ...reasons,
         '',
         'It can be reopened once that has changed.',
+        '',
+        APPEAL_PARAGRAPH,
       ]
     : [
         `${mention} pull request needs attention.`,
         '',
         ...reasons,
+        ...closingNoticeLines(pr, verdict, ages),
         '',
-        closingNotice(pr, verdict, ages) ?? '',
+        APPEAL_PARAGRAPH,
       ];
   return [
-    [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n').trimEnd(),
+    [LIFECYCLE_COMMENT_MARKER, ...lines].join('\n'),
     ...namesAnnouncedOnlyByComment.map(announcementMarker),
   ].join('\n');
 }
